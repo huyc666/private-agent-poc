@@ -44,6 +44,10 @@ _WF_PROGRESS_NAME = "wf_progress"
 _WF_PROGRESS_FIELDS = ("instance_id", "definition", "step", "step_index",
                        "total_steps", "status", "detail")
 
+# 内部子图/草稿生成的模型 token 不进入用户可见流：多 Agent worker 用
+# ma_worker，编排与草稿用 orchestration；工具事件与最终结果仍照常透出。
+_INTERNAL_MODEL_TAGS = frozenset({"ma_worker", "orchestration"})
+
 
 def parse_citations(text: str) -> tuple[str, list | None]:
     """从知识库检索工具输出剥离机器可读出处块（v0.17.25，PLAN 2.2）。
@@ -135,7 +139,8 @@ def _rebuild_graph() -> None:
     # 里每轮动态注入（v0.17.9）
     STATE.system_prompt_static = (
         config.SYSTEM_PROMPT + skills.skill_index_prompt()
-        + config.UPLOAD_PROMPT + config.KB_QA_PROMPT)
+        + config.UPLOAD_PROMPT + config.WORKFLOW_PROMPT
+        + config.KB_QA_PROMPT)
     STATE.agent = create_react_agent(STATE.llm, tools, prompt=_dynamic_prompt,
                                      checkpointer=STATE.checkpointer,
                                      pre_model_hook=_pre_model_hook)
@@ -158,7 +163,8 @@ def _dynamic_prompt(state: dict) -> list:
 
     system = getattr(STATE, "system_prompt_static", "") or (
         config.SYSTEM_PROMPT + skills.skill_index_prompt()
-        + config.UPLOAD_PROMPT + config.KB_QA_PROMPT)
+        + config.UPLOAD_PROMPT + config.WORKFLOW_PROMPT
+        + config.KB_QA_PROMPT)
     fragments = packs.prompt_fragments(role=auth.current_role(),
                                        department=auth.current_department())
     if fragments:
@@ -648,6 +654,7 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
         run_config = {
             "configurable": {"thread_id": session_id},
             "callbacks": telemetry.langchain_callbacks(),
+            "recursion_limit": config.AGENT_RECURSION_LIMIT,
         }
         payload = {"messages": messages}
         # 上下文压缩（v0.17.7）：轮前检查历史是否超阈值，超则滚动摘要（独立调用，
@@ -656,6 +663,8 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
         # 上一轮带批准决议 resume 的 aid：本轮跑完（未抛错）后标记 executed_at，
         # 供审计区分「已批准已执行」与「已批准但执行丢失」（后者由启动/周期扫描转 abandoned）
         resuming_aid = ""
+        # 最近工具调用名（仅用于递归超限时的诊断日志，最多保留 12 个）
+        recent_tools: list[str] = []
 
         for _round in range(5):  # 一次对话最多 5 轮审批，防死循环
             if _fenced_off():
@@ -668,9 +677,8 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                 async for event in STATE.agent.astream_events(payload, config=run_config, version="v2"):
                     kind = event["event"]
                     if kind == "on_chat_model_stream":
-                        # 多 Agent 子图（tag ma_worker）的中间 token 不进入用户可见流；
-                        # 其工具调用事件仍然透出，界面上可观察并行执行过程
-                        if any(t == "ma_worker" for t in event.get("tags", [])):
+                        if any(t in _INTERNAL_MODEL_TAGS
+                               for t in event.get("tags", [])):
                             continue
                         chunk = event["data"]["chunk"]
                         # 推理模型的思维链（deepseek-reasoner/v4 类返回
@@ -682,6 +690,8 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                         if chunk.content:
                             yield {"type": "token", "content": chunk.content}
                     elif kind == "on_tool_start":
+                        recent_tools.append(event.get("name", "?"))
+                        del recent_tools[:-12]
                         yield {"type": "tool", "status": "start",
                                "name": event.get("name", "?")}
                     elif kind == "on_tool_end":
@@ -719,10 +729,20 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                 # （审计可见，绝不让失败被误报为已执行）
                 # 全项目评审问题1：SSE 直达用户，不回显原始异常文本（P1-3 约定：
                 # 可能携带绝对路径/DATABASE_URL 等部署细节），细节仅进服务端日志
-                logger.error(f"[agent] 模型调用失败: {e}")
+                if type(e).__name__ == "GraphRecursionError":
+                    # 单轮工具调用轮次超限：记录最近工具链，便于定位循环
+                    logger.error(
+                        "[agent] 单轮递归超限 limit=%s tools=%s: %s",
+                        config.AGENT_RECURSION_LIMIT,
+                        " > ".join(recent_tools) or "(无工具调用)", e)
+                else:
+                    logger.error(f"[agent] 模型调用失败: {e}")
                 await _record_run(usage._mono(), "error")
+                hint = ("本轮工具调用轮次过多，请把请求拆成更小的步骤后重试"
+                        if type(e).__name__ == "GraphRecursionError" else
+                        "请稍后重试或联系管理员")
                 yield {"type": "error",
-                       "content": f"模型调用失败（{type(e).__name__}），请稍后重试或联系管理员"}
+                       "content": f"模型调用失败（{type(e).__name__}），{hint}"}
                 return
             if resuming_aid:
                 await asyncio.to_thread(approval.mark_executed, resuming_aid)

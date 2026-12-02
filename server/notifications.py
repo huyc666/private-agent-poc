@@ -98,6 +98,50 @@ def create(session_id: str, owner_id: str, admin_id: str, action: str) -> int:
             conn.close()
 
 
+def create_workflow_task(session_id: str, task_id: str, owner_id: str,
+                         step_description: str, workflow_name: str) -> int:
+    """创建流程任务通知。返回通知 ID。
+    流程任务通知类型：workflow_task（区别于 admin_session_view）。"""
+    action = f"workflow_task:{task_id}:{step_description}:{workflow_name}"
+    return create(session_id, owner_id, "system", action)
+
+
+def create_workflow_result(session_id: str, owner_id: str, workflow_name: str,
+                           status: str, summary: str = "") -> int:
+    """创建流程结束通知。status: completed / rejected / failed / aborted。"""
+    action = f"workflow_result:{status}:{workflow_name}:{(summary or '')[:200]}"
+    return create(session_id, owner_id, "system", action)
+
+
+def mark_task_read(task_id: str, owner_id: str) -> int:
+    """把某任务相关通知标记已读（用户完成任务后清理待办提醒）。返回条数。"""
+    init()
+    now = time.time()
+    like = f"workflow_task:{task_id}:%"
+    conn = db.connect("state")
+    if isinstance(conn, sqlite3.Connection):
+        try:
+            cur = conn.execute(
+                "UPDATE session_notifications SET read_at = ? "
+                "WHERE owner_id = ? AND read_at IS NULL AND action LIKE ?",
+                (now, owner_id, like))
+            conn.commit()
+            return cur.rowcount
+        finally:
+            conn.close()
+    else:
+        try:
+            cur = conn.execute(
+                "UPDATE session_notifications SET read_at = %s "
+                "WHERE owner_id = %s AND read_at IS NULL AND action LIKE %s",
+                (now, owner_id, like))
+            n = cur.rowcount
+            conn.commit()
+            return n
+        finally:
+            conn.close()
+
+
 def list_unread(session_id: str, owner_id: str) -> list[dict]:
     """查询会话的未读通知（按时间倒序）。"""
     init()

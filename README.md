@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化 Agent 开发运行框架
 
-**版本：v0.23.0**（2026-11-22）
+**版本：v0.24.0**（2026-12-02）
 
 > 项目代号：PAP（Private Agent Platform）。中期产品化命名候选：FieldMind。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.24.0**：从文档生成流程 + 人工节点（PLAN 4.3，spec：docs/specs/4.3-doc-to-workflow.md）——上传制度/接口文档，模型阅读后生成流程草稿（`drf-*`），人工确认（校验来源文档哈希）后落盘启用；流程落到 5.1 编排引擎，角色由文档内容决定（`roles[].type: human` + `user_mapping`，`department` 留空不限部门）。人工节点支持暂停等待（`waiting` 状态）、对话内处理（「同意」「驳回」「已完成」结构化解析）、驳回终止、结束通知（只发发起人与实际处理人）；含 human 角色流程后台执行，发起人立即返回。前端新增「待办」tab（15s 轮询 + 对话结束刷新）与「流程」tab（纵向节点卡展示状态色、角色、处理人、决定与意见），待办卡含申请内容、前序步骤产出、申请材料预览与「查看流程图」按钮；进度状态新增 `waiting`。流程图数据落 `workflow_instances.steps_json`，新增 `GET /api/workflow-tasks/instances[/...]`（admin/发起人/候选人/处理人可见）。自动测试 41 + 15 例新增，全量 1294 passed / 28 skipped。人工验收：上传制度 md → 草稿 `drf-ced5e95a3dbc` → 确认 → 实例 `wfi-c2e4865cf099` 五步人工处理完成 → `completed`、aggregate 汇总落库；页面复核待办卡「查看流程图」按钮与 waiting 节点实时刷新通过。
 
 - **v0.20.0**：用户记忆沉淀与召回（PLAN 8.1，spec：docs/specs/8.1-user-memory.md）——对话中显式「记住…」指令写入用户记忆（偏好/事实/项目/上下文四类），按用户隔离存储（SQLite/Postgres 双后端）；新会话开场自动召回启用记忆注入系统提示（注入量控制 ≤2000 tokens，可经 `MEMORY_MAX_TOKENS` 调整）；控制台新增「记忆管理」页签，支持查看/编辑/删除，普通用户仅见本人、管理员见全量；记忆支持过期机制（默认 90 天）与启用/禁用开关；创建/编辑/删除操作全部记入审计（不含内容明文）。新增 8 个验收用例（AC1-AC8），全量 1231 个用例通过（28 skipped 语义不变）。
 - **v0.21.0**：记忆智能管理（PLAN 8.3，spec：docs/specs/8.3-memory-smart-management.md）——相似记忆自动检测（中文滑动窗口分词+英文空格切分，关键词重叠判定）；合并记忆 API（POST /api/memories/merge，保留指定 ID、删除其余，审计记录 memory_merge）；过期记忆启动自动清理（expires_at < now 物理删除，审计记录 memory_expire）；记忆注入按分类加权排序（preference > project > fact > context）；控制台「记忆管理」页签显示合并建议（相似记忆对列表，一键合并）。新增 5 个验收用例（AC1-AC5），全量 1237 个用例通过（28 skipped 语义不变）。

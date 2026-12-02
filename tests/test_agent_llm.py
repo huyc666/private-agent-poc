@@ -331,12 +331,14 @@ def _collect_stream(agen):
 
 
 def test_stream_reply_event_pipeline(monkeypatch):
-    """token/reasoning/tool 事件透出，ma_worker 中间 token 被过滤。"""
+    """token/reasoning/tool 事件透出，内部子图与草稿 token 被过滤。"""
     monkeypatch.setattr(config, "MOCK_LLM", False)
     STATE.llm = None                                   # 压缩准备短路
     STATE.agent = _StreamAgent([
         {"event": "on_chat_model_stream", "tags": ["ma_worker"],
          "data": {"chunk": AIMessageChunk(content="worker中间token")}},
+        {"event": "on_chat_model_stream", "tags": ["orchestration"],
+         "data": {"chunk": AIMessageChunk(content="草稿内部token")}},
         {"event": "on_chat_model_stream", "tags": [],
          "data": {"chunk": AIMessageChunk(
              content="答", additional_kwargs={"reasoning_content": "思考片段"})}},
@@ -353,6 +355,7 @@ def test_stream_reply_event_pipeline(monkeypatch):
     assert types[-1] == "done"
     tokens = "".join(e["content"] for e in out if e["type"] == "token")
     assert "worker中间token" not in tokens             # 多 Agent 子图 token 过滤
+    assert "草稿内部token" not in tokens                # 草稿生成 token 过滤
     assert "答" in tokens
     tool_evs = [e for e in out if e["type"] == "tool"]
     assert tool_evs[0]["status"] == "start" and tool_evs[0]["name"] == "read_text_file"
@@ -372,6 +375,40 @@ def test_stream_reply_error_sanitized(monkeypatch):
     assert "模型调用失败" in out[-1]["content"]
     assert "密钥细节" not in out[-1]["content"]       # 异常原文不进 SSE
     assert all(e["type"] != "done" for e in out)
+
+
+class GraphRecursionError(Exception):
+    """同名替身：生产代码按类名判定，避免测试依赖 langgraph 内部异常构造。"""
+
+
+class _RecursionAgent:
+    def __init__(self):
+        self.config = None
+
+    async def astream_events(self, payload, config=None, version="v2"):
+        self.config = config
+        raise GraphRecursionError("Recursion limit of 60 reached")
+        yield                                           # pragma: no cover
+
+    async def aget_state(self, cfg):
+        return SimpleNamespace(tasks=[])
+
+
+def test_stream_reply_recursion_limit_and_hint(monkeypatch):
+    """单轮递归超限：显式带上限（默认 60），并给出「拆小请求」提示。"""
+    monkeypatch.setattr(config, "MOCK_LLM", False)
+    monkeypatch.setattr(config, "AGENT_RECURSION_LIMIT", 60)
+    STATE.llm = None
+    fake = _RecursionAgent()
+    STATE.agent = fake
+    agent._rebuild_graph()
+    out = _collect_stream(agent.stream_reply(
+        [{"role": "user", "content": "你好"}], session_id="s-rec",
+        user_id="u1"))
+    assert fake.config["recursion_limit"] == 60
+    assert out[-1]["type"] == "error"
+    assert "工具调用轮次过多" in out[-1]["content"]
+    assert "Recursion limit" not in out[-1]["content"]
 
 
 def _approve_when_pending(tool: str, approve: bool):

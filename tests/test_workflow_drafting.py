@@ -37,6 +37,11 @@ class _FakeLLM:
     def __init__(self, replies):
         self.replies = list(replies)
         self.calls = []
+        self.bind_kwargs = []
+
+    def bind(self, **kwargs):
+        self.bind_kwargs.append(kwargs)
+        return self
 
     async def ainvoke(self, messages, config=None):
         self.calls.append({"messages": list(messages), "config": config})
@@ -778,6 +783,24 @@ def test_guard_invoke_draft_llm_without_model(monkeypatch):
     monkeypatch.setattr(orch.STATE, "llm", None)
     with pytest.raises(RuntimeError):
         asyncio.run(orch._invoke_draft_llm([]))
+
+
+def test_invoke_draft_llm_disables_reasoning_and_tags_internal(
+        draft_llm, monkeypatch):
+    monkeypatch.setattr(orch.config, "DRAFT_REASONING_EFFORT", "none")
+    fake = draft_llm(["ok"])
+    assert asyncio.run(orch._invoke_draft_llm([])) == "ok"
+    assert fake.bind_kwargs == [{"reasoning_effort": "none"}]
+    assert fake.calls[0]["config"] == {"tags": [orch.ORCH_TAG]}
+
+
+def test_invoke_draft_llm_skips_reasoning_for_other_models(
+        draft_llm, monkeypatch):
+    monkeypatch.setattr(orch.config, "DRAFT_REASONING_EFFORT", "")
+    fake = draft_llm(["ok"])
+    assert asyncio.run(orch._invoke_draft_llm([])) == "ok"
+    assert fake.bind_kwargs == []
+    assert fake.calls[0]["config"] == {"tags": [orch.ORCH_TAG]}
 
 
 def test_guard_tools_admin_draft_wrappers_delegate(monkeypatch):

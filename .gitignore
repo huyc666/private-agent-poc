@@ -12,6 +12,8 @@ uploads/
 outputs/
 # 流程草稿（4.3 生成物，确认前不可执行/不列举，勿入库）
 orchestration_drafts/
+# 用户确认后的流程定义（4.3 运行时产物，按域分目录，勿入库）
+orchestrations_personal/
 # 知识库索引（v0.17.24 build_kb.py 生成物，知识更新后重跑即得，勿入库）
 kb/**/kb.db
 # 测试覆盖率数据（pytest-cov 生成，勿入库）
@@ -27,9 +29,19 @@ custom_tools_personal/
 # 独立运行数据库与本地验证密钥
 .runtime/
 cookies.txt
+# 根目录遗留空库与误重定向产物（现役库在 data/state.db）
+/state.db
+/None
 # 首页截图脚本与调试临时产物（登录凭据/会话 Cookie 可能入内，勿入库）
 tools/_screenshot_home.py
 tools/_dbg_login.py
 tools/_login.json
 tools/_ck.txt
 tools/_home_*.png
+# 人工验收临时脚本与登录态（含凭据/会话，勿入库）
+tools/_papcli.py
+tools/_accept.py
+tools/_tok*.txt
+tools/_resp.txt
+tools/_sid.txt
+tools/_upload.json

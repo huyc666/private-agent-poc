@@ -84,6 +84,10 @@ MAX_DOC_CHARS = 20000
 MAX_DRAFTS_PER_SCOPE = 20
 MAX_DRAFT_YAML_BYTES = 64 * 1024
 MAX_GENERATION_NOTES = 1000
+# 人工任务附件：最多 10 个，每个上传文档最多展示 3000 字（审核人看关键内容，
+# 完整文件仍在 uploads/ 下，避免待办接口无界膨胀）。
+MAX_TASK_ATTACHMENTS = 10
+ATTACHMENT_PREVIEW_CHARS = 3000
 # 补充要求与文档同口径：超限显式拒绝，不静默截断（截断会悄悄丢掉用户要求）
 MAX_REQUIREMENTS_CHARS = MAX_DOC_CHARS
 _DRAFT_ID_RE = re.compile(r"^drf-[0-9a-f]{12}$")
@@ -102,8 +106,8 @@ _ABS_PATH_RE = re.compile(
 
 _TOP_KEYS = {"name", "version", "description", "max_parallel", "on_error",
              "roles", "steps", "aggregate", "params", "task_template"}
-_ROLE_KEYS = {"id", "name", "prompt", "tools"}
-_STEP_KEYS = {"id", "role", "mode", "fanout", "inputs"}
+_ROLE_KEYS = {"id", "name", "prompt", "tools", "type", "user_mapping"}
+_STEP_KEYS = {"id", "role", "mode", "fanout", "inputs", "description"}
 _AGG_KEYS = {"role", "inputs"}
 
 # ---- 4.1 流程固化：参数模型 / 实例留存 / 进度事件 -------------------------
@@ -118,6 +122,7 @@ MAX_PARAM_VALUE_LEN = 2000          # 单个参数值运行期长度上限（防
 INSTANCE_OUTPUT_TRUNCATE = 2000     # 每个产出留存上限（与工具结果截断同口径）
 INSTANCE_SUMMARY_TRUNCATE = 2000
 INSTANCE_ERROR_TRUNCATE = 500
+STEP_DETAIL_TRUNCATE = 2000         # 流程图节点处理意见/结果留存上限
 WF_PROGRESS_EVENT = "wf_progress"   # 进度 custom event 名（SSE 侧白名单）
 
 _CACHE_LOCK = threading.Lock()
@@ -148,6 +153,11 @@ _CONFIRM_DONE_LOCK = threading.Lock()
 # 保证长跑进程不会无限累积（P2 评审项）。
 _CONFIRM_DONE_TTL = 300.0
 _CONFIRM_DONE_MAX = 1024
+
+# ---- 人工节点任务存储（进程内，重启丢失；生产可落 STATE_DB）---------------
+# 任务状态机：pending → completed / cancelled
+_HUMAN_TASKS: dict[str, dict] = {}
+_HUMAN_TASKS_LOCK = threading.Lock()
 
 
 def _mark_confirm_done(draft_id: str) -> None:
@@ -258,6 +268,464 @@ def _unknown_fields(keys: set, label: str) -> str | None:
     return f"{label}包含未知字段：{names}"
 
 
+def _validate_user_mapping(role_id: str, mapping: list) -> list[str]:
+    """校验用户映射配置（人工角色专用）。
+    部门+角色优先，可部门+用户名。返回错误列表（空=合法）。"""
+    errors = []
+    if not isinstance(mapping, list) or not mapping:
+        errors.append(f"角色「{role_id}」的 user_mapping 必须是非空列表")
+        return errors
+    for i, item in enumerate(mapping):
+        if not isinstance(item, dict):
+            errors.append(f"角色「{role_id}」的 user_mapping 第 {i + 1} 项必须是对象")
+            continue
+        # 支持两种模式：role+department 或 username+department
+        has_role = "role" in item
+        has_username = "username" in item
+        if not (has_role or has_username):
+            errors.append(
+                f"角色「{role_id}」的 user_mapping 第 {i + 1} 项缺少 role 或 username")
+        if has_role and has_username:
+            errors.append(
+                f"角色「{role_id}」的 user_mapping 第 {i + 1} 项不能同时包含 role 和 username")
+        if "department" in item and not isinstance(item["department"], str):
+            errors.append(
+                f"角色「{role_id}」的 user_mapping 第 {i + 1} 项 department 必须是字符串")
+    return errors
+
+
+_APPLICANT_DEPARTMENT_TOKENS = ("申请人所在部门", "申请人部门", "所在部门")
+
+
+def resolve_user_mapping(mapping: list, applicant_department: str = "") -> list[dict]:
+    """按用户映射配置解析目标用户列表。
+    部门+角色优先，可部门+用户名。department 为空（或缺省）表示不限部门，
+    即该角色/用户名在所有部门下的用户都命中。
+    department 写「申请人所在部门」时取发起人部门（制度文档常见表述）。
+    返回 [{"username": ..., "role": ..., "department": ...}]。"""
+    from . import auth
+    users = []
+    for item in mapping:
+        department = item.get("department", "")
+        if department in _APPLICANT_DEPARTMENT_TOKENS:
+            department = applicant_department
+        if "role" in item:
+            role = item["role"]
+            # 按角色+部门查询用户
+            all_users = auth.list_users()
+            candidates = [
+                u for u in all_users
+                if u["role"] == role
+                and (not department or u.get("department", "") == department)
+            ]
+            users.extend(candidates)
+        elif "username" in item:
+            username = item["username"]
+            # 按用户名查询（可带部门校验）
+            all_users = auth.list_users()
+            for user in all_users:
+                if user["username"] != username:
+                    continue
+                if department and user.get("department", "") != department:
+                    continue
+                users.append(user)
+                break
+    # 去重（同一用户可能被多个映射规则命中）
+    seen = set()
+    unique = []
+    for u in users:
+        if u["username"] not in seen:
+            seen.add(u["username"])
+            unique.append(u)
+    return unique
+
+
+def create_human_task(step_id: str, role_id: str, users: list[dict],
+                      inputs: dict, session_id: str,
+                      step_description: str = "",
+                      workflow_name: str = "",
+                      request: str = "",
+                      params: dict | None = None,
+                      prior_steps: list[dict] | None = None,
+                      attachments: list[dict] | None = None,
+                      instance_id: str = "") -> str:
+    """创建人工任务，返回 task_id。
+    任务状态机：pending → completed / cancelled。
+
+    request/params/prior_steps/attachments 是处理人审核时可见的「申请单到
+    当前进度」：本次申请正文、发起参数、当前步骤之前已经产生的步骤产出，
+    以及申请人上传/生成的申请材料。只保留展示所需的摘要，避免把完整内部
+    上下文塞进待办接口。
+    """
+    import secrets
+    task_id = f"tsk-{secrets.token_hex(6)}"
+    with _HUMAN_TASKS_LOCK:
+        _HUMAN_TASKS[task_id] = {
+            "step_id": step_id,
+            "role_id": role_id,
+            "users": users,
+            "inputs": inputs,
+            "session_id": session_id,
+            "step_description": step_description or step_id,
+            "workflow_name": workflow_name,
+            "request": _clip_display(request, 6000),
+            "params": _clip_params(params),
+            "prior_steps": _clip_prior_steps(prior_steps),
+            "attachments": _clip_attachments(attachments),
+            "instance_id": instance_id or "",
+            "status": "pending",
+            "created_at": time.time(),
+            "completed_at": None,
+            "result": None,
+            "decision": "",
+        }
+    return task_id
+
+
+def _clip_display(value, limit: int) -> str:
+    """人工任务展示文本截断（保留开头，标记截断）。"""
+    text = "" if value is None else str(value)
+    if len(text) <= limit:
+        return text
+    return text[:limit] + "\n…（内容过长，已截断）"
+
+
+def _clip_params(params: dict | None) -> dict:
+    if not isinstance(params, dict):
+        return {}
+    result = {}
+    for key, value in params.items():
+        if isinstance(value, (bool, int, float)) or value is None:
+            result[str(key)] = value
+        else:
+            result[str(key)] = _clip_display(value, 1000)
+    return result
+
+
+def _clip_prior_steps(prior_steps: list[dict] | None) -> list[dict]:
+    if not isinstance(prior_steps, list):
+        return []
+    result = []
+    for item in prior_steps[:20]:
+        if not isinstance(item, dict):
+            continue
+        result.append({
+            "step_id": str(item.get("step_id") or ""),
+            "description": _clip_display(item.get("description") or "", 500),
+            "result": _clip_display(item.get("result") or "", 4000),
+        })
+    return result
+
+
+def _clip_attachments(attachments: list[dict] | None) -> list[dict]:
+    """裁剪人工任务附件：只保留展示字段，限制数量与预览长度。"""
+    if not isinstance(attachments, list):
+        return []
+    result = []
+    for item in attachments[:MAX_TASK_ATTACHMENTS]:
+        if not isinstance(item, dict):
+            continue
+        name = _clip_display(item.get("name") or "", 160)
+        path = _clip_display(item.get("path") or "", 300)
+        url = _clip_display(item.get("url") or "", 500)
+        text = _clip_display(item.get("text") or "", ATTACHMENT_PREVIEW_CHARS)
+        if not (name or path or url):
+            continue
+        try:
+            chars = int(item.get("chars") or 0)
+        except (TypeError, ValueError):
+            chars = 0
+        result.append({
+            "name": name,
+            "path": path,
+            "url": url,
+            "text": text,
+            "chars": max(chars, len(text)),
+            "truncated": bool(item.get("truncated")),
+        })
+    return result
+
+
+_ATTACHMENT_REF_RE = re.compile(
+    r"(?:/api/files/|uploads/|outputs/)[^\s，。；、)」』）`*\"'（(<>{}]+")
+
+
+def _collect_attachment_refs(*sources) -> list[str]:
+    """从任务描述/参数值里提取文件引用，供未显式传 attachments 的旧调用兜底。"""
+    refs = []
+    seen = set()
+
+    def _visit(value):
+        if isinstance(value, dict):
+            for v in value.values():
+                _visit(v)
+            return
+        if isinstance(value, (list, tuple)):
+            for v in value:
+                _visit(v)
+            return
+        if not isinstance(value, str):
+            return
+        for match in _ATTACHMENT_REF_RE.finditer(value):
+            ref = match.group(0).rstrip(".,;:!?")
+            if ref and ref not in seen:
+                seen.add(ref)
+                refs.append(ref)
+
+    for source in sources:
+        _visit(source)
+    return refs[:MAX_TASK_ATTACHMENTS]
+
+
+def _attachment_scope(identity: usage.Identity) -> str:
+    if not auth.enabled() or not identity.username or identity.username == "anonymous":
+        return "shared"
+    return config.user_scope(identity.username)
+
+
+def _read_upload_attachment(rel: str, scope: str) -> dict | None:
+    """读取本域上传文档的文本预览；跨域/路径穿越一律忽略。"""
+    raw = (rel or "").replace("\\", "/").strip()
+    if raw.startswith("uploads/"):
+        raw = raw[len("uploads/"):]
+    parts = [p for p in raw.split("/") if p not in ("", ".")]
+    if len(parts) != 2 or parts[0] != scope or ".." in parts:
+        return None
+    name = parts[1]
+    target = (config.UPLOADS_DIR / scope / name).resolve()
+    if not target.is_relative_to(config.UPLOADS_DIR.resolve()):
+        return None
+    if not target.is_file() and name.lower().endswith(".docx"):
+        # 上传端点把 docx 正文提取为 <原名>.docx.md，附件路径仍按原文件名传入。
+        target = target.with_name(name + ".md")
+    if not target.is_file():
+        return None
+    try:
+        text = target.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        logger.warning("[orchestration] 无法读取人工任务附件 %s", name)
+        return None
+    display = name[:-3] if name.lower().endswith(".docx.md") else name
+    return {
+        "name": display,
+        "path": f"uploads/{scope}/{name}",
+        "text": text[:ATTACHMENT_PREVIEW_CHARS],
+        "chars": len(text),
+        "truncated": len(text) > ATTACHMENT_PREVIEW_CHARS,
+    }
+
+
+def _prepare_attachments(raw: list | str | None, identity: usage.Identity,
+                         extra_refs: list[str] | None = None) -> list[dict]:
+    """规范化人工任务附件：上传文档附正文预览，模型产出附下载链接。
+
+    仅允许申请人本域（或开放模式 shared）的上传文档；跨域引用直接丢弃，
+    防止个人流程把他人 uploads 内容带入审批卡片。
+    """
+    scope = _attachment_scope(identity)
+    result = []
+    seen = set()
+    if isinstance(raw, str):
+        raw = [raw]
+
+    def _add(item):
+        if len(result) >= MAX_TASK_ATTACHMENTS:
+            return
+        ref = ""
+        if isinstance(item, dict):
+            ref = str(item.get("path") or item.get("url") or "")
+        elif isinstance(item, str):
+            ref = item
+        ref = ref.replace("\\", "/").strip(
+            " \t\r\n\"'“”‘’《》<>[]()（）")
+        if not ref or ref in seen:
+            return
+        seen.add(ref)
+        if ref.startswith("/api/files/"):
+            result.append({
+                "name": ref.rsplit("/", 1)[-1],
+                "path": "",
+                "url": ref,
+                "text": "",
+                "chars": 0,
+                "truncated": False,
+            })
+            return
+        if ref.startswith("outputs/"):
+            rel = ref[len("outputs/"):]
+            result.append({
+                "name": rel.rsplit("/", 1)[-1],
+                "path": ref,
+                "url": f"/api/files/{rel}",
+                "text": "",
+                "chars": 0,
+                "truncated": False,
+            })
+            return
+        if ref.startswith("uploads/"):
+            doc = _read_upload_attachment(ref, scope)
+            if doc:
+                result.append(doc)
+            return
+        # 模型常把上传端点返回的 scope/文件名 原样传入，或只给文件名；
+        # 这里按当前用户域补齐，仍然只读本域文件。
+        candidate = ref.lstrip("./")
+        parts = [p for p in candidate.split("/") if p not in ("", ".")]
+        if len(parts) == 1:
+            candidate = f"{scope}/{parts[0]}"
+        elif len(parts) == 2 and parts[0] == scope:
+            candidate = f"{parts[0]}/{parts[1]}"
+        else:
+            return
+        doc = _read_upload_attachment(f"uploads/{candidate}", scope)
+        if doc:
+            result.append(doc)
+
+    for entry in (raw or []):
+        _add(entry)
+    for ref in (extra_refs or []):
+        _add(ref)
+    return result
+
+
+def _display_value(value) -> str:
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    text = "" if value is None else str(value).strip()
+    return text if text else "（未提供）"
+
+
+_PROCESS_LABEL_HINTS = re.compile(
+    r"审批|比价|供应商|发票|预估金额|采购完成|报销|付款|同月类似|时限")
+
+
+def _hint_in_focus(hint: str, focus: str) -> bool:
+    # “不予报销”不是报销提交动作，需同时出现“提交”才展示报销日期。
+    if hint == "报销":
+        return "报销" in focus and "提交" in focus
+    return hint in focus
+
+
+def _request_display(definition: dict, values: dict | None,
+                     task: str = "", focus: str = "") -> str:
+    """把 task_template 渲染成处理人可直接阅读的申请内容。
+
+    只依赖模板中「标签：{{参数}}」的字面结构，不执行模板/表达式；找不到
+    模板时退回原始 task，保证任何定义都有可展示内容。
+    """
+    template = definition.get("task_template") if isinstance(definition, dict) else ""
+    if not isinstance(template, str) or not template.strip():
+        return task or ""
+    params = values if isinstance(values, dict) else {}
+    lines = []
+    hide_unproduced = bool(focus) and "汇总" not in focus
+    for match in re.finditer(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}", template):
+        name = match.group(1)
+        if name not in params:
+            continue
+        start = max(template.rfind("；", 0, match.start()),
+                    template.rfind(";", 0, match.start()),
+                    template.rfind("\n", 0, match.start()),
+                    template.rfind("。", 0, match.start())) + 1
+        label = template[start:match.start()].strip().rstrip("：:").strip()
+        if "：" in label:
+            label = label.rsplit("：", 1)[-1].strip()
+        if not label or len(label) > 30:
+            label = name
+        # 申请单模板可能同时列出后续步骤才产生的结论。当前步骤描述里
+        # 没提到这些结论时先不展示，避免把默认值（如 approved=false）
+        # 误当成已经审核过的结果。
+        if hide_unproduced:
+            hints = _PROCESS_LABEL_HINTS.findall(label)
+            if hints and not any(_hint_in_focus(hint, focus)
+                                 for hint in hints):
+                continue
+        lines.append(f"{label}：{_display_value(params.get(name))}")
+    return "\n".join(lines) if lines else (task or "")
+
+
+def get_human_task(task_id: str) -> dict | None:
+    """获取人工任务（按 task_id）。"""
+    with _HUMAN_TASKS_LOCK:
+        return _HUMAN_TASKS.get(task_id)
+
+
+def complete_human_task(task_id: str, result: str,
+                        decision: str = "approve",
+                        completed_by: str = "") -> bool:
+    """完成人工任务（用户在对话中提交结果）。
+    返回是否成功（任务不存在或已完成返回 False）。"""
+    with _HUMAN_TASKS_LOCK:
+        task = _HUMAN_TASKS.get(task_id)
+        if task is None or task["status"] != "pending":
+            return False
+        task["status"] = "completed"
+        task["completed_at"] = time.time()
+        task["result"] = result
+        task["decision"] = decision
+        task["completed_by"] = completed_by
+        return True
+
+
+def cancel_human_task(task_id: str) -> bool:
+    """取消人工任务（流程中止/超时）。"""
+    with _HUMAN_TASKS_LOCK:
+        task = _HUMAN_TASKS.get(task_id)
+        if task is None or task["status"] != "pending":
+            return False
+        task["status"] = "cancelled"
+        task["completed_at"] = time.time()
+        return True
+
+
+async def wait_human_task(task_id: str, timeout: float = 3600.0) -> str:
+    """等待人工任务完成（阻塞轮询，超时抛 _Abort）。
+    轮询间隔 1 秒，超时默认 1 小时（可配置）。"""
+    import asyncio
+    elapsed = 0.0
+    interval = 1.0
+    while elapsed < timeout:
+        task = get_human_task(task_id)
+        if task is None:
+            raise _Abort(f"人工任务「{task_id}」不存在")
+        if task["status"] == "completed":
+            return task["result"]
+        if task["status"] == "cancelled":
+            raise _Abort(f"人工任务「{task_id}」已取消")
+        await asyncio.sleep(interval)
+        elapsed += interval
+    raise _Abort(f"人工任务「{task_id}」等待超时（{timeout} 秒）")
+
+
+def _workflow_participants(participants: set[str], session_id: str) -> list[str]:
+    """流程相关人：实际完成人工步骤的用户 + 发起会话的归属用户。"""
+    names = {n for n in participants if n and n != "anonymous"}
+    if session_id:
+        try:
+            from . import sessions as _sessions
+            meta = _sessions.get_meta(session_id)
+            if meta and meta.get("owner_id"):
+                names.add(meta["owner_id"])
+        except Exception:
+            logger.debug("[orchestration] 流程发起人解析失败，忽略")
+    return sorted(names)
+
+
+def _notify_workflow_done(participants: set[str], session_id: str,
+                          workflow_name: str, status: str,
+                          summary: str = "") -> None:
+    """流程结束通知各方（旁路失败不影响执行结果）。"""
+    try:
+        from . import notifications
+        for username in _workflow_participants(participants, session_id):
+            notifications.create_workflow_result(
+                session_id=session_id, owner_id=username,
+                workflow_name=workflow_name, status=status,
+                summary=summary)
+    except Exception:
+        logger.warning("[orchestration] 流程结束通知发送失败，结果不受影响")
+
+
 def validate_definition(definition: dict) -> list[str]:
     """返回错误列表；空列表 = 可执行。错误文案不回显绝对路径。
 
@@ -313,6 +781,16 @@ def validate_definition(definition: dict) -> list[str]:
             errors.append(f"角色 id「{rid}」重复")
         else:
             role_ids.add(rid)
+        # 人工角色扩展：type=human 时需要 user_mapping；type=llm（默认）时不需要
+        role_type = role.get("type", "llm")
+        if role_type not in ("llm", "human"):
+            errors.append(f"角色「{rid or i + 1}」的 type 必须是 llm/human")
+        if role_type == "human":
+            user_mapping = role.get("user_mapping")
+            if user_mapping is None:
+                errors.append(f"角色「{rid or i + 1}」是人工角色，缺少 user_mapping")
+            else:
+                errors.extend(_validate_user_mapping(rid or str(i + 1), user_mapping))
         prompt = role.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             errors.append(f"角色「{rid or i + 1}」的 prompt 不能为空")
@@ -367,6 +845,9 @@ def validate_definition(definition: dict) -> list[str]:
         mode = step.get("mode", "single")
         if mode not in ("single", "parallel"):
             errors.append(f"步骤「{sid or i + 1}」的 mode 必须是 single/parallel")
+        description = step.get("description")
+        if description is not None and not isinstance(description, str):
+            errors.append(f"步骤「{sid or i + 1}」的 description 必须是字符串")
         inputs = step.get("inputs", [])
         if not isinstance(inputs, list) or any(not isinstance(x, str) for x in inputs):
             errors.append(f"步骤「{sid or i + 1}」的 inputs 必须是字符串列表")
@@ -781,7 +1262,7 @@ async def _run_react(ctx: _Context, llm, tools: list, messages: list) -> str:
 def _failure(definition: dict, hash_value: str, *, error: str,
              failed_step: str = "", outputs: dict | None = None,
              findings: list | None = None, subtasks: list | None = None,
-             aborted: bool = False) -> dict:
+             aborted: bool = False, rejected: bool = False) -> dict:
     return {
         "ok": False,
         "name": definition.get("name", "") if isinstance(definition, dict) else "",
@@ -795,12 +1276,16 @@ def _failure(definition: dict, hash_value: str, *, error: str,
         "failed_step": failed_step,
         "error": error,
         "aborted": aborted,
+        "rejected": rejected,
     }
 
 
 async def execute(definition: dict, task: str, *, identity: usage.Identity,
                   session_id: str = "", generation: int | None = None,
-                  run_id: str | None = None, llm=None, on_progress=None) -> dict:
+                  run_id: str | None = None, llm=None, on_progress=None,
+                  params: dict | None = None,
+                  attachments: list[dict] | None = None,
+                  instance_id: str | None = None) -> dict:
     """执行一份定义。所有失败都以结构化结果返回，不抛裸异常。
 
     on_progress（4.1）：可选异步回调，关键字参数 (step, step_index,
@@ -809,7 +1294,12 @@ async def execute(definition: dict, task: str, *, identity: usage.Identity,
     """
     if not isinstance(identity, usage.Identity):
         return _failure({}, "", error="编排需要显式身份快照，已拒绝")
-    if custom_tools.exec_mode() == "sandbox-down":
+    # 纯人工流程不执行任何工具代码：沙箱不可达不应挡住人工审批链路，
+    # 仅当确有待执行的工具（非 human 角色声明了 tools）时才 fail-closed。
+    needs_tools = isinstance(definition, dict) and any(
+        isinstance(r, dict) and r.get("type") != "human" and r.get("tools")
+        for r in (definition.get("roles") or []))
+    if needs_tools and custom_tools.exec_mode() == "sandbox-down":
         return _failure(definition if isinstance(definition, dict) else {}, "",
                         error="沙箱不可达（fail-closed），编排未启动")
 
@@ -830,10 +1320,21 @@ async def execute(definition: dict, task: str, *, identity: usage.Identity,
     outputs: dict[str, str] = {}
     findings: list = []
     subtasks: list = []
+    participants: set[str] = set()
     failed_step = ""
     total_steps = len(definition["steps"]) + (1 if definition.get("aggregate") else 0)
 
-    async def _progress(step_id: str, index: int, status: str, detail: str = ""):
+    async def _progress(step_id: str, index: int, status: str, detail: str = "",
+                        *, assignees: list[str] | None = None,
+                        decision: str | None = None,
+                        actor: str | None = None,
+                        step_detail: str | None = None,
+                        step_status: str = ""):
+        update_instance_step(
+            instance_id, step_id,
+            status=step_status or _STEP_PROGRESS_STATUS.get(status, ""),
+            decision=decision, actor=actor, assignees=assignees,
+            detail=step_detail if step_detail is not None else detail)
         if on_progress is None:
             return
         try:
@@ -852,8 +1353,91 @@ async def execute(definition: dict, task: str, *, identity: usage.Identity,
             await _progress(sid, step_index, "start")
             try:
                 role = next(r for r in definition["roles"] if r["id"] == step["role"])
-                tools = role_tools(definition, step["role"], identity)
                 inputs = step.get("inputs") or []
+                # 人工节点：暂停流程，等待用户在对话中完成操作
+                if role.get("type") == "human":
+                    users = resolve_user_mapping(
+                        role["user_mapping"], identity.department or "")
+                    if not users:
+                        # 组织映射落空时由管理员兜底，避免流程静默卡死
+                        from . import auth
+                        users = [u for u in auth.list_users()
+                                 if u.get("role") == "admin"]
+                        if users:
+                            logger.warning(
+                                "[orchestration] 角色「%s」用户映射无匹配，"
+                                "改由管理员兜底（%s）", role["id"],
+                                "、".join(u["username"] for u in users))
+                    if not users:
+                        return _failure(
+                            definition, hash_value,
+                            error=f"人工角色「{role['id']}」的用户映射无匹配用户")
+                    step_desc = step.get("description", sid)
+                    workflow_name = definition.get("name", "")
+                    prior_steps = [
+                        {"step_id": prev["id"],
+                         "description": prev.get("description", prev["id"]),
+                         "result": outputs.get(prev["id"], "")}
+                        for prev in definition["steps"][:step_index - 1]
+                        if str(outputs.get(prev["id"], "")).strip()
+                    ]
+                    task_id = create_human_task(
+                        step_id=sid, role_id=role["id"], users=users,
+                        inputs=outputs, session_id=session_id,
+                        step_description=step_desc,
+                        workflow_name=workflow_name,
+                        request=_request_display(
+                            definition, params, task, focus=step_desc),
+                        params=params,
+                        prior_steps=prior_steps,
+                        attachments=attachments,
+                        instance_id=instance_id or "")
+                    # 发送通知
+                    from . import notifications
+                    for user in users:
+                        notifications.create_workflow_task(
+                            session_id=session_id,
+                            task_id=task_id,
+                            owner_id=user["username"],
+                            step_description=step_desc,
+                            workflow_name=workflow_name)
+                    logger.info(
+                        f"[orchestration] 人工任务「{task_id}」已创建，"
+                        f"等待用户操作（{len(users)} 人）")
+                    await _progress(
+                        sid, step_index, "waiting",
+                        detail=(f"等待 {('、'.join(u['username'] for u in users))}"
+                                f" 在对话中处理：{step_desc}"),
+                        assignees=[u["username"] for u in users])
+                    result = await wait_human_task(task_id, timeout=3600.0)
+                    done_task = get_human_task(task_id)
+                    if done_task and done_task.get("completed_by"):
+                        participants.add(done_task["completed_by"])
+                    if done_task and done_task.get("decision") == "reject":
+                        error = f"流程在步骤「{sid}」被驳回：{result}"
+                        update_instance_step(
+                            instance_id, sid, status="rejected",
+                            decision="reject",
+                            actor=done_task.get("completed_by", ""),
+                            detail=result)
+                        _notify_workflow_done(participants, session_id,
+                                              workflow_name, "rejected", error)
+                        return _failure(
+                            definition, hash_value, error=error,
+                            failed_step=sid, outputs=outputs,
+                            findings=findings, subtasks=subtasks,
+                            aborted=True, rejected=True)
+                    outputs[sid] = result
+                    decision = (done_task or {}).get("decision", "approve")
+                    await _progress(
+                        sid, step_index, "end",
+                        actor=(done_task or {}).get("completed_by", ""),
+                        decision=decision,
+                        step_status=("approved" if decision == "approve"
+                                     else "completed"),
+                        step_detail=result)
+                    continue
+                tools = role_tools(definition, step["role"], identity)
                 if step.get("mode", "single") == "parallel":
                     src = step["fanout"]["from"]
                     fanout_limit = int(step["fanout"].get("limit", GLOBAL_MAX_PARALLEL))
@@ -886,7 +1470,8 @@ async def execute(definition: dict, task: str, *, identity: usage.Identity,
             except Exception:
                 await _progress(sid, step_index, "fail")
                 raise
-            await _progress(sid, step_index, "end")
+            await _progress(sid, step_index, "end",
+                            step_detail=outputs.get(sid, ""))
 
         aggregate = definition.get("aggregate")
         if aggregate:
@@ -896,37 +1481,54 @@ async def execute(definition: dict, task: str, *, identity: usage.Identity,
             try:
                 role = next(r for r in definition["roles"]
                             if r["id"] == aggregate["role"])
-                tools = role_tools(definition, aggregate["role"], identity)
-                messages = _step_messages(role, identity, task, outputs,
-                                          aggregate.get("inputs") or [])
-                if tools:
-                    summary = await _run_react(ctx, use_llm, tools, messages)
+                if role.get("type") == "human":
+                    # 全人工流程：汇总必须来自真实处理结果，不能让模型以
+                    # 人工角色口吻补写结论（否则等于模型替人收尾）。
+                    summary = "\n".join(
+                        f"- {sid}：{str(outputs.get(sid, '')).strip()[:500]}"
+                        for sid in (aggregate.get("inputs") or []))
                 else:
-                    summary = await _run_direct(ctx, use_llm, messages)
+                    tools = role_tools(definition, aggregate["role"], identity)
+                    messages = _step_messages(role, identity, task, outputs,
+                                              aggregate.get("inputs") or [])
+                    if tools:
+                        summary = await _run_react(ctx, use_llm, tools, messages)
+                    else:
+                        summary = await _run_direct(ctx, use_llm, messages)
             except Exception:
                 await _progress("aggregate", agg_index, "fail")
                 raise
             outputs["aggregate"] = summary
-            await _progress("aggregate", agg_index, "end")
+            await _progress("aggregate", agg_index, "end",
+                            step_detail=summary)
         else:
             summary = outputs.get(definition["steps"][-1]["id"], "")
         summary = summary or "（整合结果为空）"
     except _FenceAbort as e:
+        _notify_workflow_done(participants, session_id,
+                              definition.get("name", ""), "aborted", str(e))
         return _failure(definition, hash_value, error=str(e),
                         failed_step=failed_step, outputs=outputs,
                         findings=findings, subtasks=subtasks, aborted=True)
     except _BudgetAbort as e:
+        _notify_workflow_done(participants, session_id,
+                              definition.get("name", ""), "failed", str(e))
         return _failure(definition, hash_value, error=str(e),
                         failed_step=failed_step, outputs=outputs,
                         findings=findings, subtasks=subtasks)
     except Exception as e:
         failed_step = failed_step or _current_step_id(definition, outputs)
         logger.error(f"[orchestration] 执行失败（定义 {definition.get('name')}）: {e}")
+        _notify_workflow_done(participants, session_id,
+                              definition.get("name", ""), "failed",
+                              f"{type(e).__name__}: {e}")
         return _failure(definition, hash_value,
                         error=f"编排执行失败（{type(e).__name__}）",
                         failed_step=failed_step, outputs=outputs,
                         findings=findings, subtasks=subtasks)
 
+    _notify_workflow_done(participants, session_id,
+                          definition.get("name", ""), "completed", summary)
     return {
         "ok": True,
         "name": definition["name"],
@@ -940,6 +1542,7 @@ async def execute(definition: dict, task: str, *, identity: usage.Identity,
         "failed_step": "",
         "error": "",
         "aborted": False,
+        "rejected": False,
     }
 
 
@@ -1116,7 +1719,8 @@ def _wf_ensure_schema(conn: sqlite3.Connection) -> None:
             trigger_source     TEXT NOT NULL DEFAULT 'manual',
             schedule_id        TEXT NOT NULL DEFAULT '',
             trigger_id         TEXT NOT NULL DEFAULT '',
-            planned_at         REAL
+            planned_at         REAL,
+            steps_json         TEXT NOT NULL DEFAULT '[]'
         )
     """)
     # 4.2 触发字段：存量库启动自动迁移（沿 v0.17.22 ALTER 先例，幂等）
@@ -1125,7 +1729,8 @@ def _wf_ensure_schema(conn: sqlite3.Connection) -> None:
     for col, ddl in (("trigger_source", "TEXT NOT NULL DEFAULT 'manual'"),
                       ("schedule_id", "TEXT NOT NULL DEFAULT ''"),
                       ("trigger_id", "TEXT NOT NULL DEFAULT ''"),
-                      ("planned_at", "REAL")):
+                      ("planned_at", "REAL"),
+                      ("steps_json", "TEXT NOT NULL DEFAULT '[]'")):
         if col not in cols:
             conn.execute(
                 f"ALTER TABLE workflow_instances ADD COLUMN {col} {ddl}")
@@ -1137,6 +1742,248 @@ def _wf_ensure_schema(conn: sqlite3.Connection) -> None:
 
 def _new_instance_id() -> str:
     return "wfi-" + secrets.token_hex(6)
+
+
+_STEP_PROGRESS_STATUS = {
+    "start": "running",
+    "waiting": "waiting",
+    "end": "completed",
+    "fail": "failed",
+}
+
+
+def _initial_step_states(definition: dict) -> list[dict]:
+    """把定义中的步骤固化成可查询的状态快照（含 aggregate）。"""
+    roles = {
+        r.get("id"): r for r in (definition.get("roles") or [])
+        if isinstance(r, dict)
+    }
+    states = []
+    for index, step in enumerate(definition.get("steps") or [], start=1):
+        if not isinstance(step, dict):
+            continue
+        role = roles.get(step.get("role"), {})
+        states.append({
+            "step_id": str(step.get("id") or ""),
+            "step_index": index,
+            "description": str(step.get("description") or step.get("id") or ""),
+            "role_id": str(step.get("role") or ""),
+            "role_name": str(role.get("name") or step.get("role") or ""),
+            "role_type": str(role.get("type") or "llm"),
+            "status": "pending",
+            "decision": "",
+            "actor": "",
+            "assignees": [],
+            "detail": "",
+            "updated_at": 0.0,
+        })
+    aggregate = definition.get("aggregate")
+    if isinstance(aggregate, dict):
+        role = roles.get(aggregate.get("role"), {})
+        states.append({
+            "step_id": "aggregate",
+            "step_index": len(states) + 1,
+            "description": str(aggregate.get("description") or "汇总"),
+            "role_id": str(aggregate.get("role") or ""),
+            "role_name": str(role.get("name") or aggregate.get("role") or ""),
+            "role_type": str(role.get("type") or "llm"),
+            "status": "pending",
+            "decision": "",
+            "actor": "",
+            "assignees": [],
+            "detail": "",
+            "updated_at": 0.0,
+        })
+    return states
+
+
+def _parse_step_states(raw) -> list[dict]:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or "[]")
+        except (TypeError, ValueError):
+            raw = []
+    if not isinstance(raw, list):
+        return []
+    result = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        assignees = item.get("assignees")
+        result.append({
+            "step_id": str(item.get("step_id") or ""),
+            "step_index": int(item.get("step_index") or 0),
+            "description": str(item.get("description") or ""),
+            "role_id": str(item.get("role_id") or ""),
+            "role_name": str(item.get("role_name") or ""),
+            "role_type": str(item.get("role_type") or "llm"),
+            "status": str(item.get("status") or "pending"),
+            "decision": str(item.get("decision") or ""),
+            "actor": str(item.get("actor") or ""),
+            "assignees": [str(v) for v in assignees if v]
+            if isinstance(assignees, list) else [],
+            "detail": str(item.get("detail") or ""),
+            "updated_at": float(item.get("updated_at") or 0.0),
+        })
+    return result
+
+
+_INSTANCE_FLOW_SQL = (
+    "SELECT instance_id, definition_name, definition_version, definition_hash,"
+    " initiator, department, session_id, run_id, status, failed_step, error,"
+    " started_at, finished_at, summary, trigger_source, steps_json"
+    " FROM workflow_instances"
+)
+
+
+def _flow_from_row(row) -> dict:
+    steps = _parse_step_states(row[15])
+    status = row[8]
+    current = None
+    if status in ("rejected", "failed"):
+        current = next(
+            (s for s in steps if s["status"] in ("rejected", "failed")), None)
+    if current is None:
+        current = next(
+            (s for s in steps if s["status"] in ("running", "waiting")), None)
+    if current is None:
+        current = next((s for s in steps if s["status"] == "pending"), None)
+    if current is None and status in ("completed", "rejected", "failed",
+                                      "aborted"):
+        current = next(
+            (s for s in reversed(steps)
+             if s["status"] in ("completed", "rejected", "failed")), None)
+    return {
+        "instance_id": row[0],
+        "definition_name": row[1],
+        "definition_version": row[2],
+        "definition_hash": row[3],
+        "initiator": row[4],
+        "department": row[5],
+        "session_id": row[6],
+        "run_id": row[7],
+        "status": status,
+        "failed_step": row[9],
+        "error": row[10],
+        "started_at": row[11],
+        "finished_at": row[12],
+        "summary": row[13],
+        "trigger_source": row[14],
+        "current_step": current or {},
+        "total_steps": len(steps),
+        "steps": steps,
+    }
+
+
+def update_instance_step(instance_id: str | None, step_id: str, *,
+                         status: str = "", decision: str | None = None,
+                         actor: str | None = None,
+                         assignees: list[str] | None = None,
+                         detail: str | None = None) -> None:
+    """更新实例内单个节点状态（尽力而为，失败不阻塞流程执行）。"""
+    if not instance_id or not step_id:
+        return
+    try:
+        with _WF_LOCK:
+            conn = _wf_connect()
+            try:
+                _wf_ensure_schema(conn)
+                row = conn.execute(
+                    "SELECT steps_json FROM workflow_instances"
+                    " WHERE instance_id = ?", (instance_id,)).fetchone()
+                if row is None:
+                    return
+                steps = _parse_step_states(row[0])
+                target = next(
+                    (s for s in steps if s["step_id"] == step_id), None)
+                if target is None:
+                    return
+                if status:
+                    target["status"] = status
+                if decision is not None:
+                    target["decision"] = str(decision)
+                if actor is not None:
+                    target["actor"] = str(actor)
+                if assignees is not None:
+                    target["assignees"] = [str(v) for v in assignees if v]
+                if detail is not None:
+                    target["detail"] = _clip_display(
+                        detail, STEP_DETAIL_TRUNCATE)
+                target["updated_at"] = time.time()
+                conn.execute(
+                    "UPDATE workflow_instances SET steps_json = ?"
+                    " WHERE instance_id = ?",
+                    (json.dumps(steps, ensure_ascii=False, default=str),
+                     instance_id))
+                conn.commit()
+            finally:
+                conn.close()
+    except Exception as e:
+        logger.error("[orchestration] 节点状态写入失败（%s）",
+                     type(e).__name__)
+
+
+def get_instance_flow(instance_id: str) -> dict | None:
+    """读取实例流程图快照；不存在返回 None。"""
+    if not instance_id:
+        return None
+    try:
+        with _WF_LOCK:
+            conn = _wf_connect()
+            try:
+                _wf_ensure_schema(conn)
+                row = conn.execute(
+                    _INSTANCE_FLOW_SQL + " WHERE instance_id = ?",
+                    (instance_id,)).fetchone()
+                return _flow_from_row(row) if row else None
+            finally:
+                conn.close()
+    except Exception as e:
+        logger.error("[orchestration] 流程快照查询失败（%s）",
+                     type(e).__name__)
+        return None
+
+
+def can_view_instance_flow(flow: dict, username: str,
+                           role: str = "") -> bool:
+    """发起人、实际处理人、候选人、admin 可查看流程节点状态。"""
+    if not isinstance(flow, dict) or not username:
+        return False
+    if role == "admin" or flow.get("initiator") == username:
+        return True
+    for step in flow.get("steps") or []:
+        if step.get("actor") == username:
+            return True
+        if username in (step.get("assignees") or []):
+            return True
+    return False
+
+
+def list_instance_flows(username: str, role: str = "",
+                        limit: int = 50) -> list[dict]:
+    """列出当前用户可查看的流程实例（参与者/发起人；admin 全部）。"""
+    if not username:
+        return []
+    try:
+        with _WF_LOCK:
+            conn = _wf_connect()
+            try:
+                _wf_ensure_schema(conn)
+                rows = conn.execute(
+                    _INSTANCE_FLOW_SQL + " ORDER BY started_at DESC LIMIT ?",
+                    (200,)).fetchall()
+                flows = [_flow_from_row(row) for row in rows]
+            finally:
+                conn.close()
+        visible = [
+            flow for flow in flows
+            if can_view_instance_flow(flow, username, role)
+        ]
+        return visible[:max(1, min(int(limit), 200))]
+    except Exception as e:
+        logger.error("[orchestration] 流程列表查询失败（%s）",
+                     type(e).__name__)
+        return []
 
 
 def create_instance_row(definition: dict, identity: usage.Identity,
@@ -1163,14 +2010,17 @@ def create_instance_row(definition: dict, identity: usage.Identity,
                     " definition_name, definition_version, definition_hash,"
                     " initiator, department, session_id, run_id, params_json,"
                     " status, started_at, trigger_source, schedule_id,"
-                    " trigger_id, planned_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    " trigger_id, planned_at, steps_json)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (instance_id, definition.get("name", ""),
                      str(definition.get("version", "1")), def_hash,
                      identity.username or "anonymous", identity.department or "",
                      sess, rid,
                      json.dumps(values, ensure_ascii=False, default=str),
                      "running", time.time(),
-                     trigger_source, schedule_id, trigger_id, planned_at))
+                      trigger_source, schedule_id, trigger_id, planned_at,
+                      json.dumps(_initial_step_states(definition),
+                                 ensure_ascii=False, default=str)))
                 conn.commit()
             finally:
                 conn.close()
@@ -1258,7 +2108,8 @@ def abort_instance_for_run(run_id: str, reason: str) -> int:
 
 
 async def run_orchestration(name: str, task: str = "",
-                            params: dict | None = None) -> str:
+                            params: dict | None = None,
+                            attachments: list | None = None) -> str:
     """按已创建的编排定义执行一次多角色流程（工具入口，4.1 起支持参数）。"""
     if STATE.llm is None:
         return "多角色编排需要真实模型支持（当前为 Mock 模式）"
@@ -1273,6 +2124,9 @@ async def run_orchestration(name: str, task: str = "",
     values, perr = _resolve_trigger_params(definition, params)
     if perr:
         return f"编排未执行：{perr}"
+    task_attachments = _prepare_attachments(
+        attachments, identity,
+        extra_refs=_collect_attachment_refs(task, values))
     template = definition.get("task_template")
     if task and task.strip():
         final_task = task  # 显式任务优先于模板
@@ -1297,12 +2151,41 @@ async def run_orchestration(name: str, task: str = "",
 
     task_token = usage.current_task.set(instance_id or "")
     try:
+        if any(r.get("type") == "human"
+               for r in (definition.get("roles") or [])):
+            # 含人工节点：不能阻塞发起人的对话流（一步可能等数小时）。
+            # 后台执行，进度与结果通过待办/通知触达各处理人。
+            async def _background() -> None:
+                token = usage.current_task.set(instance_id or "")
+                try:
+                    result = await execute(
+                        definition, final_task, identity=identity,
+                        session_id=usage.current_session.get(),
+                        generation=usage.current_generation.get(),
+                        run_id=usage.current_run.get(), llm=STATE.llm,
+                        params=values, attachments=task_attachments,
+                        instance_id=instance_id)
+                except Exception:
+                    logger.exception("[orchestration] 后台流程执行异常 name=%s",
+                                     definition.get("name"))
+                    finish_instance_row(instance_id, status="failed")
+                    return
+                finally:
+                    usage.current_task.reset(token)
+                _finish_from_result(result, instance_id)
+
+            asyncio.create_task(_background())
+            return (f"流程已启动：{definition.get('name')}"
+                    f"（实例 {instance_id or '未登记'}）。"
+                    "该流程含人工节点，已按步骤通知处理人；"
+                    "处理人在对话中回复即可推进，全部结束后会通知相关人员。")
         result = await execute(
             definition, final_task, identity=identity,
             session_id=usage.current_session.get(),
             generation=usage.current_generation.get(),
             run_id=usage.current_run.get(), llm=STATE.llm,
-            on_progress=_emit_progress)
+            on_progress=_emit_progress, params=values,
+            attachments=task_attachments, instance_id=instance_id)
     finally:
         usage.current_task.reset(task_token)
     return _finish_from_result(result, instance_id)
@@ -1316,9 +2199,11 @@ def _finish_from_result(result: dict, instance_id: str | None) -> str:
                             summary=result.get("summary", ""))
     else:
         aborted = bool(result.get("aborted"))
+        rejected = bool(result.get("rejected"))
         finish_instance_row(
             instance_id,
-            status="aborted" if aborted else "failed",
+            status=("rejected" if rejected
+                    else ("aborted" if aborted else "failed")),
             failed_step=result.get("failed_step", ""),
             error=result.get("error", ""),
             # AC7：栅栏中止无产出留存——中止前的部分产出也不回写实例
@@ -1326,6 +2211,8 @@ def _finish_from_result(result: dict, instance_id: str | None) -> str:
             summary="" if aborted else result.get("summary", ""))
     suffix = f"\n实例 ID：{instance_id}" if instance_id else ""
     if not result["ok"]:
+        if result.get("rejected"):
+            return f"{result.get('error') or '流程已被驳回'}" + suffix
         step = f"步骤「{result['failed_step']}」" if result["failed_step"] else ""
         return f"多角色编排执行失败{step}（{result['error']}）" + suffix
     return (f"多角色编排完成：定义「{result['name']}」（v{result['version']}），"
@@ -1384,7 +2271,8 @@ async def run_triggered(name: str, params: dict, identity: usage.Identity, *,
     try:
         result = await execute(definition, final_task, identity=identity,
                                 session_id="", generation=None, run_id=rid,
-                                llm=STATE.llm)
+                                llm=STATE.llm, params=values,
+                                instance_id=instance_id)
     finally:
         usage.current_task.reset(task_token)
     return _finish_from_result(result, instance_id)
@@ -1575,6 +2463,18 @@ _DRAFT_SYSTEM_PROMPT = (
     "aggregate/params/task_template；roles[].id/name/prompt/tools，"
     "steps[].id/role/mode/fanout/inputs，aggregate.role/inputs。\n"
     "- 约束：角色≤8、步骤≤8、prompt≤4000 字符、inputs 只能引用前序步骤。\n"
+    "- 人工节点：文档中需要真实人员审批/确认/线下执行的步骤，角色必须写 "
+    "type: human，且提供 user_mapping 列表；每项写 role（平台账号角色，"
+    "只能是 user/approver/admin 之一）和 department（部门名；留空表示不限"
+    "部门）。例如部门主管审批：role: approver，department: 采购部。\n"
+    "- user_mapping 要尽量精确：文档点名的具体人员用 username（如 "
+    "username: zhangsan）；部门内的审批/执行角色写 role + department；"
+    "只有制度明确面向全公司时（如全员通知）才可省略 department。\n"
+    "- 人工角色仍要写 name/prompt 说明该角色在业务上的职责与判断标准；"
+    "人工角色不配置 tools。model 自动完成的步骤保持 type: llm（可省略）。\n"
+    "- 每个步骤可写 description（一句话说明该步要做什么），供人工节点展示。\n"
+    "- description 只能引用该步骤执行时已经产生的材料（发起参数与此前步骤"
+    "产出）；不得要求审核后续步骤才会产生的单据，也不得提前下结论。\n"
 )
 
 _YAML_BLOCK_RE = re.compile(r"```yaml[ \t]*\r?\n(.*?)```", re.S)
@@ -1750,7 +2650,9 @@ async def _invoke_draft_llm(messages: list) -> str:
     llm = STATE.llm
     if llm is None:
         raise RuntimeError("mock")
-    resp = await llm.ainvoke(messages)
+    if config.DRAFT_REASONING_EFFORT:
+        llm = llm.bind(reasoning_effort=config.DRAFT_REASONING_EFFORT)
+    resp = await llm.ainvoke(messages, config={"tags": [ORCH_TAG]})
     content = getattr(resp, "content", resp)
     return content if isinstance(content, str) else str(content or "")
 
@@ -1760,8 +2662,14 @@ def _draft_summary(draft_id: str, definition: dict, scope: str,
     lines = [f"已生成流程草稿「{definition['name']}」（draft_id: {draft_id}）",
              f"写入域：{scope}", "角色/工具矩阵："]
     for role in definition.get("roles") or []:
-        tools = "、".join(role.get("tools") or []) or "（无）"
-        lines.append(f"- {role.get('id')}: {tools}")
+        if role.get("type") == "human":
+            mapping = "；".join(
+                f"{m.get('department') or '不限部门'}/{m.get('role') or m.get('username')}"
+                for m in (role.get("user_mapping") or []) if isinstance(m, dict))
+            lines.append(f"- {role.get('id')}（人工）: {mapping or '（未配置）'}")
+        else:
+            tools = "、".join(role.get("tools") or []) or "（无）"
+            lines.append(f"- {role.get('id')}: {tools}")
     if notes:
         lines.append(f"生成说明：{notes}")
     lines.append("草稿尚未启用；确认后才会写入可用定义目录。"

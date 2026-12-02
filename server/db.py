@@ -111,8 +111,11 @@ CREATE TABLE IF NOT EXISTS workflow_instances (
     trigger_source TEXT NOT NULL DEFAULT 'manual',
     schedule_id TEXT NOT NULL DEFAULT '',
     trigger_id TEXT NOT NULL DEFAULT '',
-    planned_at DOUBLE PRECISION
+    planned_at DOUBLE PRECISION,
+    steps_json TEXT NOT NULL DEFAULT '[]'
 );
+ALTER TABLE workflow_instances
+    ADD COLUMN IF NOT EXISTS steps_json TEXT NOT NULL DEFAULT '[]';
 CREATE INDEX IF NOT EXISTS idx_wf_initiator
     ON workflow_instances(initiator);
 CREATE INDEX IF NOT EXISTS idx_wf_started

@@ -151,6 +151,17 @@ async def run_custom_tool(name: str, args: dict) -> str:
     直接调用即可，无需经本工具。他人专属工具不可见也不可调用。"""
     return await custom_tools.run_personal_tool(name, args)
 
+# run_custom_tool 的参数名 args 与 Python *args 约定冲突，Pydantic v2
+# validate_arguments 会生成 v__args 内部字段，导致 StructuredTool.from_function
+# 调用时传递多余参数（TypeError: got an unexpected keyword argument 'v__args'）。
+# 显式指定 args_schema 绕过 infer_schema 的自动推断。
+from pydantic import BaseModel
+
+
+class _RunCustomToolArgs(BaseModel):
+    name: str
+    args: dict
+
 
 # ---------------------------------------------------------------- 领域包管理
 
@@ -343,7 +354,8 @@ async def orchestrate_subtasks(task: str) -> str:
 
 
 async def run_orchestration(name: str, task: str = "",
-                            params: dict | None = None) -> str:
+                            params: dict | None = None,
+                            attachments: list[str] | None = None) -> str:
     """按已创建的编排定义执行一次多角色流程（v0.17.44，PLAN 5.1；
     v0.17.46 起支持参数，PLAN 4.1）。
     定义由配置文件或 create_orchestration 工具创建；子角色只能使用安全工具
@@ -351,9 +363,13 @@ async def run_orchestration(name: str, task: str = "",
     可见。适合固定角色分工的流程（审核-修订-复核、拆解-调研-汇总等）；
     一次性自由拆解仍可用 orchestrate_subtasks。name 为定义名；task 为总任务
     （定义含 task_template 时可省略）；params 为可选参数对象，须与定义声明的
-    params 匹配（缺必填/未知参数/类型不符/超长会被拒绝且不产生实例）。"""
+    params 匹配（缺必填/未知参数/类型不符/超长会被拒绝且不产生实例）。
+    attachments 为本次申请的材料文件列表（uploads/<域>/<文件名> 或
+    /api/files/... 链接）：用户上传了申请单、发票、证明等材料并要求走流程时
+    必须传入，审核人才能在待办里看到；不要只在 task 文本里提一句。"""
     from . import orchestration
-    return await orchestration.run_orchestration(name, task, params=params)
+    return await orchestration.run_orchestration(
+        name, task, params=params, attachments=attachments)
 
 
 async def create_orchestration(content: str, overwrite: bool = False) -> str:
@@ -542,7 +558,8 @@ def builtin_langchain_tools() -> list:
             description=delete_custom_tool.__doc__),
         StructuredTool.from_function(
             coroutine=run_custom_tool, name="run_custom_tool",
-            description=run_custom_tool.__doc__),
+            description=run_custom_tool.__doc__,
+            args_schema=_RunCustomToolArgs),
         StructuredTool.from_function(
             func=list_packs, name="list_packs",
             description=list_packs.__doc__),

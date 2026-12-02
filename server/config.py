@@ -25,6 +25,15 @@ LLM_API_KEY = os.environ.get("LLM_API_KEY", "EMPTY")
 MODEL_NAME = os.environ.get("MODEL_NAME", "qwen-27b")
 TEMPERATURE = float(os.environ.get("TEMPERATURE", "0.7"))
 MAX_TOKENS = int(os.environ.get("MAX_TOKENS", "2048"))
+# 草稿生成默认关闭推理：DeepSeek 推理 token 会挤占 YAML 正文预算；
+# 非 DeepSeek 模型默认不传该字段，避免不兼容网关拒绝未知参数。
+DRAFT_REASONING_EFFORT = os.environ.get(
+    "DRAFT_REASONING_EFFORT",
+    "none" if MODEL_NAME.lower().startswith("deepseek") else "").strip()
+# 单轮对话的 LangGraph 递归上限（一次用户输入内的图执行超步上限）。
+# 默认 60：多工具链路（检索/读写文件/启停流程）通常 10-30 步，
+# LangGraph 默认 25 偏紧，长链路会被误判为「模型调用失败」。
+AGENT_RECURSION_LIMIT = int(os.environ.get("AGENT_RECURSION_LIMIT", "60"))
 
 # ---- MCP ----
 MCP_ENABLED = os.environ.get("MCP_ENABLED", "true").lower() in ("1", "true", "yes")
@@ -295,6 +304,22 @@ UPLOAD_PROMPT = (
 
 # 知识库问答约束（v0.17.25，PLAN 2.2）：多库协作规则 + 防编造约束。
 # 由 agent 装配进系统提示词（system_prompt_static），与 UPLOAD_PROMPT 同模式。
+WORKFLOW_PROMPT = (
+    "\n\n## 已启用流程执行\n"
+    "- 用户提出具体业务事项（如采购申请、报销、审批、入职办理）时，先用"
+    " list_orchestrations 查找已启用流程；存在匹配定义时必须用"
+    " run_orchestration 发起一次实例，不要用自由对话或生成文档替代流程执行。\n"
+    "- 发起前核对定义声明的参数：缺必填参数时先向用户询问，不要编造。\n"
+    "- 含人工节点的流程发起后由各角色在待办/对话中处理（同意/驳回/已完成）；"
+    "不得替用户确认、审批或伪造处理结果。\n"
+    "- 用户上传了申请单、发票、证明等材料并要求发起流程时，把对应"
+    " uploads/<域>/<文件名> 放进 run_orchestration 的 attachments 参数；"
+    "附件是审核人看到材料的唯一途径，不能只在 task 或 params 里写文件名。\n"
+    "- 汇报已发起的流程时只说明当前步骤、处理人和任务号，不要罗列后续步骤，"
+    "也不要要求用户补充或审核尚未产生的材料；后续内容由流程推进时再提示。\n"
+    "- 用户只是咨询制度内容或流程规定时直接回答，不要发起实例。\n"
+)
+
 KB_QA_PROMPT = (
     "\n\n## 知识库问答规范\n"
     "- 存在多个知识库检索工具时，按问题涉及的领域分别调用各库的检索工具，"

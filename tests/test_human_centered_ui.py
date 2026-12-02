@@ -28,7 +28,8 @@ def page(name):
 
 def test_chat_controls_have_accessible_names():
     _, soup = page("index.html")
-    for element_id in ("panelBtn", "tabSessions", "tabApprovals", "tabUsage", "userBadge"):
+    for element_id in ("panelBtn", "tabSessions", "tabFlows",
+                       "tabApprovals", "tabUsage", "userBadge"):
         element = soup.by_id[element_id]
         assert element.get("tabindex") == "0"
         assert element.get("aria-label")
@@ -76,3 +77,32 @@ def test_panel_close_is_a_consistent_icon_button():
     close = soup.by_id["panelClose"]
     assert close.get("type") == "button"
     assert close.get("aria-label")
+
+
+def test_task_item_opens_card_in_current_chat_without_switching_session():
+    source, _ = page("index.html")
+    assert "function showTaskInChat(t)" in source
+    assert "item.onclick = () => showTaskInChat(t);" in source
+    assert "switchSession(t.session_id)" not in source
+
+
+def test_task_card_shows_attachment_preview_and_download():
+    source, _ = page("index.html")
+    assert "label.textContent = '申请材料';" in source
+    assert "for (const f of files)" in source
+    assert "pre.className = 'task-card-file-text';" in source
+    assert "renderFileLinks(body, request);" in source
+    assert "e.preventDefault(); downloadFile(url);" in source
+
+
+def test_flow_tab_lists_instances_and_renders_node_statuses():
+    source, soup = page("index.html")
+    assert soup.by_id["tabFlows"].get("aria-label")
+    assert "panelTab = 'flows'" in source
+    assert "/api/workflow-tasks/instances" in source
+    assert "function addFlowCard(flow)" in source
+    assert "function showFlowInChat(instanceId)" in source
+    assert "item.onclick = () => showFlowInChat(f.instance_id);" in source
+    assert "flowBtn.textContent = '查看流程图';" in source
+    assert "flow-status-${status}" in source
+    assert "step.actor" in source and "step.decision" in source

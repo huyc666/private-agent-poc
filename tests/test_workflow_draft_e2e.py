@@ -27,6 +27,9 @@ class _FakeLLM:
         self.replies = list(replies)
         self.calls = []
 
+    def bind(self, **kwargs):
+        return self
+
     async def ainvoke(self, messages, config=None):
         self.calls.append({"messages": list(messages), "config": config})
         if not self.replies:

@@ -148,6 +148,23 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                     yield f"data: {json.dumps({'type': 'error', 'content': '会话已删除，本轮写入被拒'}, ensure_ascii=False)}\n\n"
                     return
                 discarded = False   # 本轮回复是否因会话删除被拒绝落库
+                # 人工任务闭环（结构化关键词，不走模型）：待办用户在对话中
+                # 回复「同意/驳回/已完成」即完结任务，不进入模型生成。
+                handled = None
+                if auth.enabled():
+                    from server import human_task_chat
+                    handled = await asyncio.to_thread(
+                        human_task_chat.maybe_handle, req.message,
+                        session_id, user_id, identity.role)
+                if handled:
+                    finished = True
+                    yield f"data: {json.dumps({'type': 'session', 'session_id': session_id, 'run_id': run_id}, ensure_ascii=False)}\n\n"
+                    yield f"data: {json.dumps({'type': 'token', 'content': handled}, ensure_ascii=False)}\n\n"
+                    await asyncio.to_thread(
+                        sessions.append_fenced, session_id, gen, user_id,
+                        "assistant", handled)
+                    yield f"data: {json.dumps({'type': 'done', 'usage': {'run': {}, 'session': {}}}, ensure_ascii=False)}\n\n"
+                    return
                 try:
                     yield f"data: {json.dumps({'type': 'session', 'session_id': session_id, 'run_id': run_id}, ensure_ascii=False)}\n\n"
                     citations: list[dict] = []  # 本轮 run 的出处（多工具合并）
