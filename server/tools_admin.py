@@ -13,7 +13,7 @@
 """
 import logging
 
-from . import approval, custom_tools, packs, skills
+from . import approval, custom_tools, pack_market, packs, skills
 from .state import STATE
 from .tools_builtin import (delete_workspace_file, list_uploaded_docs,
                             merge_memory, read_text_file, run_python_code,
@@ -273,6 +273,28 @@ async def create_pack(name: str, description: str, prompt: str = "",
         "创建", _do)
 
 
+async def install_pack_from_market(name: str, version: str = "") -> str:
+    """从包市场安装一个领域包（危险操作：会在 packs/ 下写入来自实例外部
+    的可执行代码与配置，执行前需用户批准）。
+    name 为索引中的包名；version 为空时安装该包的最大版本（纯数字三段
+    比较），指定时须精确匹配。流程：取索引（配置远端则消费远端，
+    fail-closed 不回退内置）→ 下载 zip 校验 sha256 → 流式解包防护
+    （路径穿越/符号链接拒绝/扩展名白名单/实际字节累计超限中止）→
+    强制模式下装前验签 → 版本比较（已装版本不低于待装则拒绝）→
+    审批 → 审批后重验签 → 原子换名入 packs/。无需重启，下一轮对话起生效。"""
+    name = name.strip().lower()
+
+    def _do() -> str:
+        result = pack_market.execute_install_sync(name, version)
+        _reload_graph()  # 落盘后重建图，免重启生效
+        return result
+
+    return approval.require_approval(
+        "install_pack_from_market",
+        {"name": name, "version": version},
+        "安装", _do)
+
+
 async def sign_pack(name: str) -> str:
     """为手工放入 packs/ 的领域包签名（危险操作：签名即授予信任，执行前需用户批准）。
     仅在配置 PACK_SIGNING_KEY 的强制信任模式（见 README「能力分层与信任模型」）下有意义；
@@ -500,7 +522,8 @@ BUILTIN_TOOLS = [read_text_file, list_uploaded_docs, save_output_file,
                  list_skills_tool, load_skill, create_skill,
                  list_custom_tools, create_custom_tool, delete_custom_tool,
                  run_custom_tool,
-                 list_packs, enable_pack, disable_pack, create_pack, delete_pack,
+                 list_packs, enable_pack, disable_pack, create_pack,
+                 delete_pack, install_pack_from_market,
                  sign_pack, orchestrate_subtasks,
                  run_orchestration, create_orchestration,
                  list_orchestrations, list_workflow_instances,
@@ -578,6 +601,9 @@ def builtin_langchain_tools() -> list:
         StructuredTool.from_function(
             coroutine=sign_pack, name="sign_pack",
             description=sign_pack.__doc__),
+        StructuredTool.from_function(
+            coroutine=install_pack_from_market, name="install_pack_from_market",
+            description=install_pack_from_market.__doc__),
         StructuredTool.from_function(
             coroutine=orchestrate_subtasks, name="orchestrate_subtasks",
             description=orchestrate_subtasks.__doc__),

@@ -293,6 +293,12 @@ WEATHER_API_URL=http://<内部代理>/v1/forecast
 
 **领域包（可插拔领域能力，v0.8.0 起）**：`packs/<包名>/` 一个目录打包
 工具+技能+提示词（pack.yaml 清单 + tools/ + skills/ + prompt.md）。
+包市场（7.3）：管理员把已审计签名包发布到索引目录（`tools/pack_market_publish.py`，
+强制模式下验签通过才入索引），普通员工可在对话中申请安装
+（`install_pack_from_market`），审批通过后自动落盘生效。索引目录
+`PACK_MARKET_INDEX_DIR`（默认 `./data/packs_market`，zip + sha256 旁车）
+与 `packs/` 物理分离；可选远端索引 `PACK_MARKET_REMOTE_INDEX_URL`
+（fail-closed 不回退，仅 http/https，条目 zip 地址强制与索引同源）。
 包分两类：**平台包**（pack.yaml 标 `platform: true`，v0.12.0 起）承载跨领域
 通用基础能力（如 `core-utils` 的时间/计算），始终启用、对话中不可禁用，
 先于领域包加载；**领域包**承载业务专业能力，可对话式管理。

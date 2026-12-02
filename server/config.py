@@ -221,6 +221,15 @@ ENABLED_PACKS = os.environ.get("ENABLED_PACKS", "")
 # 留空 = 开放模式（POC 默认）：行为同旧版，仅在管理视图展示信任状态。
 PACK_SIGNING_KEY = os.environ.get("PACK_SIGNING_KEY", "")
 
+# ---- 包市场（7.3）：内置索引目录 + 可选远端索引 ----
+# 索引目录存放对外分发的 <name>-<version>.zip 与同目录 .sha256 旁车，
+# 与 packs/ 物理分离、不参与热扫描；唯一信任锚是消费方验签 + 审批。
+PACK_MARKET_INDEX_DIR = os.environ.get(
+    "PACK_MARKET_INDEX_DIR", str(_DATA_DIR / "packs_market"))
+# 远端索引 JSON 地址；留空 = 仅用内置索引。配置后安装工具优先消费远端，
+# 不可达/解析失败明确报错不回退（fail-closed）。仅 http/https。
+PACK_MARKET_REMOTE_INDEX_URL = os.environ.get("PACK_MARKET_REMOTE_INDEX_URL", "")
+
 # ---- 会话与审批持久化（P2 无状态化：重启不丢、同机多进程可协作）----
 # 对话记录（sessions.py）与审批记录（approval.py）共用一个 SQLite 库；
 # WAL + busy_timeout 支持同机多进程共享同一库文件；跨机多副本须替换为 Postgres

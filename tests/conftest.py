@@ -86,6 +86,17 @@ def isolated_env(tmp_path, monkeypatch):
     # 4.3 草稿目录（实现前该常量尚不存在，raising=False 保证可先收集测试）
     monkeypatch.setattr(config, "ORCHESTRATION_DRAFTS_DIR",
                         tmp_path / "orchestration_drafts", raising=False)
+    # 7.3 包市场索引目录（packs/ 隔离但索引默认指项目 data/，必须逐测试
+    # 隔离避免污染真实仓库；raising=False 兼容红测试阶段常量不存在）
+    monkeypatch.setattr(config, "PACK_MARKET_INDEX_DIR",
+                        tmp_path / "packs_market", raising=False)
+    monkeypatch.setattr(config, "PACK_MARKET_REMOTE_INDEX_URL", "",
+                        raising=False)
+    try:
+        from server import pack_market
+        pack_market.invalidate_index_cache()
+    except ImportError:
+        pass  # 红测试阶段：模块尚不存在
     # 模块级缓存 / 内存态复位
     packs.invalidate_scan_cache()
     packs._disabled.clear()

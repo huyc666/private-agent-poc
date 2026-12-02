@@ -441,6 +441,8 @@ MODEL_NAME=deepseek-chat        # 或 deepseek-reasoner（R1 推理模型）
 | `PACKS_DIR` | `./packs` | 领域包目录 |
 | `ENABLED_PACKS` | 空（全部加载） | 包名白名单（逗号分隔），重启后以它为准 |
 | `PACK_SIGNING_KEY` | 空（开放模式） | 配置后进入强制模式：未签名/篡改整包不加载（v0.13.0） |
+| `PACK_MARKET_INDEX_DIR` | `./data/packs_market` | 包市场内置索引目录（zip + sha256 旁车，与 packs/ 物理分离）（7.3） |
+| `PACK_MARKET_REMOTE_INDEX_URL` | 空（仅内置） | 包市场远端索引 JSON 地址；配置后安装工具优先消费远端，不可达/解析失败明确报错不回退（fail-closed）；仅 http/https（7.3） |
 | `SANDBOX_URL` | 空（拒绝执行） | 沙箱服务地址；未配置时 `run_python_code` fail-closed |
 | `SANDBOX_AUTH_TOKEN` | 空 | Agent↔沙箱共享令牌（`X-Sandbox-Token`，v0.17.1）；沙箱侧未配置令牌时默认拒绝执行，仅 `SANDBOX_OPEN_MODE=true` 显式放开（v0.17.4 F3） |
 | `STATE_DB` | `./data/state.db` | 会话/审批/租约锁默认 SQLite 库（v0.13.0）；`STATE_BACKEND=postgres` 时不再使用 |
