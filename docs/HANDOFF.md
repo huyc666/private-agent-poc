@@ -66,6 +66,7 @@
 
 - 计划与进度：`docs/PLAN.md`；4.3 规格：`docs/specs/4.3-doc-to-workflow.md`
 - 功能/安全/部署：`docs/FEATURES.md`、`docs/SECURITY.md`、`docs/DEPLOYMENT.md`、`docs/PRODUCTION.md`
+- 宣传材料：`docs/PROMOTION.md`（头号场景 = 制度文档语义生成办公流程）
 - 人工验收：`docs/E2E-ACCEPTANCE.md`；项目约定：`AGENTS.md`
 
 ## 7. 新会话启动
