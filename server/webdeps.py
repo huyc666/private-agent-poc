@@ -89,3 +89,9 @@ class ApproveRequest(BaseModel):
 
 class LdapSyncRequest(BaseModel):
     dry_run: bool = True
+
+
+class SandboxRebuildRequest(BaseModel):
+    """沙箱镜像重建（PLAN 7.4）。dry_run 默认 True：只汇总并写依赖清单。"""
+    dry_run: bool = True
+    recreate: bool = True

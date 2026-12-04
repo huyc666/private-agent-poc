@@ -70,6 +70,8 @@ FORBIDDEN_TOOL_NAMES = frozenset({
     # 4.3：草稿生成/确认类工具（防编排递归生成或自确认草稿）
     "draft_orchestration_from_doc", "confirm_orchestration_draft",
     "list_orchestration_drafts", "discard_orchestration_draft",
+    # 7.4：沙箱镜像重建（部署动作，需审批；编排不得触发）
+    "rebuild_sandbox_image",
 })
 
 # ---- 4.3 文档生成流程草稿 ------------------------------------------------

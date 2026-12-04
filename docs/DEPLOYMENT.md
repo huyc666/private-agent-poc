@@ -185,6 +185,38 @@ CPU 0.5 核 / 内存 256MB / PID 64 限额、仅监听 127.0.0.1。
 | `sandbox` | 强制沙箱；不可达时 fail-closed，不加载任何自定义工具 |
 | `local` | 强制主进程本地执行（仅建议开发调试用） |
 
+**领域包依赖自动构建（v0.28.0 起，PLAN 7.4）**：领域包在 `pack.yaml` 声明
+`requires_modules` 后，不再需要手工改 `sandbox/Dockerfile`。Agent 汇总全部
+已启用包的依赖 → 写入 `sandbox/requirements.pack.txt`（构建上下文内，随仓库
+提供空默认文件）→ `docker compose build` 重建镜像。两种触发方式：
+
+```bash
+# ① 管理端点（admin Bearer；dry_run 默认 true，只汇总写清单）
+curl -X POST http://127.0.0.1:7100/api/admin/sandbox/rebuild \
+     -H "Authorization: Bearer $ADMIN_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"dry_run": false, "recreate": true}'
+# ② 对话内让 Agent 调内置工具 rebuild_sandbox_image（走审批门）
+```
+
+依赖检查口径与执行环境对齐：`local` 模式查 Agent 进程，`sandbox` 模式查
+沙箱 `/modules` 端点（容器内真实结果），沙箱不可达时按缺失处理（fail-closed，
+不静默降级）。相关配置：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `SANDBOX_AUTO_BUILD` | `false` | 启动时自动重建镜像（属部署动作，默认关闭） |
+| `SANDBOX_PIP_INDEX_URL` | 清华源 | 构建期 pip 源，内网部署改内部镜像源 |
+| `SANDBOX_BUILD_TIMEOUT` | `900` | 单条构建命令超时（秒） |
+| `SANDBOX_REQUIREMENTS_FILE` | `sandbox/requirements.pack.txt` | 依赖清单路径（必须在构建上下文内） |
+| `SANDBOX_COMPOSE_FILE` | `docker/docker-compose.sandbox.yml` | 构建使用的 compose 文件 |
+
+**基础依赖锁版本**：`sandbox/requirements.base.txt` 固定 fastapi / uvicorn /
+opentelemetry-api 的版本，与包依赖清单分开。不锁版本会随索引漂移——实测
+fastapi 0.165.1 搭配 opentelemetry-api 1.46.0 时每个请求都返回 500
+（`get_logger() takes 1 positional argument but 3 positional arguments were given`）。
+升级该文件后必须实测容器内 `/health` 与 `/run_tool` 再提交。
+
 ### 步骤 4（可选）：部署 Langfuse 观测栈
 
 ```bash
@@ -374,8 +406,11 @@ weather-report 技能即从 Agent 消失（模型可能改用内核保留的 MCP
 包声明的 `requires_env`（必须由部署方提供的变量，如密钥）缺失、
 `requires_modules`（Python 模块依赖，v0.10.0 起）未安装、
 或 `core_version` 与当前内核不匹配时，整包不加载并在
-`/api/health` 的 `packs` 字段标注原因——私有化环境**不做运行时自动安装**，
-请先把依赖 `pip install` 进 Agent venv（local 模式）或打入沙箱镜像（sandbox 模式）。
+`/api/health` 的 `packs` 字段标注原因。私有化环境**不在运行时 pip install**：
+`local` 模式请把依赖装进 Agent venv；`sandbox` 模式（v0.28.0 起）由管理员触发
+`POST /api/admin/sandbox/rebuild` 或对话内 `rebuild_sandbox_image` 工具自动重建
+含依赖的沙箱镜像（见「步骤 3」）。检查口径与执行环境一致：沙箱模式下按容器内
+`/modules` 的真实结果判定，沙箱不可达时 fail-closed。
 包可用 `env` 段声明环境变量默认值（v0.10.0 起）：`.env`/系统环境显式设置的值
 优先，否则注入包声明的默认值；local 模式注入进程环境，sandbox 模式随
 `/run_tool` 请求透传给隔离子进程（变量名白名单校验、单值限长 2000 字符、

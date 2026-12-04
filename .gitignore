@@ -45,3 +45,5 @@ tools/_tok*.txt
 tools/_resp.txt
 tools/_sid.txt
 tools/_upload.json
+# 注意：sandbox/requirements.pack.txt 必须入库（Dockerfile 会 COPY 它），
+# 默认内容只有注释；由 sandbox_build 在构建时覆盖为实际依赖清单。

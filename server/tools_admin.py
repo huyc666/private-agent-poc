@@ -13,7 +13,7 @@
 """
 import logging
 
-from . import approval, custom_tools, pack_market, packs, skills
+from . import approval, custom_tools, pack_market, packs, sandbox_build, skills
 from .state import STATE
 from .tools_builtin import (delete_workspace_file, list_uploaded_docs,
                             merge_memory, read_text_file, run_python_code,
@@ -312,6 +312,30 @@ async def sign_pack(name: str) -> str:
     return approval.require_approval("sign_pack", {"name": name}, "签名", _do)
 
 
+async def rebuild_sandbox_image(dry_run: bool = True) -> str:
+    """按已启用领域包的 requires_modules 重建沙箱镜像（危险操作：会拉取 pip
+    依赖、重建并重启沙箱容器，执行前需用户批准）。
+
+    dry_run=True（默认）只汇总依赖并写 sandbox/requirements.pack.txt，不调用
+    docker；dry_run=False 才真实构建。构建完成后包扫描缓存失效，缺依赖的包
+    在下一轮对话起按新镜像判定。未配置 docker / 沙箱执行模式为 local 时仍可
+    构建，但该构建只影响 sandbox 模式。"""
+    def _do() -> str:
+        result = sandbox_build.build_image(dry_run, True)
+        if result.get("status") != "ok":
+            return f"沙箱镜像构建失败：{result.get('message', '未知错误')}"
+        if not dry_run:
+            packs.invalidate_scan_cache()
+            _reload_graph()
+        return result.get("message", "已完成")
+
+    declared = sandbox_build.collect_requires_modules()
+    return approval.require_approval(
+        "rebuild_sandbox_image",
+        {"dry_run": bool(dry_run), "modules": sorted(declared)},
+        "沙箱镜像重建", _do)
+
+
 async def delete_pack(name: str) -> str:
     """删除一个领域包（危险操作：整个包目录连同工具/技能/提示词被删除且不可恢复，执行前需用户批准）。删除后无需重启，下一轮对话起其能力全部消失。"""
     name = name.strip().lower()  # 统一规范化
@@ -524,7 +548,7 @@ BUILTIN_TOOLS = [read_text_file, list_uploaded_docs, save_output_file,
                  run_custom_tool,
                  list_packs, enable_pack, disable_pack, create_pack,
                  delete_pack, install_pack_from_market,
-                 sign_pack, orchestrate_subtasks,
+                 sign_pack, rebuild_sandbox_image, orchestrate_subtasks,
                  run_orchestration, create_orchestration,
                  list_orchestrations, list_workflow_instances,
                  create_schedule, list_schedules, delete_schedule,
@@ -601,6 +625,9 @@ def builtin_langchain_tools() -> list:
         StructuredTool.from_function(
             coroutine=sign_pack, name="sign_pack",
             description=sign_pack.__doc__),
+        StructuredTool.from_function(
+            coroutine=rebuild_sandbox_image, name="rebuild_sandbox_image",
+            description=rebuild_sandbox_image.__doc__),
         StructuredTool.from_function(
             coroutine=install_pack_from_market, name="install_pack_from_market",
             description=install_pack_from_market.__doc__),

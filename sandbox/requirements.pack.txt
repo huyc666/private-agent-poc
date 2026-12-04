@@ -1,0 +1,3 @@
+# 由 PLAN 7.4 沙箱镜像自动构建生成，请勿手工编辑。
+# 来源：packs/*/pack.yaml 的 requires_modules（仅已启用包）。
+# 修改依赖请改包清单后重新触发构建（管理端点 /api/admin/sandbox/rebuild）。

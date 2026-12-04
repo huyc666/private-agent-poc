@@ -119,7 +119,7 @@ core_version: ">=0.8.0"        # 要求的内核最低版本
 
 requires_env:                  # 缺失则整包不加载（fail-closed）
   - HR_API_TOKEN
-requires_modules: []           # pip 依赖声明；私有化环境不自动装，缺失整包不加载
+requires_modules: []           # pip 依赖声明；缺失整包不加载，沙箱镜像可自动构建
 
 env:                           # 包级默认值（外部显式设置的同名变量优先）
                                # 跨包声明同名键会触发加载 WARNING（v0.17.2）：
@@ -143,7 +143,7 @@ prompt: prompt.md
 | name / version / description | ✅ | 标识；name 只允许小写字母/数字/连字符且与目录同名 |
 | core_version | 建议 | 内核版本门槛，不满足整包 unavailable |
 | requires_env | — | 依赖的环境变量，缺失整包不加载 |
-| requires_modules | — | pip 依赖，缺失整包不加载（不在运行时自动安装） |
+| requires_modules | — | pip 依赖，缺失整包不加载；v0.28.0 起沙箱模式可由管理员触发镜像自动重建（`POST /api/admin/sandbox/rebuild` 或对话内 `rebuild_sandbox_image`），检查口径按执行环境（local 查主进程 / sandbox 查容器 `/modules`） |
 | env | — | 包级环境变量默认值 |
 | permissions | 建议 | 权限声明（信息性），显示在审批卡片 |
 | allowed_roles | — | 角色白名单（v0.17.18 包级 RBAC，如 `["approver", "admin"]`）：白名单外角色的会话看不到包能力、直接调用也被拒（双重不可用）；未配置则不限制；配置错误（空列表/非法角色名）整包标为错误，不静默失效 |
@@ -231,7 +231,7 @@ python tools/build_kb.py kb/finance
 ## 六、常见问题
 
 - **Q：工具里能 import 第三方库吗？**
-  A：能，但要在 pack.yaml 声明 `requires_modules`，并由部署侧先装进 Agent venv 或打入沙箱镜像——私有化环境不在运行时自动 pip install（fail-closed）。
+  A：能，但要在 pack.yaml 声明 `requires_modules`。私有化环境不在运行时 pip install：local 模式装进 Agent venv；sandbox 模式（v0.28.0 起）由管理员触发沙箱镜像自动重建，无需手工改 Dockerfile（fail-closed，构建失败包仍不可用）。
 - **Q：包可以访问数据库吗？**
   A：可以，连接串走 `requires_env` + 环境变量注入；建议只读账号，写操作留给审批门后的专用工具。
 - **Q：沙箱模式和本地模式对包开发有影响吗？**

@@ -113,6 +113,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                         "（HMAC 验签，密钥取自环境变量）")
         except Exception as e:
             logger.warning(f"[connectors] 连接器列表加载失败（忽略）: {e}")
+    # PLAN 7.4：沙箱镜像自动构建。默认不自动构建（构建会拉 pip 依赖并重建
+    # 容器，属部署动作）；开启后启动即按包依赖重建，保证「声明依赖即可用」。
+    if config.SANDBOX_AUTO_BUILD and config.SANDBOX_URL:
+        try:
+            from server import sandbox_build
+            built = await asyncio.to_thread(sandbox_build.build_image, False, True)
+            if built.get("status") == "ok":
+                logger.info(f"[sandbox] {built.get('message', '镜像已重建')}")
+            else:
+                logger.warning("[sandbox] 自动构建失败（fail-closed，包依赖可能不可用）："
+                               f"{built.get('message', '')}")
+        except Exception as e:
+            logger.warning(f"[sandbox] 自动构建异常（忽略）: {e}")
     await agent.build_agent()
     # 4.2（PLAN #16）：启动 stale 清扫 + 调度循环（单进程守护，多 worker
     # 拒启在 schedulers.start_loop 内 fail-closed 处理）
@@ -246,6 +259,7 @@ async def health(request: Request) -> dict:
         "connectors_enabled": config.CONNECTORS_ENABLED,
         "connectors": [c["name"] for c in connectors.list_connectors() if c["enabled"]],
         "custom_tools_exec": custom_tools.exec_mode(),
+        "sandbox_auto_build": config.SANDBOX_AUTO_BUILD,
         "packs": pack_list,
         "langfuse_enabled": telemetry.enabled(),
         "langfuse_connected": telemetry.get_client() is not None,

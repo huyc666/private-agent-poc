@@ -109,6 +109,20 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LDAP_USER_FILTER", "", raising=False)
     monkeypatch.setattr(config, "LDAP_AUTO_PROVISION", True, raising=False)
     monkeypatch.setattr(config, "LDAP_DEFAULT_ROLE", "user", raising=False)
+    # 7.4 沙箱镜像自动构建：默认关闭、清单写到临时目录（不碰仓库 sandbox/），
+    # 且清掉模块探测缓存
+    monkeypatch.setattr(config, "SANDBOX_AUTO_BUILD", False, raising=False)
+    monkeypatch.setattr(config, "SANDBOX_REQUIREMENTS_FILE",
+                        tmp_path / "sandbox" / "requirements.pack.txt",
+                        raising=False)
+    monkeypatch.setattr(config, "SANDBOX_PIP_INDEX_URL",
+                        "https://pypi.example.invalid/simple", raising=False)
+    monkeypatch.setattr(config, "SANDBOX_BUILD_TIMEOUT", 5.0, raising=False)
+    try:
+        from server import sandbox_build
+        sandbox_build.invalidate_modules_cache()
+    except ImportError:
+        pass  # 红测试阶段：模块尚不存在
     try:
         from server import connectors
         connectors.invalidate_cache()

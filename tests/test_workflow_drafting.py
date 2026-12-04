@@ -920,6 +920,7 @@ def test_guard_forbidden_tools_include_new_draft_tools():
         "list_users", "delete_uploaded_file", "create_schedule", "delete_schedule",
         "draft_orchestration_from_doc", "confirm_orchestration_draft",
         "list_orchestration_drafts", "discard_orchestration_draft",
+        "rebuild_sandbox_image",
     }
     assert set(orch.FORBIDDEN_TOOL_NAMES) == expected
 

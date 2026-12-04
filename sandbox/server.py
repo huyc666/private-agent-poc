@@ -7,8 +7,14 @@
 两个端点：
 - POST /run       执行任意 Python 代码片段（run_python_code 工具）
 - POST /run_tool  执行 custom_tools 目录中已审批的自定义工具（tools 目录以只读卷挂载）
+
+另有只读探测端点：
+- GET /health     存活与超时配置
+- GET /modules    探测镜像内 Python 模块是否可用（PLAN 7.4：Agent 侧按执行
+                  环境的真实结果校验领域包 requires_modules，而非主进程口径）
 """
 import hmac
+import importlib.util
 import json
 import logging
 import os
@@ -36,6 +42,7 @@ SANDBOX_AUTH_TOKEN = os.environ.get("SANDBOX_AUTH_TOKEN", "")
 SANDBOX_OPEN_MODE = os.environ.get("SANDBOX_OPEN_MODE", "false").lower() in ("1", "true", "yes")
 _TOOL_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,49}$")
 _PACK_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,49}$")
+_MODULE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-]{0,127}$")
 
 
 def check_token(x_sandbox_token: str = Header(default="")) -> None:
@@ -90,6 +97,26 @@ class ToolRequest(BaseModel):
 def health() -> dict:
     return {"status": "ok", "timeout": RUN_TIMEOUT,
             "tools_dir": TOOLS_DIR, "packs_dir": PACKS_DIR}
+
+
+@app.get("/modules")
+def modules(names: str = "") -> dict:
+    """探测镜像内模块可用性：names 为逗号分隔的模块名（最多 64 个）。
+
+    只返回布尔结果，不泄露版本/路径；端口仅绑定 127.0.0.1，且属只读能力探测，
+    与 /health 同级不要求令牌。非法名一律返回 False（fail-closed）。
+    """
+    wanted = [n.strip() for n in names.split(",") if n.strip()][:64]
+    result: dict[str, bool] = {}
+    for name in wanted:
+        if not _MODULE_NAME.match(name):
+            result[name] = False
+            continue
+        try:
+            result[name] = importlib.util.find_spec(name) is not None
+        except Exception:
+            result[name] = False
+    return {"modules": result}
 
 
 def _run_isolated(argv: list[str], extra_env: dict | None = None) -> dict:

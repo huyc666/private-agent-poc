@@ -1,0 +1,11 @@
+# 沙箱基础运行时依赖（锁定版本，保证镜像可复现）。
+#
+# 为什么不跟随最新版：
+#   fastapi 0.165.1 的 telemetry 中间件按位置参数调用 opentelemetry 的
+#   get_logger()，而 opentelemetry-api 1.46.0 起把该参数改为 keyword-only，
+#   结果是每个请求都 500（TypeError: get_logger() takes 1 positional
+#   argument but 3 positional arguments were given）。
+# 升级前请在沙箱内实测 /health 与 /run_tool，再同步修改本文件。
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+opentelemetry-api<1.46

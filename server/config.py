@@ -126,6 +126,26 @@ SANDBOX_AUTH_TOKEN = os.environ.get("SANDBOX_AUTH_TOKEN", "")
 # 放进主进程执行）。auto 回退 local 会打显著 WARNING（60s 限频）。
 CUSTOM_TOOLS_EXEC = os.environ.get("CUSTOM_TOOLS_EXEC", "").strip().lower()
 
+# ---- 沙箱镜像自动构建（PLAN 7.4，v0.28.0）----
+# 领域包在 pack.yaml 声明 requires_modules 后，模块必须存在于**执行环境**：
+# local 模式 = Agent 进程；sandbox 模式 = 沙箱镜像。自动构建按全部已扫描包的
+# requires_modules 汇总生成 sandbox/requirements.pack.txt，再 docker compose build。
+# 默认关闭：构建会拉取 pip 依赖并重建容器，属部署动作，应由管理员显式触发
+# （管理端点 /api/admin/sandbox/rebuild 或内置工具 rebuild_sandbox_image）。
+SANDBOX_AUTO_BUILD = os.environ.get("SANDBOX_AUTO_BUILD", "false").lower() in ("1", "true", "yes")
+# 构建期 pip 源（运行期沙箱无出网，构建期可用；内网部署改内部镜像源）
+SANDBOX_PIP_INDEX_URL = os.environ.get(
+    "SANDBOX_PIP_INDEX_URL", "https://pypi.tuna.tsinghua.edu.cn/simple").strip()
+# 镜像构建超时（秒）：pip 装大包（pandas/numpy）在慢网络下可能数分钟
+SANDBOX_BUILD_TIMEOUT = float(os.environ.get("SANDBOX_BUILD_TIMEOUT", "900"))
+# 依赖清单落盘位置：必须在 sandbox/ 构建上下文内（compose build: ../sandbox）
+SANDBOX_REQUIREMENTS_FILE = Path(os.environ.get(
+    "SANDBOX_REQUIREMENTS_FILE",
+    str(PROJECT_ROOT / "sandbox" / "requirements.pack.txt")))
+SANDBOX_COMPOSE_FILE = Path(os.environ.get(
+    "SANDBOX_COMPOSE_FILE",
+    str(PROJECT_ROOT / "docker" / "docker-compose.sandbox.yml")))
+
 # ---- Skills 目录 ----
 SKILLS_DIR = Path(os.environ.get("SKILLS_DIR", str(PROJECT_ROOT / "skills"))).resolve()
 # 用户专属技能目录（v0.17.9）：user 角色创建的技能落到 skills_personal/<域>/，

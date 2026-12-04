@@ -93,6 +93,8 @@ def _new_pack_info(pack_dir: Path) -> dict:
         "prompt": "",
         "env": {},           # 包级环境变量默认值（pack.yaml 的 env 段）
         "platform": False,   # 平台包：跨领域通用能力，始终加载、运行时不可禁用
+        # v0.28.0（PLAN 7.4）：pack.yaml 声明的 Python 模块依赖（已规范化）
+        "requires_modules": [],
         "dir": pack_dir,
     }
 
@@ -224,22 +226,36 @@ def _parse_pack(pack_dir: Path) -> dict:
         return info
 
     # Python 模块依赖检查（pip 依赖声明）：缺失则整包不可用。
-    # fail-closed：私有化环境不在运行时自动 pip install，
-    # 由部署侧先装到 Agent venv（local 模式）或打入沙箱镜像（sandbox 模式）。
-    import importlib.util
+    # 检查口径与**执行环境**对齐（PLAN 7.4）：
+    #   local 模式  → Agent 进程的 importlib.find_spec
+    #   sandbox 模式 → 沙箱容器内 /modules 的真实结果
+    #   沙箱不可达   → 无法确认依赖，按缺失处理（fail-closed）
+    # 不在运行时自动 pip install；缺依赖时由管理员触发镜像重建
+    # （/api/admin/sandbox/rebuild 或内置工具 rebuild_sandbox_image）。
+    from . import sandbox_build
 
-    missing_mods = []
-    for m in data.get("requires_modules") or []:
-        try:
-            if importlib.util.find_spec(str(m)) is None:
-                missing_mods.append(str(m))
-        except (ImportError, ValueError):
-            missing_mods.append(str(m))
-    if missing_mods:
-        info["status"] = "unavailable"
-        info["error"] = (f"缺少 Python 模块: {', '.join(missing_mods)}"
-                         "（请先在 Agent 环境 pip install，或打入沙箱镜像后重启）")
-        return info
+    declared_mods = sandbox_build.normalize_modules(data.get("requires_modules") or [])
+    info["requires_modules"] = declared_mods
+    if declared_mods:
+        missing_mods, mode = sandbox_build.missing_modules(declared_mods)
+        if missing_mods:
+            info["status"] = "unavailable"
+            info["dependency_mode"] = mode
+            if mode == "sandbox-down":
+                info["error"] = (f"沙箱不可达或镜像过旧（缺少 /modules 端点），"
+                                 f"无法确认 Python 模块依赖: "
+                                 f"{', '.join(missing_mods)}"
+                                 "（请先恢复沙箱服务并重建镜像："
+                                 "/api/admin/sandbox/rebuild）")
+            elif mode == "sandbox":
+                info["error"] = (f"沙箱镜像缺少 Python 模块: "
+                                 f"{', '.join(missing_mods)}"
+                                 "（请管理员重建沙箱镜像：/api/admin/sandbox/rebuild）")
+            else:
+                info["error"] = (f"缺少 Python 模块: {', '.join(missing_mods)}"
+                                 "（local 模式请在 Agent 环境 pip install）")
+            return info
+        info["dependency_mode"] = mode
 
     # 包级环境变量默认值（仅记录；挂载时仅注入外部未显式设置的 key）
     raw_env = data.get("env") or {}
@@ -542,6 +558,8 @@ def list_packs() -> list[dict]:
         "allowed_roles": p.get("allowed_roles", []),
         "allowed_departments": p.get("allowed_departments", []),
         "knowledge_bases": p.get("knowledge_bases", []),
+        "requires_modules": p.get("requires_modules", []),
+        "dependency_mode": p.get("dependency_mode", ""),
     } for p in scan_packs()]
 
 

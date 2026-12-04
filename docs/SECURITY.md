@@ -69,7 +69,8 @@
 | 4.1 | HMAC 签名强制模式 | 配置 PACK_SIGNING_KEY 后放入未签名包 | 整包不加载，状态不可用 | 📜 v0.13.0 |
 | 4.2 | 签名随内容失效 | 签名后改包内任一文件 | verify 失败，包不可用 | 📜 v0.13.0 |
 | 4.3 | 权限声明可见 | 带 permissions 的包经对话创建 | 审批卡片显示权限清单 | 📜 v0.13.0 |
-| 4.4 | 依赖缺失 fail-closed | pack.yaml requires_modules 填不存在模块 | 整包不加载 | 📜 v0.10.0 |
+| 4.4 | 依赖缺失 fail-closed | pack.yaml requires_modules 填不存在模块 | 整包不加载；v0.28.0 起按执行环境校验（sandbox 查容器 `/modules`，不可达即视为缺失） | 📜 v0.10.0 / v0.28.0 |
+| 4.4b | 沙箱依赖构建面 | requires_modules 写入 pip requirements 文本 | 模块名白名单正则（拒绝 `-` 开头选项/换行注入）；清单原子写；构建命令参数列表不经 shell | v0.28.0 |
 | 4.5 | 平台包不可运行时禁用 | 对话「禁用 core-utils」 | 拒绝并说明（通用能力不下线） | 📜 v0.12.0 |
 
 ## 五、数据可靠与审计

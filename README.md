@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.27.0**（2026-12-05）
+**版本：v0.28.0**（2026-12-05）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.28.0**：沙箱镜像自动构建（PLAN 7.4，spec：docs/specs/7.4-sandbox-image-autobuild.md）——领域包声明 `requires_modules` 后不再需要手工改 `sandbox/Dockerfile`：Agent 汇总全部已启用包的依赖（含因缺模块而 `unavailable` 的包，它们正是要修的对象）→ 规范化去重（模块名白名单正则，拒绝 `-` 开头 pip 选项与换行注入）→ 原子写入 `sandbox/requirements.pack.txt` → `docker compose build --build-arg SANDBOX_PIP_INDEX_URL=...` 重建并 `up -d`。触发方式：admin 端点 `POST /api/admin/sandbox/rebuild`（`dry_run` 默认 true，只汇总写清单）或对话内内置工具 `rebuild_sandbox_image`（走审批门）。**校验口径与执行环境对齐**：此前只查 Agent 主进程 `importlib.find_spec`，而工具实际跑在沙箱容器里；现在 local 模式查主进程、sandbox 模式查沙箱新增的 `GET /modules` 端点（容器内真实结果，30s 缓存），沙箱不可达时按缺失处理（fail-closed，不静默降级）。错误文案按口径区分（`pip install` / 重建镜像 / 恢复沙箱）。配置：`SANDBOX_AUTO_BUILD`（默认 false）、`SANDBOX_PIP_INDEX_URL`、`SANDBOX_BUILD_TIMEOUT`、`SANDBOX_REQUIREMENTS_FILE`、`SANDBOX_COMPOSE_FILE`；`/api/health` 新增 `sandbox_auto_build`，包信息新增 `requires_modules` / `dependency_mode`。新增 27 个用例；真实验收：声明 `requires_modules: [requests]` 的包从 `unavailable` → 一键重建镜像 → 沙箱 `GET /modules` 返回 `{"requests": true}` → 包工具在沙箱内成功 import 并完成一次真实 HTTP 调用。基础依赖由 `sandbox/requirements.base.txt` 锁版本（`fastapi==0.165.0` / `uvicorn[standard]==0.54.0` / `opentelemetry-api<1.46`）——验收期实测未锁版本会拉到不兼容的 fastapi 0.165.1 + otel 1.46.0，容器内 `/health` 与 `/run_tool` 全部 500。
 
 - **v0.26.0**：企业连接器（PLAN 7.1，spec：docs/specs/7.1-enterprise-connectors.md）——把「接一个企业系统」从改代码变成写一个 JSON：`connectors/<name>.json` 声明 transport（`http` 主进程直连 / `mcp` 独立子进程，stdio 或 streamable_http）、出站工具、RBAC（角色 + 部门双维，admin 放行）、是否走审批、入站 webhook 密钥。改 `enabled` 后下一轮对话热加载（注册表签名并入 Agent 热重载检测）。**双向交互**：出站是 Agent 调连接器工具（审计留痕，可选审批门）；入站是 `POST /api/connectors/inbound/<name>`，HMAC-SHA256 验签（`HMAC(secret, "<timestamp>\n<body>")`，300s 时间窗，常量时间比较，64KB 体上限，未配密钥 503），验签通过后把消息当作一轮用户对话跑 Agent 并按需回调回复；遇审批立即中止返回 `approval_pending`，绝不自动批准。出厂两个示例（均默认关闭）：`im-notify`（HTTP 双向）与 `db-query`（MCP 只读库查询，仅单条 SELECT/WITH、`mode=ro`、行数上限 100）。新增 `GET /api/connectors` 与 `/api/health` 的 `connectors` 字段。新增 22 个用例，全量 1333 passed / 28 skipped；真实模型验收：出站工具调用、MCP 子进程查询、入站 webhook + 回调均跑通。
 

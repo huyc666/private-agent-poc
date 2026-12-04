@@ -1,5 +1,6 @@
 """管理控制台端点（admin 专属）：用户与 Key 管理（PLAN 3.1）+
-包管理（PLAN 3.2）+ 目录用户同步（PLAN 7.2）。自 server/main.py 原样搬迁。"""
+包管理（PLAN 3.2）+ 目录用户同步（PLAN 7.2）+ 沙箱镜像重建（PLAN 7.4）。
+自 server/main.py 原样搬迁。"""
 import asyncio
 import logging
 from typing import Any
@@ -7,10 +8,11 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import audit, auth, ldap_auth, packs
+from server import audit, auth, ldap_auth, packs, sandbox_build
 from server.webdeps import (AdminDepartmentSet, AdminPasswordSet,
                             AdminRoleSet, AdminUserCreate, AdminUserOption,
-                            LdapSyncRequest, _admin_guard)
+                            LdapSyncRequest, SandboxRebuildRequest,
+                            _admin_guard)
 
 logger = logging.getLogger(__name__)
 
@@ -201,4 +203,29 @@ async def admin_ldap_sync(request: Request, req: LdapSyncRequest) -> Any:
                f"新建 {result['created']} / 更新 {result['updated']}"
                f" / 跳过 {result['skipped']}",
                role=request.state.user["role"])
+    return result
+
+
+# ---- PLAN 7.4 沙箱镜像自动构建（admin 专属，部署动作，默认 dry_run）----
+
+@router.post("/api/admin/sandbox/rebuild")
+async def admin_sandbox_rebuild(request: Request, req: SandboxRebuildRequest) -> Any:
+    """按已启用包的 requires_modules 重建沙箱镜像。
+
+    默认 dry_run：只汇总依赖并写 sandbox/requirements.pack.txt，不调用 docker。
+    真实构建需显式 dry_run=false（会拉取 pip 依赖并重启沙箱容器）。
+    构建完成后清理包扫描缓存，使依赖检查按新镜像重新判定。
+    """
+    if err := _admin_guard(request):
+        return err
+    result = await asyncio.to_thread(sandbox_build.build_image, req.dry_run,
+                                     req.recreate)
+    if not req.dry_run:
+        _audit(request.state.user["username"], "沙箱镜像重建",
+               f"{result.get('status')} / {len(result.get('modules') or [])} 个依赖",
+               role=request.state.user["role"])
+    if result.get("status") != "ok":
+        return JSONResponse(result, status_code=500)
+    if not req.dry_run:
+        packs.invalidate_scan_cache()
     return result
