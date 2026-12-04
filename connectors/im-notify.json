@@ -1,0 +1,38 @@
+{
+  "name": "im-notify",
+  "type": "http",
+  "enabled": false,
+  "description": "IM 通知连接器（示例）：出站发送消息，入站接收消息并触发一轮 Agent 对话后回调回复。",
+  "allowed_roles": [],
+  "allowed_departments": [],
+  "outbound": {
+    "url": "http://127.0.0.1:9100/hook",
+    "timeout": 5,
+    "headers": {}
+  },
+  "inbound": {
+    "enabled": true,
+    "secret_env": "PAP_CONNECTOR_IM_SECRET",
+    "reply": true,
+    "session_prefix": "conn-im",
+    "role": "user",
+    "department": ""
+  },
+  "tools": [
+    {
+      "name": "im_send_message",
+      "description": "向 IM 群或用户发送一条通知消息。text 为消息正文；level 为级别（info/warn/error），默认 info。",
+      "params": {
+        "text": {
+          "type": "string",
+          "description": "消息正文"
+        },
+        "level": {
+          "type": "string",
+          "description": "消息级别",
+          "default": "info"
+        }
+      }
+    }
+  ]
+}

@@ -23,8 +23,8 @@ from typing import Any, AsyncIterator, Callable
 
 import anyio
 
-from . import (approval, config, custom_tools, packs, sessions, skills,
-               telemetry, usage, tools_admin)
+from . import (approval, config, connectors, custom_tools, packs, sessions,
+               skills, telemetry, usage, tools_admin)
 from .state import STATE
 # FencedCheckpointer 继承基类以满足 langgraph 图编译期的 isinstance 校验
 # （ensure_valid_checkpointer）；langgraph 为服务端硬依赖（requirements 固定）
@@ -71,21 +71,46 @@ def parse_citations(text: str) -> tuple[str, list | None]:
 # ---------------------------------------------------------------- MCP 工具
 
 async def load_mcp_tools() -> list:
-    """通过 stdio 拉起本地 MCP Server 并获取其工具列表。失败时返回空列表。"""
+    """拉起本地 MCP Server 与企业连接器（type=mcp）并汇总工具列表。
+
+    每个 Server 独立 try：单个连接器配置错误/进程起不来只丢它自己的工具，
+    不影响内置 local-tools 与其他连接器（spec 7.1 §2.3）。连接器工具在主进程
+    侧包装执行前 RBAC——MCP 子进程取不到 contextvars 身份。
+    全部失败时返回空列表（降级不阻断启动）。"""
     try:
         from langchain_mcp_adapters.client import MultiServerMCPClient
-
-        client = MultiServerMCPClient({
-            "local-tools": {
-                "command": sys.executable,
-                "args": [str(config.MCP_SERVER_SCRIPT)],
-                "transport": "stdio",
-            }
-        })
-        return await client.get_tools()
     except Exception as e:
         logger.error(f"[agent] MCP 工具加载失败（忽略，仅用内置工具继续）: {e}")
         return []
+    servers: dict = {}
+    try:
+        servers["local-tools"] = {
+            "command": sys.executable,
+            "args": [str(config.MCP_SERVER_SCRIPT)],
+            "transport": "stdio",
+        }
+    except Exception as e:
+        logger.error(f"[agent] 内置 MCP Server 配置失败: {e}")
+    try:
+        servers.update(connectors.mcp_servers())
+    except Exception as e:
+        logger.warning(f"[agent] 连接器 MCP 配置加载失败（忽略）: {e}")
+    if not servers:
+        return []
+    tools: list = []
+    client = MultiServerMCPClient(servers)
+    for name in servers:
+        try:
+            got = await client.get_tools(server_name=name)
+        except Exception as e:
+            logger.error(f"[agent] MCP 工具加载失败（server={name}，忽略）: {e}")
+            continue
+        if name != "local-tools":
+            conn = connectors.get(name)
+            if conn is not None:
+                got = [connectors.guard_mcp_tool(t, conn) for t in got]
+        tools.extend(got)
+    return tools
 
 
 # ---------------------------------------------------------------- Agent 构建
@@ -101,7 +126,9 @@ def _rebuild_graph() -> None:
     # 沿用旧验签——签名包退化为「启动时校验」。此处重扫即重验：篡改包在强制
     # 验签模式下变 invalid/unavailable，工具不再挂载（fail-closed）。
     packs.invalidate_scan_cache()
-    tools = tools_admin.builtin_langchain_tools() + list(STATE.mcp_tool_list)
+    connector_tool_list = connectors.http_tools()
+    tools = tools_admin.builtin_langchain_tools() + connector_tool_list
+    tools += list(STATE.mcp_tool_list)
     tools += custom_tools.load_langchain_tools()
     pack_tool_list = packs.load_pack_tools()
     tools += pack_tool_list
@@ -110,7 +137,7 @@ def _rebuild_graph() -> None:
     for t in tools:
         if t.name in seen:
             logger.warning(f"[agent] 工具名冲突：跳过后挂载的「{t.name}」"
-                           "（保留先挂载版本；挂载顺序：内置 > MCP > 自定义 > 领域包）")
+                           "（保留先挂载版本；挂载顺序：内置 > 连接器 > MCP > 自定义 > 领域包）")
             continue
         seen.add(t.name)
         deduped.append(t)
@@ -118,10 +145,13 @@ def _rebuild_graph() -> None:
     # 仅登记真正挂载进主图的 pack 工具（被冲突跳过者不进调研 worker 装配）
     _pack_ids = {id(p) for p in pack_tool_list}
     STATE.pack_tools = {t.name: t for t in tools if id(t) in _pack_ids}
+    _connector_ids = {id(t) for t in connector_tool_list}
+    STATE.connector_tools = {t.name: t for t in tools if id(t) in _connector_ids}
     STATE.tool_names = [t.name for t in tools]
-    # 签名同时包含沙箱可达性/领域包状态/技能文件：任一变化都会触发重绑
+    # 签名同时包含沙箱可达性/领域包状态/技能文件/连接器注册表：任一变化都会触发重绑
     STATE.custom_sig = (custom_tools.signature(), custom_tools._sandbox_up(),
-                        packs.packs_signature(), skills.signature())
+                        packs.packs_signature(), skills.signature(),
+                        connectors.signature())
 
     # 技能索引 = 内核 skills/ + 当前启用领域包的 skills/（禁用包后其技能随之消失）
     skills.reset_extra_dirs()
@@ -394,8 +424,9 @@ def maybe_reload_custom_tools() -> None:
     asyncio.to_thread 调用（沙箱探测是同步网络 IO，不能阻塞事件循环）。"""
     with _reload_lock:
         if (custom_tools.signature(), custom_tools._sandbox_up(),
-                packs.packs_signature(), skills.signature()) != STATE.custom_sig:
-            logger.info("[agent] 检测到自定义工具/领域包/沙箱/技能变化，重新绑定工具")
+                packs.packs_signature(), skills.signature(),
+                connectors.signature()) != STATE.custom_sig:
+            logger.info("[agent] 检测到自定义工具/领域包/沙箱/技能/连接器变化，重新绑定工具")
             _rebuild_graph()
 
 

@@ -35,6 +35,8 @@ _ENV_DEFAULTS = {
     "ORCHESTRATIONS_DIR": str(_TMP / "orchestrations"),
     "PERSONAL_ORCHESTRATIONS_DIR": str(_TMP / "orchestrations_personal"),
     "ORCHESTRATION_DRAFTS_DIR": str(_TMP / "orchestration_drafts"),
+    "CONNECTORS_DIR": str(_TMP / "connectors"),
+    "CONNECTORS_ENABLED": "true",
     "LANGFUSE_ENABLED": "false",   # 观测默认关闭
     "SANDBOX_URL": "",              # 沙箱不可达 → auto 模式回退 local / fail-closed
     "PACK_SIGNING_KEY": "",
@@ -92,6 +94,16 @@ def isolated_env(tmp_path, monkeypatch):
                         tmp_path / "packs_market", raising=False)
     monkeypatch.setattr(config, "PACK_MARKET_REMOTE_INDEX_URL", "",
                         raising=False)
+    # 7.1 企业连接器注册表目录（默认指仓库 connectors/，必须逐测试隔离，
+    # 否则仓库里的示例连接器会串进无关用例）
+    monkeypatch.setattr(config, "CONNECTORS_DIR",
+                        tmp_path / "connectors", raising=False)
+    monkeypatch.setattr(config, "CONNECTORS_ENABLED", True, raising=False)
+    try:
+        from server import connectors
+        connectors.invalidate_cache()
+    except ImportError:
+        pass  # 红测试阶段：模块尚不存在
     try:
         from server import pack_market
         pack_market.invalidate_index_cache()

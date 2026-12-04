@@ -24,8 +24,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from server import (agent, approval, audit, auth, config, custom_tools,
-                    memories, packs, telemetry)
+from server import (agent, approval, audit, auth, config, connectors,
+                    custom_tools, memories, packs, telemetry)
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
@@ -96,6 +96,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                        "pap_token Cookie 未带 Secure，HTTP 明文链路上凭据有窃取风险。"
                        "生产 HTTPS 部署（含反向代理终止 TLS 的场景）请在 .env 设置"
                        " AUTH_COOKIE_SECURE=true；仅本地 HTTP 开发可忽略本告警。")
+    if config.CONNECTORS_ENABLED:
+        try:
+            conns = await asyncio.to_thread(connectors.list_connectors)
+            active = [c["name"] for c in conns if c["enabled"]]
+            if active:
+                logger.info(f"[connectors] 已启用企业连接器：{'、'.join(active)}")
+            else:
+                logger.info("[connectors] 未启用任何企业连接器（CONNECTORS_DIR="
+                            f"{config.CONNECTORS_DIR}）")
+            for c in conns:
+                if c["enabled"] and c.get("inbound"):
+                    logger.warning(
+                        f"[connectors] 「{c['name']}」入站端点已开放："
+                        f"/api/connectors/inbound/{c['name']}"
+                        "（HMAC 验签，密钥取自环境变量）")
+        except Exception as e:
+            logger.warning(f"[connectors] 连接器列表加载失败（忽略）: {e}")
     await agent.build_agent()
     # 4.2（PLAN #16）：启动 stale 清扫 + 调度循环（单进程守护，多 worker
     # 拒启在 schedulers.start_loop 内 fail-closed 处理）
@@ -169,7 +186,12 @@ async def auth_middleware(request: Request, call_next) -> Any:
             if request.state.user is not None:
                 auth_via = "cookie"
     path = request.url.path
-    if path.startswith("/api/") and path not in ("/api/health", "/api/auth/login") \
+    # 连接器入站（PLAN 7.1）：外部系统没有 PAP 账号，端点自身用 HMAC 共享
+    # 密钥验签（routes/connectors.py），故在此豁免用户凭据校验；其余
+    # /api/connectors 端点仍要求登录身份。
+    if path.startswith("/api/") \
+            and path not in ("/api/health", "/api/auth/login") \
+            and not path.startswith("/api/connectors/inbound/") \
             and request.state.user is None:
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     # CSRF 纵深（v0.17.37 P0-2，spec 4.5）：置于 401 之后——只对
@@ -220,6 +242,8 @@ async def health(request: Request) -> dict:
         "llm_base_url": config.LLM_BASE_URL,
         "tools": agent.STATE.tool_names,
         "mcp_enabled": config.MCP_ENABLED,
+        "connectors_enabled": config.CONNECTORS_ENABLED,
+        "connectors": [c["name"] for c in connectors.list_connectors() if c["enabled"]],
         "custom_tools_exec": custom_tools.exec_mode(),
         "packs": pack_list,
         "langfuse_enabled": telemetry.enabled(),

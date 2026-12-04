@@ -4,71 +4,81 @@
 
 ## 1. 现状
 
-- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，已发布版本 **v0.23.0**。
-- 工作区**有未提交改动**：4.3 人工节点整套实现与待办上下文展示（详见第 4 节）；页面复核已通过，PLAN/README/HANDOFF 已同步标记 v0.24.0，待用户确认后提交。
-- 最近提交：`dd8c1de` 顶栏徽章/按钮美化；`441127b` PLAN 8.5 记忆 LLM 判重（v0.23.0）。
+- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，已发布版本 **v0.25.0**。
+- 工作区**有未提交改动**：PLAN 7.1 企业连接器整套实现（代码 + 示例 + 测试 + 文档），目标版本 **v0.26.0**。全量回归已通过，人工双向验收已通过，待用户确认后提交。
+- 最近提交：`8cb9b78` README 去掉 FieldMind 命名候选；`7dbddac` 宣传材料；`1248068` v0.25.0 7.3 包市场。
 
 ## 2. 环境与启动
 
-- Python：`.venv\Scripts\python.exe`（或系统 `python`，两者均已装依赖）。
-- 启动：`Start-Process -WindowStyle Hidden python -ArgumentList "-m","server.main" -RedirectStandardOutput "logs\server.log" -RedirectStandardError "logs\server-error.log"`，服务 `http://127.0.0.1:7100`。
-- 重启三段式（合并命令会被策略拒绝）：查 PID → `Stop-Process -Id <pid> -Force` → 重新 `Start-Process`。
-- `.env`：`MODEL_NAME=deepseek-flash`。注意 DeepSeek API 实际模型名为 `deepseek-flash` / `deepseek-v4-pro`，写 `deepseek-v4-flash` 会 400。改后需重启。
-- `AGENT_RECURSION_LIMIT`（默认 60）：单轮对话 LangGraph 超步上限；超限时错误文案提示「把请求拆小」，服务端日志记录最近 12 个工具名（定位工具循环）。
-- 模型延迟（2026-11-29 实测）：普通问答 HTTP 返回 21–48ms、首 token 0.9–2.2s，主要是 DeepSeek 首 token 延迟，服务端无明显瓶颈。`deepseek-flash` 默认 `reasoning_effort=high`，生成流程 YAML 时 high/low 会把 2048 token 全部耗在 reasoning、正文为空；草稿调用按 `DRAFT_REASONING_EFFORT` 关闭推理（DeepSeek 默认 `none`，其他模型默认留空不传），同类请求由 46.3s 降到 15.2s（草稿工具 9.4s，6 次模型调用）。
-- 内部模型流隔离：草稿调用打 `orchestration` tag，多 Agent worker 打 `ma_worker`；`server/agent.py` 的 `_INTERNAL_MODEL_TAGS` 在 `on_chat_model_stream` 统一过滤，草稿 YAML 不再进入用户对话（工具事件与最终结果仍透出）。
-- 数据库：`data/state.db`；根目录遗留空 `state.db`、误重定向文件 `None` 已加入 `.gitignore`（0 字节，可随时删）。
-- 登录态显示：`web/index.html` 首屏先用 `localStorage.poc_user` 缓存最近身份，`/api/health` 异步确认后覆盖；从控制台整页返回时不再先闪 `anonymous`，登出或凭据失效时清缓存。认证接口实测约 20ms，慢感主要来自整页重载而非后端认证。
-- 全量回归：`python -m pytest -q`（约 10 分钟；2026-11-29 草稿优化后基线 1296 passed / 28 skipped）。
-- 容器：本机运行时是 **Kiri** v0.3.0（`C:\Users\Lenovo\AppData\Local\Kiri\bin\kiri.exe`，已在用户 PATH），已注册为全局能力：`~/.codex/AGENTS.md` 写明「不用 Docker Desktop，优先 kiri」，全局 skill `kiri-docker` 记录用法。`kiri` 与 `docker` 命令等价，`docker context` 已指向 `kiri`；健康检查 `kiri doctor`，引擎未启动用 `kiri engine start`。新开 shell 若找不到 kiri，刷新 PATH（Machine+User 合并）。
-- 下载工具：本机已装 Mister Download Manager 0.5.2，已注册为**全局能力**（所有会话可用）：MCP server `mister_download`（`list_downloads/add_download/pause_downloads/resume_downloads/remove_downloads/start_queue/stop_queue`）+ CLI `misterdownloadmanager-cli`（已加入用户 PATH，也在 `D:\Program Files\Mister Download Manager\`）。自动化 API 已 `api on`；yt-dlp/ffmpeg/gallery-dl 已装。用法见全局 skill `mister-download` 与 `~/.codex/AGENTS.md`。**注意：MCP 配置需重启 Codex 应用后新会话才可见。**
+- Python：`.venv\Scripts\python.exe`（或系统 `python`，两者均已装依赖）。实测 Python 3.12.10 / Windows Proactor（MCP stdio 子进程可用）。
+- 启动：`Start-Process -FilePath "python" -ArgumentList "-m server.main" -WorkingDirectory "E:\codebase\GitHub\private-agent-poc" -WindowStyle Hidden`，服务 `http://127.0.0.1:7100`。
+- 重启三段式（合并命令、带 `-RedirectStandardOutput` 的复合命令会被策略拒绝）：查 PID → `Stop-Process -Id <pid> -Force` → 单条 `Start-Process`。
+- `.env`：`MODEL_NAME=deepseek-flash`（真实模型路径；DeepSeek 实际模型名是 `deepseek-flash` / `deepseek-v4-pro`，写 `deepseek-v4-flash` 会 400）。改后需重启。
+- `AGENT_RECURSION_LIMIT`（默认 60）：单轮 LangGraph 超步上限；超限错误文案提示「把请求拆小」，日志记录最近 12 个工具名。
+- 模型延迟（2026-11-29 实测）：普通问答 HTTP 21–48ms、首 token 0.9–2.2s，主要来自 DeepSeek 首 token；`deepseek-flash` 默认 `reasoning_effort=high`，草稿类调用按 `DRAFT_REASONING_EFFORT` 关推理（46.3s → 15.2s）。
+- 内部模型流隔离：草稿调用打 `orchestration` tag、多 Agent worker 打 `ma_worker`；`server/agent.py` 的 `_INTERNAL_MODEL_TAGS` 在 `on_chat_model_stream` 统一过滤。
+- 数据库：`data/state.db`（SQLite；生产可切 PostgreSQL）。根目录遗留 `state.db`、`None`、`cookies.txt` 已 gitignore。
+- 全量回归：`python -m pytest -q`（约 14 分钟；当前基线 **1333 passed / 28 skipped**）。
+- 容器：本机运行时是 **Kiri** v0.3.0（不用 Docker Desktop）；`kiri` 与 `docker` 命令等价，健康检查 `kiri doctor`。
+- 下载：优先 Mister Download Manager（MCP `mister_download` / CLI `misterdownloadmanager-cli`）。
 
 ## 3. 验收账号
 
-- 4.3 专用：`fde_applicant`（user/采购部）、`dept_manager`（approver/采购部）、`purchaser`（user/行政部）、`finance_auditor`（approver/财务部）。
-- 当前验收流程属于 `mem-user` 个人域，`fde_applicant` 看不到；`mem-user` 为 user/测试部，主管步骤没有同部门 approver，会按设计回退 `mem-admin`。
+- 7.1 联调使用：`dept_manager`（approver/采购部）、`fde_applicant`（user/采购部）、`purchaser`（user/行政部）、`finance_auditor`（approver/财务部）。
 - 历史账号：`mem-admin`（admin）、`mem-user`（user/测试部）、`demo`（approver）。
 - 口令不入库：见本地 `tools/_login.json`（gitignored）；重建用 `tools\manage_users.py add|passwd`。
-- 临时工具：`tools/_papcli.py`（login/chat SSE/get），已 gitignore，可直接复用于验收。
+- 临时工具：`tools/_papcli.py`（login/chat SSE/get），已 gitignore，可直接复用。
 
-## 4. 4.3 文档生成流程（含人工节点）——实现完成，流程图页面已复核
+## 4. 7.1 企业连接器（v0.26.0）——实现与验收完成
 
-**链路**：上传制度文档 → 模型生成流程草稿（`drf-*`，与可用定义物理分离）→ 人工确认（校验来源文档哈希）→ 落盘 `orchestrations_personal\<域>\*.yaml` → 编排执行。
+**设计**：spec 见 `docs/specs/7.1-enterprise-connectors.md`（状态已改「已实现」，§8 有实现期决定与验收证据）。
 
-**人工节点设计（本次新增）**：
+**注册表**：`connectors/<name>.json`，`type` 为 `http` 或 `mcp`；name 正则 `^[a-z0-9][a-z0-9-]{0,49}$` 且须与文件名一致。
 
-- 定义中 `roles[].type: human` + `user_mapping`（每项 `username` 或 `role`+`department` 二选一）。`department` 留空 = 不限部门（用户明确裁定）；`role` 指平台账号角色 `user/approver/admin`，不是业务角色。
-- 执行到人工步骤：`resolve_user_mapping` 匹配用户 → 建任务（`tsk-<12hex>`，进程内 `_HUMAN_TASKS`）→ 给候选人发 `workflow_task` 通知 → 进度 `waiting` → `wait_human_task` 阻塞轮询（上限 3600s）。
-- 对话内处理：`server/human_task_chat.py` 用结构化关键词解析（reject 优先 → approve → submit），命中即 `complete_human_task(..., completed_by=用户)`，回复「已记录你的处理结果（同意/驳回/已完成）…」；未命中交给模型。
-- 驳回 → 流程终止（`ok=False`、`aborted=True`），通知状态 `rejected`；全部完成 → `completed` 通知。结束通知只发**发起人 + 实际处理人**（`completed_by`），不再广播给全部候选人。
-- 含 human 角色的流程走 `asyncio.create_task` 后台执行，发起人对话立即返回「流程已启动」，不被长时间阻塞。
-- aggregate 遇 human 角色不再调模型，summary 由各步骤人工产出拼接。
-- 前端：新增「待办」tab（`/api/workflow-tasks/pending`），15s 轮询 + 对话结束刷新；登录/切换身份时清空已读任务集合并立即拉取。新任务以可展开卡片插入对话：标题为「流程 · 当前动作（任务号）」，卡片内展示申请内容（按 `task_template` 的「标签：{{参数}}」渲染，并过滤当前步骤描述未提及的后续结论字段）、参数兜底、前序步骤产出与**申请材料**（上传文档展示正文预览，模型产出展示 `/api/files/...` 下载链接），底部只提示「直接回复「同意」「驳回」或「已完成」即可」；进度状态新增 `waiting: 等待人工处理`。待办列表点击不再切换流程发起人的会话（审批人无权读取），而是在**当前对话**展开/定位任务卡，直接回复即可处理。
-- 人工任务附件链路：`run_orchestration(..., attachments=[...])` 接受 `uploads/<域>/<文件名>` 或 `/api/files/...`；上传文档只允许发起人本域，读取 `.docx.md` 文本（最多 3000 字）带入待办，跨域引用丢弃；未显式传附件时从 task/params 中提取文件引用兜底。`WORKFLOW_PROMPT` 要求用户上传申请单等材料并发起流程时必须传 `attachments`，不能只在任务文本里写文件名。
-- 管理员可见全部待办（`/pending` 与 `/complete` 均放行 `role=admin`），并可在对话中代处理；`user_mapping` 的 `department` 支持 `申请人所在部门` 等占位符，映射为空时兜底给管理员并记 warning。
-- 静态提示词新增 `WORKFLOW_PROMPT`：用户提出具体业务事项时先 `list_orchestrations`，匹配则必须 `run_orchestration` 发起，不得用自由问答/生成文档替代；缺参数先问，人工节点不得代确认；发起后只汇报当前步骤与处理人，不预告后续步骤、不要求补未来材料。草稿提示词要求步骤 `description` 只引用当前阶段已产生的材料。
-- 流程图与处理留痕：`workflow_instances` 新增 `steps_json`，创建实例时写入全部节点（含 aggregate），执行中用 `update_instance_step` 同步 `running/waiting/approved/completed/rejected/failed`、处理人、候选人和意见；未执行节点保持 `pending`，驳回时后续节点不推进。新增 `GET /api/workflow-tasks/instances` 与 `/instances/{id}`，admin、发起人、节点候选人/实际处理人可查看，流程结束后仍可查。前端新增「流程」tab，按纵向节点卡展示状态色、角色、处理人、决定与意见；待办卡增加「查看流程图」按钮。
+- `http`：主进程直连 `outbound.url`，`tools[]` 每项（`name`/`description`/`params`/`approval`）自动变成 Agent 工具，`args_schema` 用 `pydantic.create_model` 生成。
+- `mcp`：`transport` 为 `stdio`（`command`/`args`/`env`，python 会自动换成 `sys.executable`，相对 `*.py` 按项目根解析）或 `streamable_http`（`url`/`headers`）。
+- 管控：`allowed_roles` / `allowed_departments` 双维（admin 放行、空部门 fail-closed、部门 strip+casefold 归一）；`approval: true` 走 `approval.require_approval`；每次调用 `audit.log`。
+- 装配顺序：**内置 > 连接器 > MCP > 自定义 > 领域包**（同名去重保先挂载）。
+- 热加载：`connectors.signature()`（文件名+mtime+size）已并入 `STATE.custom_sig`，改 `enabled` 后下一轮对话自动重建图，无需重启。
 
-**涉及文件**：`server/orchestration.py`（human 校验/解析/任务/执行/附件上下文/节点状态/草稿提示词）、`server/human_task_chat.py`（新）、`server/routes/workflow_tasks.py`（新，`/api/workflow-tasks`）、`server/routes/chat.py`（钩子）、`server/notifications.py`（3 个通知函数）、`server/db.py`（PG 表结构）、`server/routes/__init__.py`、`server/tools_admin.py`（`run_custom_tool` schema 修复、`run_orchestration` 附件参数）、`server/agent.py`+`server/config.py`（`WORKFLOW_PROMPT`）、`web/index.html`、`tests/test_workflow_human_nodes.py`（41 例）。
+**双向交互**：
 
-**验收结果**：2026-11-28 文档→草稿→确认→执行链路已跑通：`test-docs/办公用品采购与报销制度.md` → 草稿 `drf-88a6d4124642` → 实例 `wfi-f8e4a7b20709` `completed`，5 个人工步骤由 4 个账号在对话中完成。2026-11-29 流程图端到端：实例 `wfi-44f75846c3a5` 由 `mem-user` 上传申请单并发起；step1 由 `finance_auditor` 提交完成，step2 由 `mem-admin` 驳回，实例落 `rejected`，step3-6 与 aggregate 保持 `pending`；`finance_auditor`/`mem-user`/`mem-admin` 查询均 200，`fde_applicant` 403。浏览器「流程」tab 已显示正确的当前节点 step2，并展开节点状态、处理人、决定与意见。期间修复终态流程「当前节点」误指向后续 `pending` 的问题（`_flow_from_row` 优先取 `rejected/failed` 节点）。旧实例 `wfi-2fea1cd1c0c2` 因服务重启丢失内存任务，已标为 `failed`（error「服务重启，进程内人工任务丢失」）。自动测试：`tests/test_workflow_human_nodes.py` 41 passed、UI + 进度 15 passed；全量 1294 passed / 28 skipped。
+- 出站：Agent 在对话中调用连接器工具。
+- 入站：`POST /api/connectors/inbound/<name>`，HMAC-SHA256（`HMAC(secret, "<timestamp>\n<body>")`，`X-PAP-Timestamp` / `X-PAP-Signature`，允许 `sha256=` 前缀），时间窗 `CONNECTOR_INBOUND_WINDOW`（300s），`hmac.compare_digest`，体上限 `CONNECTOR_MAX_BYTES`（64KB），未配密钥 503。验签通过后经 `connectors.deliver_inbound` 复用 `sessions.register_session` / `session_lock.SessionLease` / `fence_value` / `append_fenced` / `agent.stream_reply` 跑一轮对话，`inbound.reply` 为真时回调 `outbound.url` 并带 `X-PAP-Connector-Event: reply`；遇 `approval_required` 立即中止返回 `{"status":"approval_pending"}`。
+- 该路径已在 `server/main.py` 的 `auth_middleware` 401 判定中豁免（HMAC 由端点自身完成）。
+
+**示例**（均出厂 `enabled: false`）：
+
+- `connectors/im-notify.json`：http 双向；出站工具 `im_send_message{text, level}`；入站密钥 `PAP_CONNECTOR_IM_SECRET`。
+- `connectors/db-query.json`：mcp stdio → `tools/db_query_server.py`，工具 `query_database(sql, limit=20)`；只读单条 SELECT/WITH、拒绝写关键字/多语句/注释、`mode=ro`、行数上限 100、输出截 4000 字。
+
+**涉及文件**：`server/connectors.py`（新）、`server/routes/connectors.py`（新）、`server/agent.py`、`server/state.py`（`connector_tools`）、`server/config.py`、`server/main.py`、`server/mock.py`（对话「连接器」演示分支）、`server/routes/__init__.py`、`tools/db_query_server.py`（新）、`connectors/*.json`（新）、`tests/test_connectors.py`（新，22 例）、`tests/conftest.py`、`.env.example`、`docs/DEPLOYMENT.md`、`docs/SECURITY.md`（3.19/3.20 + fail-closed 表）、`docs/FEATURES.md`、`README.md`、`docs/PLAN.md`。
+
+**验收结果（2026-12-05，真实模型 `deepseek-flash`）**：
+
+- 出站：对话「用 im_send_message 发通知」→ 模型自行调用，本地桩收到 `{"connector":"im-notify","tool":"im_send_message","text":...}`。
+- 出站 MCP：对话「用 query_database 查 api_users」→ 独立子进程只读查询返回 5 行表格。
+- 入站：HMAC 签名 POST → 200 `{"status":"ok","session_id":"conn-im-...","reply":...}`，桩收到 `X-PAP-Connector-Event: reply`。
+- 自动测试：`tests/test_connectors.py` 22 passed；全量 **1333 passed / 28 skipped**（唯一 warning 是既有 `create_react_agent` 弃用提示）。
+- 验收后已把两个示例改回 `enabled: false` 并移除 `.env` 里的临时密钥。
 
 ## 5. 剩余缺口与下一步
 
-1. ~~**4.3 页面复核**~~：✅ 2026-12-02 已全部完成。浏览器复核：dept_manager 登录 → 「待办」tab 显示订书机申请待办卡（申请内容/申请材料预览/前序步骤产出）→ 点「查看流程图」按钮弹出 6 节点纵向流程图（step1 已完成/step2 waiting/step3-6 未开始）→ 「流程」tab 展示已完成实例 `wfi-c2e4865cf099` 全部节点状态与留痕。PLAN 4.3 已标 ✅、README 补 v0.24.0 条目。
-2. **v0.24.0 已提交**（`72a077b`）：4.3 从文档生成流程 + 人工节点整套实现入库；工作区干净，比 `origin/master` 领先 1 个提交，待推送。
-3. **下一步：批次五（生态与部署）**，PLAN 顺序 **7.3 包市场（序号 20）** → 7.1 企业连接器（21）→ 7.2 AD/LDAP（22，依赖 6.1）→ 7.4 沙箱镜像（23）。
-   - **7.3 包市场已交付**（2026-12-02，spec `docs/specs/7.3-pack-market.md` v2）：内置 `/api/pack-market/index` 只读索引 + zip 下载端点（索引目录 `PACK_MARKET_INDEX_DIR`，默认 `data/packs_market/`，条目集签名缓存失效）+ 可选远端索引 `PACK_MARKET_REMOTE_INDEX_URL`（stdlib urllib、fail-closed 不回退、urljoin 同源约束防 SSRF、scheme 白名单对结果再校验）+ 对话工具 `install_pack_from_market`（下载→sha256 校验→流式解包防护+符号链接拒绝+扩展名白名单并集→装前 packsign.verify→版本比较（条目强制纯数字三段版本号）→审批（四参含 _do 回调）→审批后重验签闭 TOCTOU→原子换名备份即删→重建图）；发布侧 `tools/pack_market_publish.py` 验签通过才入索引。用户裁决：Q3 允许普通员工申请安装（走审批、不得自批）；术语统一「审批」。双子代理评审 14 候选已裁决（修复 10、证伪 2、合并 2，记录见 spec §8）。全量回归 **1311 passed / 28 skipped**（基线 1296 + 新增 15 个 `tests/test_pack_market.py` 用例）。下一项：7.1 企业连接器（PLAN 序号 21）。
-
-4. 已知边界（未修，登记备查）：人工任务存进程内，重启丢失（进行中的流程会等满 1 小时后 abort）；`申请人所在部门` 占位符仅按发起人部门匹配，跨部门/多级审批链仍未支持；当前测试部发起的主管步骤会回退管理员。
+1. **提交 v0.26.0**：当前改动未提交（13 个修改 + 6 个新增），待用户确认后 `git add -A && git commit`。
+2. **下一步：批次五剩余项**，PLAN 顺序 **7.2 AD/LDAP（序号 22，依赖 6.1）** → 7.4 沙箱镜像自动构建（23）→ 6.9 系统错误日志（25）。
+3. 已知边界（未修，登记备查）：
+   - 连接器入站不自动批准审批，只返回 `approval_pending`，需人回平台处理（设计取向，非缺陷）。
+   - 连接器注册表无管理 UI，靠改 JSON（spec §1.3 明确不做）。
+   - MCP 子进程拿不到 `contextvars` 身份，RBAC 只能在主进程侧包装（已用 `connectors.guard_mcp_tool`）。
+   - 人工任务存进程内，重启丢失（进行中流程等满 1 小时 abort）；`申请人所在部门` 占位符仅按发起人部门匹配。
 
 ## 6. 文档索引
 
-- 计划与进度：`docs/PLAN.md`；4.3 规格：`docs/specs/4.3-doc-to-workflow.md`
+- 计划与进度：`docs/PLAN.md`；7.1 规格：`docs/specs/7.1-enterprise-connectors.md`；7.3 规格：`docs/specs/7.3-pack-market.md`；4.3 规格：`docs/specs/4.3-doc-to-workflow.md`
 - 功能/安全/部署：`docs/FEATURES.md`、`docs/SECURITY.md`、`docs/DEPLOYMENT.md`、`docs/PRODUCTION.md`
-- 宣传材料：`docs/PROMO.md`（含「制度文档一键变办公流程」亮点，v0.24.0）
+- 宣传材料：`docs/PROMO.md`
 - 人工验收：`docs/E2E-ACCEPTANCE.md`；项目约定：`AGENTS.md`
 
 ## 7. 新会话启动
 
-先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`，从第 5 节第 3 项（7.3 包市场 spec）继续。
+先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`；若工作区仍有 7.1 未提交改动，先确认是否提交，再从第 5 节第 2 项（7.2 AD/LDAP）继续。

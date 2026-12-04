@@ -302,6 +302,29 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
         else:
             answer = (f"⏱ 审批超时（{approval.APPROVAL_TIMEOUT} 秒未响应），"
                       f"删除「{filename}」已自动取消，未执行。")
+    elif any(k in user_text for k in ("连接器", "connector")):
+        # 演示 PLAN 7.1：连接器注册表 + 出站工具调用（入站 webhook 由
+        # /api/connectors/inbound/{name} 触发，不经过对话入口）
+        from . import connectors
+        listing = await asyncio.to_thread(connectors.list_connectors)
+        active = [c for c in listing if c["enabled"]]
+        if not active:
+            answer = ("当前没有启用的企业连接器。\n\n"
+                      "在 `connectors/` 下编辑示例配置（`im-notify.json` / "
+                      "`db-query.json`）把 `enabled` 改为 `true` 后即可热加载——"
+                      "这正是「通用内核 + 可插拔连接器」的接入方式。")
+        else:
+            lines = [f"- **{c['name']}**（{c['type']}）：{c['description']}"
+                     f"，工具 {('、'.join(c['tools']) or '（由 MCP 进程提供）')}"
+                     for c in active]
+            answer = "已启用的企业连接器：\n\n" + "\n".join(lines)
+            if "im_send_message" in STATE.connector_tools:
+                yield {"type": "tool", "status": "start", "name": "im_send_message"}
+                result = await STATE.connector_tools["im_send_message"].ainvoke(
+                    {"text": "来自 PAP 的连接器演示消息", "level": "info"})
+                yield {"type": "tool", "status": "end", "name": "im_send_message",
+                       "result": str(result)[:300]}
+                answer += f"\n\n出站调用结果：{result}"
     elif any(k in user_text for k in ("时间", "几点", "date", "time")):
         yield {"type": "tool", "status": "start", "name": "get_current_time"}
         await asyncio.sleep(0.4)

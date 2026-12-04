@@ -22,7 +22,7 @@
 
 - **Agent 循环**：LangGraph ReAct + SSE 流式输出 + 会话记忆
 - **多 Agent 编排**：`orchestrate_subtasks` 工具触发 orchestrator-worker 子图（拆分子任务 → Send 并行执行 → 整合），worker 只持安全工具子集；调研、对比、批量处理等可拆分任务通用
-- **工具三通道**：内置工具（进程内）/ MCP 工具（stdio 子进程）/ 对话式自定义工具（热加载）
+- **工具通道**：内置工具（进程内）/ 企业连接器（HTTP 或 MCP 子进程，注册表热加载）/ MCP 工具（stdio 子进程）/ 对话式自定义工具（热加载）
 - **Skills 技能系统**：渐进式披露（索引注入系统提示词，按需 load_skill 拉全文）
 - **人工审批流**：危险操作三态（批准/拒绝/超时），fail-closed
 - **天气多数据源降级链**：Open-Meteo 主源 → itboy 兜底源，均免 key
@@ -64,8 +64,8 @@ cp .env.example .env
 # Windows: .venv\Scripts\python.exe server\main.py
 # Linux:   .venv/bin/python server/main.py
 curl http://localhost:7100/api/health
-# 返回 mode:"mock" 且 tools 列表 ≥15 个（12 内置 + 3 MCP + 自定义工具，
-# 出厂自带示例 dice_roll 时为 16）即成功；
+# 返回 mode:"mock" 且 tools 列表非空（内置 + MCP + 自定义工具；连接器
+# 出厂默认关闭，启用后其工具会追加进来）即成功；
 # 浏览器打开 http://localhost:7100 可对话（Mock 演示回复）
 ```
 
@@ -278,7 +278,7 @@ WEATHER_API_URL=http://<内部代理>/v1/forecast
   共享库各包须用不同工具名——冲突时相关包拒绝加载并提示原因（fail-closed），
   修复后重启生效
 
-## 四、日常使用：Skills、自定义工具与领域包
+## 四、日常使用：Skills、自定义工具、领域包与企业连接器
 
 **Skills（制作知识/流程）**：聊天里说「创建一个技能：……」，模型生成 SKILL.md
 落盘到 `skills/`；之后任务匹配技能描述时，模型自动 `load_skill` 拉取指令执行。
@@ -290,6 +290,36 @@ WEATHER_API_URL=http://<内部代理>/v1/forecast
 
 工具文件约定：文件名即工具名，文件内定义同名函数，docstring 即工具描述，
 参数带类型注解、返回 `str`，不支持 `*args/**kwargs`。
+
+**企业连接器（7.1，v0.26.0 起）**：`connectors/<name>.json` 一个文件一个
+连接器，`enabled: true` 后下一轮对话自动热加载（注册表签名并入 Agent 热重载
+检测，无需重启）。两类 transport：
+
+- `type: "http"`——主进程直接调 `outbound.url`（stdlib urllib，超时 + 响应
+  上限），`tools` 段声明的每个工具自动生成 LangChain 工具；支持
+  `allowed_roles` / `allowed_departments`（执行侧双维校验，admin 放行）、
+  `approval: true`（走人工审批门）。
+- `type: "mcp"`——注册表只声明启动参数（`transport: stdio` 的
+  `command/args/env`，或 `streamable_http` 的 `url/headers`），工具由独立
+  MCP 进程提供；连接器级 RBAC 在主进程侧包装（子进程拿不到用户身份）。
+
+双向交互：出站即上面的工具调用；入站是
+`POST /api/connectors/inbound/<name>`，外部系统用 `inbound.secret_env`
+指定的环境变量作为 HMAC-SHA256 共享密钥，签名内容为
+`HMAC(secret, "<timestamp>\n<raw body>")`，通过 `X-PAP-Timestamp` /
+`X-PAP-Signature` 传递，时间窗 `CONNECTOR_INBOUND_WINDOW`（默认 300s）。
+端点免用户登录（外部系统无 PAP 账号），验签失败一律 401；请求体
+`{"text": "...", "session_id": "可选", "user": "可选"}` 会作为一轮用户对话
+送入 Agent，`inbound.reply: true` 时把回复以
+`X-PAP-Connector-Event: reply` 回调到 `outbound.url`。遇到需要审批的工具
+调用立即中止并返回 `{"status":"approval_pending","approval_id":...}`
+（连接器不自动批准危险操作）。
+
+示例：`connectors/im-notify.json`（HTTP 双向：发消息 + webhook 触发对话）、
+`connectors/db-query.json`（MCP stdio：`tools/db_query_server.py` 暴露只读
+`query_database`，仅单条 SELECT/WITH、`mode=ro`、行数上限 100），两者出厂
+`enabled: false`，改 true 即可试用。`GET /api/connectors` 列出注册表
+（脱敏，需登录）；`/api/health` 的 `connectors` 字段列出已启用连接器。
 
 **领域包（可插拔领域能力，v0.8.0 起）**：`packs/<包名>/` 一个目录打包
 工具+技能+提示词（pack.yaml 清单 + tools/ + skills/ + prompt.md）。
@@ -360,6 +390,8 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 沙箱 fail-closed | 无沙箱服务时 `run_python_code` 一律拒绝执行 |
 | 持久化 | `CHECKPOINTER=postgres` 后会话/审批现场落库，重启不丢；连接失败 fail-fast 并给出指引（仅 Linux/macOS） |
 | 观测降级 | Langfuse 不可达时自动停用，不阻塞主链路 |
+| 连接器入站验签 | HMAC-SHA256 共享密钥 + 300s 时间窗 + 常量时间比较；未配密钥 503、验签失败 401、请求体上限 64KB；入站会话固定归属 `connector:<name>` 命名空间（`user` 字段只作后缀，无法冒认平台账号读写他人会话），只按注册表声明的 role/department 运行，审批中断立即终止（不自动批准） |
+| 连接器出站边界 | 仅 http/https、超时与响应体上限、执行前角色/部门双维校验、可选审批门、调用写审计 |
 
 新增危险工具的方法：在工具函数内调用 `langgraph.types.interrupt()`
 （参照 `delete_workspace_file` / `create_custom_tool` 实现），审批 UI/协议自动复用。
@@ -391,6 +423,8 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 天气查询失败 | 本机无外网：配 WEATHER_API_URL 指向内部代理；兜底源可用 WEATHER_ITBOY_ENABLED 开关 |
 | 自定义工具没生效 | `/api/health` 看 `custom_tools_exec`；`sandbox-down` 表示强制沙箱但不可达（fail-closed）；工具文件损坏会跳过并打日志 |
 | 领域包没挂载 | `/api/health` 看 `packs` 字段的状态与 error（缺 pack.yaml / requires_env 未满足 / 包名与目录不一致）；ENABLED_PACKS 白名单不含该包也会显示已禁用 |
+| 连接器没生效 | `/api/health` 的 `connectors` 字段为空 → 检查 `connectors/*.json` 的 `enabled`、name 与文件名是否一致、type/transport 是否合法；损坏条目启动日志有 WARNING |
+| 连接器入站 401/503 | 401 = 签名或时间戳不对（校验 `HMAC(secret, "<ts>\n<body>")` 与 `CONNECTOR_INBOUND_WINDOW`）；503 = `inbound.secret_env` 指向的环境变量未设置 |
 | Langfuse 徽章红色 | 观测栈未启动或 LANGFUSE_HOST 不对；不影响聊天 |
 
 ## 八、目录结构
@@ -400,6 +434,7 @@ agent-poc/
 ├── server/            # Agent 服务
 │   ├── main.py            # FastAPI 入口：/api/chat (SSE)、/api/approve、/api/health
 │   ├── agent.py           # LangGraph Agent 构建、内置工具、MCP 加载、热重载、流式输出
+│   ├── connectors.py      # 企业连接器注册表（出站工具/入站验签/触发对话，7.1）
 │   ├── multi_agent.py     # 多 Agent 编排（orchestrator-worker 子图，orchestrate_subtasks 触发）
 │   ├── packs.py           # 领域包注册中心（扫描/pack.yaml 校验/挂载/启停，v0.8.0）
 │   ├── usage.py           # Token 计量（回调采集 + SQLite 聚合，v0.11.0）
@@ -416,7 +451,8 @@ agent-poc/
 │   ├── core-utils/        # 平台包（v0.12.0，platform: true 不可禁用）：时间/计算
 │   └── weather-ops/       # 领域包示例（pack.yaml + tools/ + skills/ + prompt.md）
 ├── skills/            # Skills 技能目录（<名称>/SKILL.md，含示例 daily-brief）
-├── tools/             # MCP Server 示例（stdio）：目录列举、字数统计、天气
+├── tools/             # MCP Server 示例（stdio）：天气 local_tools_server.py、只读库查询 db_query_server.py
+├── connectors/        # 企业连接器注册表（7.1）：im-notify.json / db-query.json 示例
 ├── sandbox/           # 代码沙箱（Dockerfile + FastAPI 执行器：/run + /run_tool）
 ├── web/index.html     # 聊天前端（零 CDN，断网可用）
 ├── docker/           # docker compose 编排（vLLM / 沙箱 / 观测栈 / 网关 / PostgreSQL）

@@ -230,6 +230,22 @@ PACK_MARKET_INDEX_DIR = os.environ.get(
 # 不可达/解析失败明确报错不回退（fail-closed）。仅 http/https。
 PACK_MARKET_REMOTE_INDEX_URL = os.environ.get("PACK_MARKET_REMOTE_INDEX_URL", "")
 
+# ---- 企业连接器（7.1）----
+# 注册表目录：每个 *.json 描述一个连接器（type=http 出站 REST / type=mcp
+# 独立 MCP Server）。示例默认 enabled=false，运维按需开启。
+CONNECTORS_ENABLED = os.environ.get(
+    "CONNECTORS_ENABLED", "true").lower() in ("1", "true", "yes")
+CONNECTORS_DIR = Path(os.environ.get(
+    "CONNECTORS_DIR", str(PROJECT_ROOT / "connectors")))
+# 入站签名时间窗（秒）：X-PAP-Timestamp 与当前时间偏差超过该值即拒绝（防重放）
+CONNECTOR_INBOUND_WINDOW = int(os.environ.get("CONNECTOR_INBOUND_WINDOW", "300"))
+# 入站单轮对话超时（秒）：外部系统不能无限等待模型链路
+CONNECTOR_INBOUND_TIMEOUT = float(os.environ.get("CONNECTOR_INBOUND_TIMEOUT", "60"))
+# 出站 HTTP 默认超时（秒）；连接器可在 outbound.timeout 覆盖
+CONNECTOR_TIMEOUT = float(os.environ.get("CONNECTOR_TIMEOUT", "5"))
+# 入站请求体上限（字节）：签名校验与 JSON 解析之前先限长
+CONNECTOR_MAX_BYTES = int(os.environ.get("CONNECTOR_MAX_BYTES", "65536"))
+
 # ---- 会话与审批持久化（P2 无状态化：重启不丢、同机多进程可协作）----
 # 对话记录（sessions.py）与审批记录（approval.py）共用一个 SQLite 库；
 # WAL + busy_timeout 支持同机多进程共享同一库文件；跨机多副本须替换为 Postgres

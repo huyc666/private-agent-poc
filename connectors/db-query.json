@@ -1,0 +1,17 @@
+{
+  "name": "db-query",
+  "type": "mcp",
+  "enabled": false,
+  "description": "只读数据库查询连接器（示例）：独立 MCP 进程，暴露 query_database 工具；仅允许单条 SELECT/WITH，行数上限 100。",
+  "allowed_roles": [],
+  "allowed_departments": [],
+  "transport": "stdio",
+  "command": "python",
+  "args": [
+    "tools/db_query_server.py"
+  ],
+  "env": {
+    "DB_QUERY_PATH": ""
+  },
+  "tools": []
+}

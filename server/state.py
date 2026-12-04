@@ -21,7 +21,8 @@ class AppState:
     tool_names: list = field(default_factory=list)      # 当前全部工具名（健康检查展示）
     mcp_tools: dict = field(default_factory=dict)       # MCP 工具名 -> 工具对象
     pack_tools: dict = field(default_factory=dict)      # 领域包工具名 -> 工具对象
-    custom_sig: tuple | None = None  # 自定义工具/领域包/沙箱状态签名（热重载检测）
+    connector_tools: dict = field(default_factory=dict)  # 连接器 HTTP 工具名 -> 工具对象
+    custom_sig: tuple | None = None  # 自定义工具/领域包/沙箱/连接器签名（热重载检测）
 
 
 STATE = AppState()

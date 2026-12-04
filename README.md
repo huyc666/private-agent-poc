@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.24.0**（2026-12-02）
+**版本：v0.26.0**（2026-12-05）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.26.0**：企业连接器（PLAN 7.1，spec：docs/specs/7.1-enterprise-connectors.md）——把「接一个企业系统」从改代码变成写一个 JSON：`connectors/<name>.json` 声明 transport（`http` 主进程直连 / `mcp` 独立子进程，stdio 或 streamable_http）、出站工具、RBAC（角色 + 部门双维，admin 放行）、是否走审批、入站 webhook 密钥。改 `enabled` 后下一轮对话热加载（注册表签名并入 Agent 热重载检测）。**双向交互**：出站是 Agent 调连接器工具（审计留痕，可选审批门）；入站是 `POST /api/connectors/inbound/<name>`，HMAC-SHA256 验签（`HMAC(secret, "<timestamp>\n<body>")`，300s 时间窗，常量时间比较，64KB 体上限，未配密钥 503），验签通过后把消息当作一轮用户对话跑 Agent 并按需回调回复；遇审批立即中止返回 `approval_pending`，绝不自动批准。出厂两个示例（均默认关闭）：`im-notify`（HTTP 双向）与 `db-query`（MCP 只读库查询，仅单条 SELECT/WITH、`mode=ro`、行数上限 100）。新增 `GET /api/connectors` 与 `/api/health` 的 `connectors` 字段。新增 22 个用例，全量 1333 passed / 28 skipped；真实模型验收：出站工具调用、MCP 子进程查询、入站 webhook + 回调均跑通。
 
 - **v0.24.0**：从文档生成流程 + 人工节点（PLAN 4.3，spec：docs/specs/4.3-doc-to-workflow.md）——上传制度/接口文档，模型阅读后生成流程草稿（`drf-*`），人工确认（校验来源文档哈希）后落盘启用；流程落到 5.1 编排引擎，角色由文档内容决定（`roles[].type: human` + `user_mapping`，`department` 留空不限部门）。人工节点支持暂停等待（`waiting` 状态）、对话内处理（「同意」「驳回」「已完成」结构化解析）、驳回终止、结束通知（只发发起人与实际处理人）；含 human 角色流程后台执行，发起人立即返回。前端新增「待办」tab（15s 轮询 + 对话结束刷新）与「流程」tab（纵向节点卡展示状态色、角色、处理人、决定与意见），待办卡含申请内容、前序步骤产出、申请材料预览与「查看流程图」按钮；进度状态新增 `waiting`。流程图数据落 `workflow_instances.steps_json`，新增 `GET /api/workflow-tasks/instances[/...]`（admin/发起人/候选人/处理人可见）。自动测试 41 + 15 例新增，全量 1294 passed / 28 skipped。人工验收：上传制度 md → 草稿 `drf-ced5e95a3dbc` → 确认 → 实例 `wfi-c2e4865cf099` 五步人工处理完成 → `completed`、aggregate 汇总落库；页面复核待办卡「查看流程图」按钮与 waiting 节点实时刷新通过。
 
@@ -207,6 +209,7 @@ agent-poc/
 │   ├── auth.py            # API 认证与多用户（双轨凭据/角色/ACL/SSO 身份头，v0.14.0–v0.16.0）
 │   ├── usage.py           # 用量计量（token/金额/时长/状态落账聚合 + 部门报表，v0.11.0–v0.17.23）
 │   ├── weather.py         # 天气多数据源降级链（MCP 示例服务器共用）
+│   ├── connectors.py      # 企业连接器注册表（出站工具/入站验签/触发对话，v0.26.0）
 │   └── config.py          # 全部配置走环境变量
 ├── packs/                 # 包目录（可插拔能力：平台包 + 领域包）
 │   ├── core-utils/        # 平台包（platform: true，不可禁用）：时间/计算等通用能力
@@ -223,9 +226,11 @@ agent-poc/
 ├── data/                  # 运行时 SQLite（默认；生产可用 STATE_BACKEND/USAGE_BACKEND 切 PostgreSQL）
 ├── tools/
 │   ├── local_tools_server.py  # 示例 MCP Server（stdio）：目录列举、字数统计、MCP 天气
+│   ├── db_query_server.py # 示例 MCP Server（stdio）：只读库查询（单条 SELECT/WITH、mode=ro、行数上限）
 │   ├── build_kb.py        # 知识库建索引 CLI（BM25 + 向量混合，一条命令统一入库，v0.17.0/v0.17.24）
 │   ├── kb_parsers.py      # 文档解析器（Word/PDF/Excel/PPT/网页 → 伪 Markdown 复用中文分块，v0.17.24）
 │   ├── manage_users.py    # 用户管理 CLI（add/rotate/revoke/passwd/setdept/list，v0.14.0–v0.17.11）
+├── connectors/            # 企业连接器注册表（7.1）：im-notify.json（HTTP 双向）、db-query.json（MCP 只读）
 │   ├── load_test.py       # 并发压测（health/chat/session 场景，v0.16.1）
 │   └── sign_pack.py       # 管理员 CLI：包签名（v0.13.0）
 ├── sandbox/               # 代码执行沙箱服务（server.py + Dockerfile + entrypoint.sh 出网封锁，v0.17.1）
@@ -385,6 +390,30 @@ pack.yaml 完整字段：
 
 索引 API：`GET /api/pack-market/index`（带失效机制的缓存，发布即刷新）、`GET /api/pack-market/files/{filename}`（文件名白名单）。详见 `docs/specs/7.3-pack-market.md`。
 
+## 企业连接器（Enterprise Connectors，v0.26.0 起）
+
+把「接一个企业系统」从改代码变成写一个 JSON——**出厂内核不变，能力靠注册表长出来**。
+
+一个连接器就是一个 `connectors/<name>.json`：
+
+- `type: "http"`：主进程直连 `outbound.url`，`tools` 里每个工具自动变成 Agent 可调工具；
+- `type: "mcp"`：声明 `command/args/env`（stdio）或 `url`（streamable_http），工具由独立 MCP 进程提供。
+
+连接器级管控：`allowed_roles` / `allowed_departments` 双维校验（admin 放行，空部门 fail-closed）、
+单工具 `approval: true` 走人工审批、每次调用写审计。改 `enabled` 后**下一轮对话热加载**，无需重启。
+
+双向交互：
+
+- **出站**：Agent 在对话中调用连接器工具（如「给运维群发通知」「查一下工单库」）。
+- **入站**：外部系统 `POST /api/connectors/inbound/<name>`，用 `inbound.secret_env` 指向的共享密钥做
+  HMAC-SHA256 验签（`HMAC(secret, "<timestamp>\n<body>")` + `X-PAP-Timestamp` / `X-PAP-Signature`，
+  300s 时间窗）。验签通过后消息作为一轮用户对话跑 Agent，`inbound.reply: true` 时把回复回调给对方；
+  遇需要审批的工具立即返回 `approval_pending`，连接器**不会**替人批准危险操作。
+
+出厂示例（均 `enabled: false`，改 true 即用）：`im-notify`（HTTP 双向）、
+`db-query`（MCP stdio，`tools/db_query_server.py` 只读单条 SELECT/WITH、`mode=ro`、行数上限 100）。
+注册表脱敏列表：`GET /api/connectors`；运行态：`/api/health` 的 `connectors` 字段。详见 `docs/specs/7.1-enterprise-connectors.md`。
+
 ## 快速开始（Mock 模式，无需 GPU，5 分钟跑通）
 
 ```bash
@@ -469,6 +498,12 @@ MODEL_NAME=deepseek-chat        # 或 deepseek-reasoner（R1 推理模型）
 | `PACK_SIGNING_KEY` | 空（开放模式） | 配置后进入强制模式：未签名/篡改整包不加载（v0.13.0） |
 | `PACK_MARKET_INDEX_DIR` | `./data/packs_market` | 包市场内置索引目录（zip + sha256 旁车，与 packs/ 物理分离）（7.3） |
 | `PACK_MARKET_REMOTE_INDEX_URL` | 空（仅内置） | 包市场远端索引 JSON 地址；配置后安装工具优先消费远端，不可达/解析失败明确报错不回退（fail-closed）；仅 http/https（7.3） |
+| `CONNECTORS_ENABLED` | `true` | 企业连接器总开关（7.1）；false 时忽略注册表 |
+| `CONNECTORS_DIR` | `./connectors` | 连接器注册表目录（一连接器一 JSON） |
+| `CONNECTOR_INBOUND_WINDOW` | `300` | 入站签名时间窗（秒），超出即拒 |
+| `CONNECTOR_INBOUND_TIMEOUT` | `60` | 入站单轮对话超时（秒） |
+| `CONNECTOR_TIMEOUT` | `5` | 出站 HTTP 超时（秒） |
+| `CONNECTOR_MAX_BYTES` | `65536` | 入站请求体上限（字节） |
 | `SANDBOX_URL` | 空（拒绝执行） | 沙箱服务地址；未配置时 `run_python_code` fail-closed |
 | `SANDBOX_AUTH_TOKEN` | 空 | Agent↔沙箱共享令牌（`X-Sandbox-Token`，v0.17.1）；沙箱侧未配置令牌时默认拒绝执行，仅 `SANDBOX_OPEN_MODE=true` 显式放开（v0.17.4 F3） |
 | `STATE_DB` | `./data/state.db` | 会话/审批/租约锁默认 SQLite 库（v0.13.0）；`STATE_BACKEND=postgres` 时不再使用 |
@@ -641,6 +676,7 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 - ✅ 知识库入库管道与混合检索：md/txt/Word/PDF/Excel/PPT/网页一条命令统一入库、BM25+向量混合排序（本地离线 embedding，断网全链路可用）、损坏文档自动跳过不阻塞整库
 - ✅ 检索问答出处标注（v0.17.25）：出处卡片细化到具体位置并点击定位原文（PDF 跳页、Word 还原排版定位段落、Excel/PPT/文本定位片段）；多库并联检索合并作答、出处按库合并列出；出处由系统在检索结果中直接生成、不经过模型转写（门控真模型端到端实测通过）
 - ✅ 制度文档语义生成办公流程（v0.24.0 端到端实测）：上传《办公用品采购与报销制度》→ 模型读懂语义生成流程草稿（4 类角色 5 个步骤 + 汇总）→ 人工确认启用 → 对话中发起采购实例 → 申请人提交、部门主管审批、采购员执行、财务审核各在自己的待办里处理（驳回即终止、全程留痕）→ 流程图实时展示各节点状态与意见；角色由制度内容决定，不套固定模板
+- ✅ 企业连接器双向交互（v0.26.0 端到端实测）：写一个 JSON 接入 im-notify（HTTP）与 db-query（MCP 只读子进程）→ 对话中模型自主调用出站工具（IM 桩收到通知体、只读查询返回 5 行表格）→ 外部系统 HMAC 签名 POST 入站 webhook → 触发一轮真实模型对话 → 回调带 X-PAP-Connector-Event: reply 送达；改 enabled 后免重启热加载，RBAC/审批/审计与领域包同口径
 - ✅ 自动化测试体系：pytest 离线用例 485 个（无需真实模型/外网即可运行）+ 真实链路集成用例 14 个（环境开关门控启用），核心安全模块分支覆盖 95–100%
 
 **新机器部署请直接看 [DEPLOYMENT.md](docs/DEPLOYMENT.md)（POC 部署手册）。** 生产上机另有 [PRODUCTION.md](docs/PRODUCTION.md)（生产部署清单 + 验收用例）。
@@ -664,6 +700,8 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 15. ~~权限体系收尾~~：已交付 ✅（v0.17.9 审批决议权分离与专属技能、v0.17.12 专属自定义工具域、v0.17.18 包级 RBAC、v0.17.26 角色+部门双维度（知识库部门隔离）；v0.17.11 账号部门维度为上游前置）
 16. ~~计量运营能力~~：已交付 ✅（v0.17.20 模型单价金额化、v0.17.21 部门成本报表 + CSV 导出、v0.17.22 run 健康度、v0.17.23 计量加固）
 17. ~~知识库 RAG 入库与检索问答~~：已交付 ✅（v0.17.0 BM25 参考实现 → v0.17.24 Word/PDF/Excel/PPT/网页入库 + BM25/向量混合检索 → v0.17.25 出处标注与点击定位、多库并联合并作答 → v0.17.26 部门专属库隔离：角色+部门双维度，提示词/工具/原文定位三处同口径 → v0.17.27 跨领域知识库共享：一库多包、任一包授权即放行）
+18. ~~包市场~~：已交付 ✅（v0.25.0：内网私有索引 + 验签 + 审批 + 一键安装，远端索引同源约束与 fail-closed）
+19. ~~企业连接器~~：已交付 ✅（v0.26.0：声明式注册表，HTTP / MCP 两类 transport，出站工具 + RBAC + 审批 + 审计，入站 HMAC webhook 触发对话并回调，双向交互实测通过）
 
-领域包第五期（候选方向，剩余）：包市场（内网私有索引 + 一键安装）、
-沙箱镜像按包依赖自动构建。后续功能缺口盘点与执行优先级见 docs/PLAN.md。
+生态与集成剩余（候选方向）：沙箱镜像按包依赖自动构建（7.4）、
+AD/LDAP 直连（7.2）。后续功能缺口盘点与执行优先级见 docs/PLAN.md。
