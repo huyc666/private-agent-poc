@@ -2,7 +2,7 @@
 
 **版本：v0.24.0**（2026-12-02）
 
-> 项目代号：PAP（Private Agent Platform）。中期产品化命名候选：FieldMind。
+> 项目代号：PAP（Private Agent Platform）。
 
 部署在企业内网的智能工作平台。员工用日常对话完成查资料、写材料、跑流程，数据和文档不出内网：
 
