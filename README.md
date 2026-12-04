@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.29.0**（2026-12-05）
+**版本：v0.30.0**（2026-12-05）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.30.0**：生产就绪自检（spec：docs/specs/production-preflight-v0.30.0.md）——上线前把「配了但没配对」的问题一次性暴露，而不是等业务同学踩到。`server/preflight.py` 提供 **34 项只读检查、分 9 组**：模型（Mock 未关、`LLM_BASE_URL` 指向、上下文窗口、`/v1/models` 可达）、认证（是否启用、有无 admin、引导管理员未下线、`AUTH_COOKIE_SECURE`、SSO 身份头缺 IP 白名单、部门头依赖身份头）、密钥（包签名、沙箱令牌、网关 master key 是否仍是 POC 默认、残留 `DEEPSEEK_API_KEY`、网关云端 fallback）、领域包（`unavailable`/`error`、签名信任、平台包齐全）、沙箱（可达、未带令牌被拒、执行模式、包依赖在容器内齐全）、连接器（启用入站必须有密钥、出站 URL 合法）、目录（LDAP 必须 ldaps、配置完整、证书校验）、数据库（`STATE_BACKEND`、`CHECKPOINTER`、连通性）、日志（文件开关、目录可写、保留天数）、存储（`data/` 可写）。**只读**：不改 `.env`、不签包、不启停容器，不回显任何密钥值，网络探测单次 2s 超时。**两种入口**：CLI `python tools/preflight.py`（`--json` / `--strict` / `--skip-network` / `--only`，退出码 0/1/2 可直接做上线门禁）与 admin 端点 `POST /api/admin/preflight`（写审计「生产自检」）。每条失败/警告都带可执行的修复提示。配套重写 `docs/PRODUCTION.md`（原为 v0.17.24 时代，清单缺 v0.20–v0.29 六项交付）：新增上线前自检章节与 34 项分组表，验收用例由 12 条扩到 20 条（补沙箱依赖自动构建、记忆、连接器双向、AD/LDAP、包市场、错误日志、自检本身）。新增 41 个用例。
 
 - **v0.29.0**：系统错误日志（PLAN 6.9，spec：docs/specs/6.9-error-log.md）——服务后台运行时日志不再丢失：应用日志统一写入 `logs/pap-YYYYMMDD.log`（按日切换、默认保留 7 天、追加模式，重启后历史仍在）；root 级别由 `LOG_LEVEL` 控制（默认 INFO），控制台只留 WARNING 及以上，`httpx`/`urllib3`/`asyncio` 等第三方 logger 装配期临时降噪、退出时还原。**未处理异常统一出口**：全局异常处理器把完整调用栈写日志（`logger.critical(..., exc_info=exc)`），对外只返回 `{"error":"internal error","request_id":"..."}`，不泄露异常类型、路径与栈；请求 ID 可由 `X-Request-Id` 传入，否则自动生成并回显。**查询端点** `GET /api/admin/logs`（admin 专属）支持 `level`（最低级别）、`since`/`until`（epoch 毫秒）、`q`（关键字，大小写不敏感）、`page`/`size`（1–200），逐文件读末 `LOG_MAX_QUERY_LINES` 行、traceback 续行归并、单条截 `LOG_MAX_ITEM_CHARS`，返回 `{total,page,size,items,files}`。**审计联动**：达到 `LOG_AUDIT_LEVEL`（默认 CRITICAL）的日志自动写 `audit_log`（`action="系统错误"`，target 为 `"<METHOD> <path>"`，detail 存消息 + traceback 尾部 200 字），线程局部防递归。配置：`LOG_FILE_ENABLED`、`LOG_DIR`、`LOG_RETENTION_DAYS`、`LOG_LEVEL`、`LOG_AUDIT_LEVEL`、`LOG_MAX_QUERY_LINES`、`LOG_MAX_ITEM_CHARS`；`logs/` 已加入 `.gitignore`。新增 10 个用例。
 

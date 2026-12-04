@@ -372,6 +372,36 @@ LOG_AUDIT_LEVEL=CRITICAL       # 达到该级别同步写 audit_log
 - `logs/` 属运行时产物，已加入 `.gitignore`；不要提交日志文件
   （其中可能含业务数据）。
 
+### 步骤 10（生产推荐）：上线前自检（v0.30.0）
+
+上线前跑一遍只读自检，把「配了但没配对」的问题在开服前暴露出来：
+
+```
+python tools/preflight.py                # 全量（含 2s 超时的网络探测）
+python tools/preflight.py --skip-network # 只查配置与本地状态
+python tools/preflight.py --strict       # 警告也算不通过（退出码 1）
+python tools/preflight.py --json         # 机器可读，供 CI/运维脚本消费
+python tools/preflight.py --only auth.cookie_secure,secrets.pack_signing
+```
+
+退出码：`0` 通过；`1` 有失败项（`--strict` 时警告也算）；`2` 参数错误。
+
+- **34 项检查，分 9 组**：模型（Mock 开关、`LLM_BASE_URL`、上下文窗口、`/v1/models` 可达）、
+  认证（是否启用、有无 admin、引导管理员、`AUTH_COOKIE_SECURE`、SSO 头与白名单、
+  部门头）、密钥（包签名、沙箱令牌、网关 master key、残留 `DEEPSEEK_API_KEY`、
+  网关 fallback）、领域包（状态、签名信任、平台包）、沙箱（可达、鉴权、执行模式、
+  依赖口径）、连接器（入站密钥、出站 URL）、目录（LDAPS、配置完整性、证书校验）、
+  数据库（`STATE_BACKEND`、`CHECKPOINTER`、连通性）、日志（文件开关、目录可写、保留天数）、
+  存储（`data/` 可写）。
+- **只读**：不改 `.env`、不签包、不启停容器；网络探测单次超时 2s。
+- **不泄露密钥**：详情里只出现「已配置 / 未配置」与去 userinfo 的 URL，不回显密钥值。
+- **HTTP 入口**（便于控制台/巡检系统集成）：`POST /api/admin/preflight`，
+  body `{"skip_network": false}`，admin 专属，结果结构与 CLI 相同，并写审计
+  `action="生产自检"`。
+- **失败项看 `hint`**：每条失败/警告都带修复提示（改哪个变量、跑哪条命令）。
+  生产基线应做到 **0 失败**；警告项按部署拓扑逐条确认（如单机 SQLite 部署
+  `db.state_backend` 会是警告，属预期）。
+
 ## 四、日常使用：Skills、自定义工具、领域包与企业连接器
 
 **Skills（制作知识/流程）**：聊天里说「创建一个技能：……」，模型生成 SKILL.md

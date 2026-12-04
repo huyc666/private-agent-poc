@@ -95,3 +95,8 @@ class SandboxRebuildRequest(BaseModel):
     """沙箱镜像重建（PLAN 7.4）。dry_run 默认 True：只汇总并写依赖清单。"""
     dry_run: bool = True
     recreate: bool = True
+
+
+class PreflightRequest(BaseModel):
+    """生产就绪自检（v0.30.0）。skip_network 默认 False：含网络探测。"""
+    skip_network: bool = False

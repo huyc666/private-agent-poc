@@ -1,6 +1,6 @@
 """管理控制台端点（admin 专属）：用户与 Key 管理（PLAN 3.1）+
-包管理（PLAN 3.2）+ 目录用户同步（PLAN 7.2）+ 沙箱镜像重建（PLAN 7.4）。
-自 server/main.py 原样搬迁。"""
+包管理（PLAN 3.2）+ 目录用户同步（PLAN 7.2）+ 沙箱镜像重建（PLAN 7.4）+
+生产就绪自检（v0.30.0）。自 server/main.py 原样搬迁。"""
 import asyncio
 import logging
 from typing import Any
@@ -8,10 +8,11 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import audit, auth, ldap_auth, packs, sandbox_build
+from server import audit, auth, ldap_auth, packs, preflight, sandbox_build
 from server.webdeps import (AdminDepartmentSet, AdminPasswordSet,
                             AdminRoleSet, AdminUserCreate, AdminUserOption,
-                            LdapSyncRequest, SandboxRebuildRequest,
+                            LdapSyncRequest, PreflightRequest,
+                            SandboxRebuildRequest,
                             _admin_guard)
 
 logger = logging.getLogger(__name__)
@@ -228,4 +229,24 @@ async def admin_sandbox_rebuild(request: Request, req: SandboxRebuildRequest) ->
         return JSONResponse(result, status_code=500)
     if not req.dry_run:
         packs.invalidate_scan_cache()
+    return result
+
+
+# ---- v0.30.0 生产就绪自检（admin 专属，只读，结果在响应体内）----
+
+@router.post("/api/admin/preflight")
+async def admin_preflight(request: Request, req: PreflightRequest) -> Any:
+    """运行上线自检：只读探测，不修改任何配置与运行状态。
+
+    结果体固定为 {"ok", "counts", "checks"}——自检失败不是 HTTP 错误，
+    因此始终 200，由调用方按 ok/counts 判定。非 dry-run 概念不适用。
+    """
+    if err := _admin_guard(request):
+        return err
+    result = await asyncio.to_thread(preflight.run, None, not req.skip_network)
+    counts = result["counts"]
+    _audit(request.state.user["username"], "生产自检",
+           f"{counts['pass']} 通过 / {counts['warn']} 警告"
+           f" / {counts['fail']} 失败",
+           role=request.state.user["role"])
     return result

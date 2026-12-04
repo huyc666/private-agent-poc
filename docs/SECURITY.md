@@ -62,6 +62,7 @@
 | 3.19 | 连接器入站验签（v0.26.0） | 不带签名 / 错签名 / 时间戳超窗 / 未配密钥调 `POST /api/connectors/inbound/<name>` | 401 / 401 / 401 / 503；正确签名 200；请求体超 `CONNECTOR_MAX_BYTES` 413；未启用连接器 404（不泄露是否存在）；比较用 `hmac.compare_digest`（常数时间） | 📜 v0.26.0（脚本验证 + 单测） |
 | 3.20 | 连接器出站边界（v0.26.0） | 连接器声明 `allowed_roles` / `allowed_departments` 后由无权限身份调用；`approval: true` 的工具在非图上下文调用；出站地址非 http/https | 拒绝文案且**零出站请求**；审批不可用 → fail-closed 不执行；注册表校验阶段丢弃非法 outbound URL（工具不可用）；成功调用写审计（不含敏感参数全文） | 📜 v0.26.0（单测） |
 | 3.21 | 错误日志边界（v0.29.0） | 触发未处理异常；无身份 / user 角色调 `GET /api/admin/logs`；日志文件提交进仓库 | 响应只含 `{"error":"internal error","request_id":…}`，**不回传 traceback**；端点 401 / 403，仅 admin 可读；`logs/` 已 gitignore，日志不入库 | 📜 v0.29.0（单测） |
+| 3.22 | 生产自检只读且不泄露密钥（v0.30.0） | 运行 `python tools/preflight.py`；无身份 / user 角色调 `POST /api/admin/preflight` | 自检不改 `.env`、不签包、不启停容器；detail 中密钥只出现「已配置/未配置」，URL 去掉 userinfo 与 query；端点 401 / 403，仅 admin 可调并写审计「生产自检」 | 📜 v0.30.0（单测 + 人工） |
 
 ## 四、包供应链（可信来源）
 
@@ -110,6 +111,7 @@
 | 7.5 | 签名强制已开启 | 未签名包加载结果 | 不可用 | 🖥️ 目标环境 |
 | 7.6 | SSO 头防伪 | `AUTH_PROXY_ALLOWED_IPS` 白名单 + 网关剥离客户端自报同名头 | 身份头只来自白名单代理 | 🖥️ 目标环境 |
 | 7.7 | Cookie Secure 已开启（v0.17.42） | `.env` AUTH_COOKIE_SECURE=true + 登录响应 Set-Cookie | pap_token 带 HttpOnly+Secure+SameSite=Lax；HTTPS 前置（反向代理可终止 TLS，Secure 仅浏览器侧语义） | 🖥️ 目标环境（未配置时启动 WARNING 兜底提醒） |
+| 7.8 | 上线前自检 0 失败（v0.30.0） | `python tools/preflight.py`（或 `POST /api/admin/preflight`） | 0 失败；警告项逐条确认并记录（如单机 SQLite 的 `db.state_backend`） | 🖥️ 目标环境 |
 
 ## 八、已知限制与接受风险（POC 阶段明示）
 
