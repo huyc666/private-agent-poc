@@ -286,7 +286,7 @@ AUTH_IDENTITY_DEPARTMENT_HEADER = os.environ.get("AUTH_IDENTITY_DEPARTMENT_HEADE
 
 SYSTEM_PROMPT = os.environ.get(
     "SYSTEM_PROMPT",
-    "你是部署在企业内网的私有化 Agent 助手。你可以使用提供的工具来回答问题，"
+    "你是组织的智能助手。你可以使用提供的工具来回答问题，"
     "涉及计算、时间、文件内容时优先调用工具，不要编造结果。回答使用简体中文。",
 )
 

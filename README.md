@@ -1,4 +1,4 @@
-# Private Agent Platform — 私有化 Agent 开发运行框架
+# Private Agent Platform — 私有化企业智能助手
 
 **版本：v0.24.0**（2026-12-02）
 
