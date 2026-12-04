@@ -1,15 +1,16 @@
 """管理控制台端点（admin 专属）：用户与 Key 管理（PLAN 3.1）+
-包管理（PLAN 3.2）。自 server/main.py 原样搬迁。"""
+包管理（PLAN 3.2）+ 目录用户同步（PLAN 7.2）。自 server/main.py 原样搬迁。"""
+import asyncio
 import logging
 from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import audit, auth, packs
+from server import audit, auth, ldap_auth, packs
 from server.webdeps import (AdminDepartmentSet, AdminPasswordSet,
                             AdminRoleSet, AdminUserCreate, AdminUserOption,
-                            _admin_guard)
+                            LdapSyncRequest, _admin_guard)
 
 logger = logging.getLogger(__name__)
 
@@ -182,3 +183,22 @@ async def admin_enable_pack(request: Request, name: str) -> Any:
         _audit(request.state.user["username"], "启用包", name.strip(),
                role=request.state.user["role"])
     return _pack_toggle_result(result)
+
+
+# ---- PLAN 7.2 目录用户同步（admin 专属，显式动作，不在启动时自动跑）----
+
+@router.post("/api/admin/ldap/sync")
+async def admin_ldap_sync(request: Request, req: LdapSyncRequest) -> Any:
+    """批量同步目录用户：默认 dry_run（只报告不落库），实跑需显式 dry_run=false。
+    只增不删：已吊销账号跳过，角色不覆盖（授权仍在本平台）。"""
+    if err := _admin_guard(request):
+        return err
+    if not ldap_auth.enabled():
+        return JSONResponse({"error": "LDAP 未启用或配置不完整"}, status_code=400)
+    result = await asyncio.to_thread(auth.sync_directory_users, req.dry_run)
+    if not req.dry_run:
+        _audit(request.state.user["username"], "LDAP 用户同步",
+               f"新建 {result['created']} / 更新 {result['updated']}"
+               f" / 跳过 {result['skipped']}",
+               role=request.state.user["role"])
+    return result

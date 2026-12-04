@@ -85,3 +85,7 @@ class KbSanitizeRequest(BaseModel):
 class ApproveRequest(BaseModel):
     approval_id: str
     approve: bool
+
+
+class LdapSyncRequest(BaseModel):
+    dry_run: bool = True

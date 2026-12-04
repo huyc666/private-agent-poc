@@ -4,9 +4,9 @@
 
 ## 1. 现状
 
-- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，已发布版本 **v0.25.0**。
-- 工作区**有未提交改动**：PLAN 7.1 企业连接器整套实现（代码 + 示例 + 测试 + 文档），目标版本 **v0.26.0**。全量回归已通过，人工双向验收已通过，待用户确认后提交。
-- 最近提交：`8cb9b78` README 去掉 FieldMind 命名候选；`7dbddac` 宣传材料；`1248068` v0.25.0 7.3 包市场。
+- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.27.0**。
+- 工作区有**未提交改动**：PLAN 7.2 AD/LDAP 直连整套实现（代码 + 测试 + 文档）。全量回归通过（1368 passed / 28 skipped），待提交。
+- 最近提交：`ccd9a88` v0.26.0 7.1 企业连接器；`8cb9b78` README 去 FieldMind；`7dbddac` 宣传材料。
 
 ## 2. 环境与启动
 
@@ -18,7 +18,7 @@
 - 模型延迟（2026-11-29 实测）：普通问答 HTTP 21–48ms、首 token 0.9–2.2s，主要来自 DeepSeek 首 token；`deepseek-flash` 默认 `reasoning_effort=high`，草稿类调用按 `DRAFT_REASONING_EFFORT` 关推理（46.3s → 15.2s）。
 - 内部模型流隔离：草稿调用打 `orchestration` tag、多 Agent worker 打 `ma_worker`；`server/agent.py` 的 `_INTERNAL_MODEL_TAGS` 在 `on_chat_model_stream` 统一过滤。
 - 数据库：`data/state.db`（SQLite；生产可切 PostgreSQL）。根目录遗留 `state.db`、`None`、`cookies.txt` 已 gitignore。
-- 全量回归：`python -m pytest -q`（约 14 分钟；当前基线 **1333 passed / 28 skipped**）。
+- 全量回归：`python -m pytest -q`（约 14 分钟；当前基线 **1368 passed / 28 skipped**，v0.27.0 起）。
 - 容器：本机运行时是 **Kiri** v0.3.0（不用 Docker Desktop）；`kiri` 与 `docker` 命令等价，健康检查 `kiri doctor`。
 - 下载：优先 Mister Download Manager（MCP `mister_download` / CLI `misterdownloadmanager-cli`）。
 
@@ -62,23 +62,48 @@
 - 自动测试：`tests/test_connectors.py` 22 passed；全量 **1333 passed / 28 skipped**（唯一 warning 是既有 `create_react_agent` 弃用提示）。
 - 验收后已把两个示例改回 `enabled: false` 并移除 `.env` 里的临时密钥。
 
-## 5. 剩余缺口与下一步
+## 5. 7.2 AD/LDAP 直连（v0.27.0）——实现完成，待提交
 
-1. **提交 v0.26.0**：当前改动未提交（13 个修改 + 6 个新增），待用户确认后 `git add -A && git commit`。
-2. **下一步：批次五剩余项**，PLAN 顺序 **7.2 AD/LDAP（序号 22，依赖 6.1）** → 7.4 沙箱镜像自动构建（23）→ 6.9 系统错误日志（25）。
+**设计**：`docs/specs/7.2-ldap-direct.md`（v2，§8 记录实现期安全修正与证据）。
+
+**认证链路**（`server/auth.py: login()` 三段式）：
+
+1. **持 `_lock` 校验本地**：限流表容量控制 → 查 `api_users` → 查 `login_fails`（锁定期直接拒）→ 本地 `password_hash` 校验成功则清计数 + `_issue_token()` 返回。
+2. **锁外目录认证**：仅当「本地无此账号」或「本地无密码」且 `LDAP_ENABLED` → `ldap_auth.authenticate(username, password)`（服务账号 bind → 搜索必须恰好 1 条 → 用户 DN 二次 bind）→ `sync_directory_user(规范拼写, 部门)`。
+3. **持锁签令牌/记失败**：`directory_ok` 时按 `resolved` 复查 `revoked=0` 行（并发吊销竞态 → 记失败）→ 清计数 → `_issue_token()`；否则 `_record_failure(limit_key, ...)`。
+
+**关键安全决定**：
+
+- **本地已设密码的账号只走本地通道**（`sync_directory_user` 返回 `local_only`，`login()` 置 `skip_failure=True` 且不签令牌）。否则同名 AD 账号的口令能登录本地 admin，是提权面。
+- **大小写归一**：`sync_directory_user` 主查询失配时按 `lower(username)` 兜底并把 `username` 改回本地拼写；`limit_key = username.casefold()`（仅本地无该账号且 LDAP 启用时），防止 `Alice`/`alice` 各建一份账号、或换大小写重置失败计数。
+- 空口令联网前拒绝；RFC 4515 转义 `\ * ( ) NUL`；自定义 filter 缺 `{username}` 视为未启用；已吊销不复活；部门属性非空才覆盖本地；不改本地 role。
+
+**批量同步**：`auth.sync_directory_users(dry_run=True)` + `POST /api/admin/ldap/sync`（`_admin_guard`，未启用 400，默认 `dry_run: true`，非 dry_run 写审计「LDAP 用户同步」）。只增不删，不在启动时自动同步。
+
+**配置**（`.env.example` 认证段之后）：`LDAP_ENABLED`、`LDAP_SERVER_URL`（仅 ldap/ldaps）、`LDAP_BASE_DN`、`LDAP_BIND_DN`、`LDAP_BIND_PASSWORD`、`LDAP_USERNAME_ATTR=sAMAccountName`、`LDAP_USER_FILTER`、`LDAP_DEPARTMENT_ATTR=department`、`LDAP_SYNC_FILTER`、`LDAP_DEFAULT_ROLE=user`、`LDAP_AUTO_PROVISION=true`、`LDAP_TIMEOUT=5`、`LDAP_TLS_VALIDATE=true`、`LDAP_SYNC_LIMIT=500`。
+
+**涉及文件**：`server/ldap_auth.py`（新）、`server/auth.py`（`_issue_token` / `sync_directory_user` / `sync_directory_users` / `login` 重写）、`server/config.py`、`server/webdeps.py`（`LdapSyncRequest`）、`server/routes/admin_users.py`（同步端点）、`server/main.py`（health `ldap_enabled`）、`tests/test_ldap_auth.py`（新，32 例）、`tests/conftest.py`、`requirements.txt`（`ldap3>=2.9,<3`）、`.env.example`、`docs/{DEPLOYMENT,SECURITY,FEATURES,PLAN}.md`、`README.md`。
+
+**验证**：`tests/test_ldap_auth.py` + `tests/test_auth.py` → 67 passed；全量 **1368 passed / 28 skipped**。真实 AD 人工验收待企业环境（本机无目录服务，`ldap3 MOCK_SYNC` 覆盖等价链路）。
+
+## 6. 剩余缺口与下一步
+
+1. **提交 v0.27.0**：当前改动未提交（13 个修改 + 3 个新增），待用户确认后 `git add -A && git commit`。
+2. **下一步：批次五剩余项**：7.4 沙箱镜像自动构建（序号 23）→ 6.9 系统错误日志（25）；7.2 人工验收需真实 AD/LDAP 环境。
 3. 已知边界（未修，登记备查）：
    - 连接器入站不自动批准审批，只返回 `approval_pending`，需人回平台处理（设计取向，非缺陷）。
    - 连接器注册表无管理 UI，靠改 JSON（spec §1.3 明确不做）。
    - MCP 子进程拿不到 `contextvars` 身份，RBAC 只能在主进程侧包装（已用 `connectors.guard_mcp_tool`）。
    - 人工任务存进程内，重启丢失（进行中流程等满 1 小时 abort）；`申请人所在部门` 占位符仅按发起人部门匹配。
+   - 目录直连不做组→角色映射、不做 Kerberos/SSO、不回写目录、不做自动销号、不支持 referral 与多域林（spec §1.3 非目标）。
 
 ## 6. 文档索引
 
-- 计划与进度：`docs/PLAN.md`；7.1 规格：`docs/specs/7.1-enterprise-connectors.md`；7.3 规格：`docs/specs/7.3-pack-market.md`；4.3 规格：`docs/specs/4.3-doc-to-workflow.md`
+- 计划与进度：`docs/PLAN.md`；7.1 规格：`docs/specs/7.1-enterprise-connectors.md`；7.2 规格：`docs/specs/7.2-ldap-direct.md`；7.3 规格：`docs/specs/7.3-pack-market.md`；4.3 规格：`docs/specs/4.3-doc-to-workflow.md`
 - 功能/安全/部署：`docs/FEATURES.md`、`docs/SECURITY.md`、`docs/DEPLOYMENT.md`、`docs/PRODUCTION.md`
 - 宣传材料：`docs/PROMO.md`
 - 人工验收：`docs/E2E-ACCEPTANCE.md`；项目约定：`AGENTS.md`
 
 ## 7. 新会话启动
 
-先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`；若工作区仍有 7.1 未提交改动，先确认是否提交，再从第 5 节第 2 项（7.2 AD/LDAP）继续。
+先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`；若工作区仍有 7.2 未提交改动，先确认是否提交，再从第 6 节第 2 项（7.4 沙箱镜像自动构建）继续。

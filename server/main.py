@@ -242,6 +242,7 @@ async def health(request: Request) -> dict:
         "llm_base_url": config.LLM_BASE_URL,
         "tools": agent.STATE.tool_names,
         "mcp_enabled": config.MCP_ENABLED,
+        "ldap_enabled": config.LDAP_ENABLED,
         "connectors_enabled": config.CONNECTORS_ENABLED,
         "connectors": [c["name"] for c in connectors.list_connectors() if c["enabled"]],
         "custom_tools_exec": custom_tools.exec_mode(),

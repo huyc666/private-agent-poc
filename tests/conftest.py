@@ -37,6 +37,7 @@ _ENV_DEFAULTS = {
     "ORCHESTRATION_DRAFTS_DIR": str(_TMP / "orchestration_drafts"),
     "CONNECTORS_DIR": str(_TMP / "connectors"),
     "CONNECTORS_ENABLED": "true",
+    "LDAP_ENABLED": "false",       # 目录认证默认关闭；用例内显式开启并 mock
     "LANGFUSE_ENABLED": "false",   # 观测默认关闭
     "SANDBOX_URL": "",              # 沙箱不可达 → auto 模式回退 local / fail-closed
     "PACK_SIGNING_KEY": "",
@@ -99,6 +100,15 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONNECTORS_DIR",
                         tmp_path / "connectors", raising=False)
     monkeypatch.setattr(config, "CONNECTORS_ENABLED", True, raising=False)
+    # 7.2 目录认证：默认关闭，且清掉可能从真实环境带入的连接参数
+    monkeypatch.setattr(config, "LDAP_ENABLED", False, raising=False)
+    monkeypatch.setattr(config, "LDAP_SERVER_URL", "", raising=False)
+    monkeypatch.setattr(config, "LDAP_BASE_DN", "", raising=False)
+    monkeypatch.setattr(config, "LDAP_BIND_DN", "", raising=False)
+    monkeypatch.setattr(config, "LDAP_BIND_PASSWORD", "", raising=False)
+    monkeypatch.setattr(config, "LDAP_USER_FILTER", "", raising=False)
+    monkeypatch.setattr(config, "LDAP_AUTO_PROVISION", True, raising=False)
+    monkeypatch.setattr(config, "LDAP_DEFAULT_ROLE", "user", raising=False)
     try:
         from server import connectors
         connectors.invalidate_cache()

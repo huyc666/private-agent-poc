@@ -300,6 +300,35 @@ AUTH_PROXY_ALLOWED_IPS = os.environ.get("AUTH_PROXY_ALLOWED_IPS", "")
 # 未配置 / 头缺失时使用本地表 department 字段。同样受 AUTH_PROXY_ALLOWED_IPS 保护。
 AUTH_IDENTITY_DEPARTMENT_HEADER = os.environ.get("AUTH_IDENTITY_DEPARTMENT_HEADER", "")
 
+# ---- 企业目录服务直连（v0.27.0，PLAN 7.2）----
+# 与 SSO 身份头是两条并行通道：有反向代理的现场用 AUTH_IDENTITY_HEADER，
+# 没有网关的现场用 LDAP simple bind 直接校验域账号口令。
+# 本地密码永远优先（break-glass + 目录不可达时本地管理员仍能登录）。
+LDAP_ENABLED = os.environ.get(
+    "LDAP_ENABLED", "false").lower() in ("1", "true", "yes")
+# ldap://host:389 或 ldaps://host:636；scheme 白名单在 server/ldap_auth.py 校验
+LDAP_SERVER_URL = os.environ.get("LDAP_SERVER_URL", "")
+LDAP_BASE_DN = os.environ.get("LDAP_BASE_DN", "")
+# 只读服务账号（需要搜索权限）；留空 = 匿名绑定后搜索（多数 AD 不允许）
+LDAP_BIND_DN = os.environ.get("LDAP_BIND_DN", "")
+LDAP_BIND_PASSWORD = os.environ.get("LDAP_BIND_PASSWORD", "")
+LDAP_USERNAME_ATTR = os.environ.get("LDAP_USERNAME_ATTR", "sAMAccountName")
+# 留空 = (<username_attr>={username})；自定义时必须包含 {username} 占位符，
+# 否则视为未启用（fail-closed，防止配置笔误变成全量匹配）
+LDAP_USER_FILTER = os.environ.get("LDAP_USER_FILTER", "")
+LDAP_DEPARTMENT_ATTR = os.environ.get("LDAP_DEPARTMENT_ATTR", "department")
+# 批量同步的搜索过滤；留空 = (&(objectClass=person)(<username_attr>=*))
+LDAP_SYNC_FILTER = os.environ.get("LDAP_SYNC_FILTER", "")
+# 目录首次登录自动建档时的默认角色（只接受 user/approver/admin）
+LDAP_DEFAULT_ROLE = os.environ.get("LDAP_DEFAULT_ROLE", "user")
+LDAP_AUTO_PROVISION = os.environ.get(
+    "LDAP_AUTO_PROVISION", "true").lower() in ("1", "true", "yes")
+LDAP_TIMEOUT = float(os.environ.get("LDAP_TIMEOUT", "5"))
+# ldaps:// 证书校验；自签证书的测试环境可临时关闭，生产必须为 true
+LDAP_TLS_VALIDATE = os.environ.get(
+    "LDAP_TLS_VALIDATE", "true").lower() in ("1", "true", "yes")
+LDAP_SYNC_LIMIT = int(os.environ.get("LDAP_SYNC_LIMIT", "500"))
+
 SYSTEM_PROMPT = os.environ.get(
     "SYSTEM_PROMPT",
     "你是组织的智能助手。你可以使用提供的工具来回答问题，"

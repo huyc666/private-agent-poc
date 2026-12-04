@@ -25,7 +25,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, db
+from . import audit, config, db
 
 logger = logging.getLogger(__name__)
 
@@ -277,6 +277,84 @@ def department_map() -> dict:
             conn.close()
 
 
+def _issue_token(conn, username: str) -> dict:
+    """为已校验身份的账号签发 pat- 令牌（调用方持有 _lock 与连接）。"""
+    token = "pat-" + secrets.token_hex(16)
+    now = time.time()
+    expires = now + config.AUTH_TOKEN_TTL_HOURS * 3600
+    conn.execute("DELETE FROM auth_tokens WHERE expires_at <= ?", (now,))
+    conn.execute(
+        "INSERT INTO auth_tokens (token_hash, username, created, expires_at)"
+        " VALUES (?,?,?,?)", (_hash(token), username, now, expires))
+    conn.commit()
+    return {"token": token, "expires_at": expires}
+
+
+def sync_directory_user(username: str, department: str = "") -> str | None:
+    """目录认证成功后的用户建档/部门同步（v0.27.0，PLAN 7.2）。
+
+    返回 "ok"（可用）或 "revoked"/"no_user"/"local_only"，由调用方决定是否签令牌。
+    - 已存在且已吊销 → "revoked"（目录登录不能复活被平台吊销的账号）
+    - 已存在且本地设了密码 → "local_only"（本地账号只走本地通道：否则同名 AD
+      账号的口令就能登录本地 admin，构成提权面）
+    - 不存在且 LDAP_AUTO_PROVISION=false → "no_user"
+    - 不存在 → 建档：LDAP_DEFAULT_ROLE + 随机不可用 Key（该账号只能用目录密码登录）
+    - 已存在 → 仅当目录部门非空且与本地不同才更新（不改 role、不解除吊销）
+    """
+    username = (username or "").strip()
+    if not username or len(username) > 64:
+        return "no_user"
+    department = (department or "").strip()[:64]
+    role = config.LDAP_DEFAULT_ROLE if config.LDAP_DEFAULT_ROLE in ROLES else "user"
+    created = False
+    with _lock:
+        conn = _connect()
+        conn.row_factory = sqlite3.Row
+        try:
+            _ensure_schema(conn)
+            row = conn.execute(
+                "SELECT username, role, department, revoked, password_hash"
+                " FROM api_users"
+                " WHERE username = ?", (username,)).fetchone()
+            if row is None:
+                # 目录规范拼写可能与本地建档拼写大小写不同（AD 登录名不区分
+                # 大小写）：兜底按不区分大小写匹配，否则 Alice/alice 会各建
+                # 一份账号，且本地那份的权限/吊销状态被绕过
+                row = conn.execute(
+                    "SELECT username, role, department, revoked, password_hash"
+                    " FROM api_users WHERE lower(username) = lower(?)",
+                    (username,)).fetchone()
+                if row is not None:
+                    username = row["username"]
+            if row is not None:
+                if row["revoked"]:
+                    return "revoked"
+                if row["password_hash"]:
+                    return "local_only"
+                if department and department != (row["department"] or ""):
+                    conn.execute(
+                        "UPDATE api_users SET department = ? WHERE username = ?",
+                        (department, username))
+                    conn.commit()
+                return "ok"
+            if not config.LDAP_AUTO_PROVISION:
+                return "no_user"
+            # key_hash 用随机值而非可推导的散列：目录账号拿不到任何可用 API Key，
+            # 只能走目录口令登录，直到管理员显式轮换
+            conn.execute(
+                "INSERT INTO api_users (username, key_hash, role, created,"
+                " expires_at, department) VALUES (?,?,?,?,NULL,?)",
+                (username, _hash(generate_key()), role, time.time(), department))
+            conn.commit()
+            # 审计在锁外执行（audit.log 自带异常兜底，绝不反噬登录）
+            created = True
+        finally:
+            conn.close()
+    if created:
+        audit.log(username, role, "目录账号建档", target=department)
+    return "ok"
+
+
 def login(username: str, password: str) -> dict | None:
     """账号密码登录：验证通过则签发 pat- 令牌（有效期 AUTH_TOKEN_TTL_HOURS）。
     返回 {token, expires_at, identity:{username, role, department}}；失败（用户不存在/
@@ -284,10 +362,35 @@ def login(username: str, password: str) -> dict | None:
     v0.17.2：连续失败 LOGIN_MAX_FAILS 次锁定 LOGIN_LOCK_SECONDS。
     v0.17.6（架构评审 P3）：限流计数迁 STATE_DB login_fails 表——进程内存级
     时多副本轮转即可绕过锁定，迁库后同机多进程共享计数（跨机多副本仍应由
-    前置网关承担统一限流）。"""
+    前置网关承担统一限流）。
+    v0.27.0（PLAN 7.2）：仅当账号在本地**没有**密码（不存在 / password_hash 为空）
+    且 LDAP 启用时回落目录认证；本地已设密码的账号密码错误不回退目录——否则
+    同名 AD 账号的口令可登录本地 admin 账号，构成提权面。目录网络调用在
+    _lock 之外执行（PBKDF2 与 LDAP 都可能耗时数百毫秒，不能占着库锁）。
+    两条通道共用 login_fails 限流与同一模糊失败响应。"""
     username = (username or "").strip()
     if not username or not password:
         return None
+
+    def _record_failure(conn, key: str, fails: int, lock_until: float) -> None:
+        now_ts = time.time()
+        if fails >= LOGIN_MAX_FAILS:
+            conn.execute(
+                "INSERT OR REPLACE INTO login_fails(username, fails, lock_until)"
+                " VALUES (?,0,?)", (key, now_ts + LOGIN_LOCK_SECONDS))
+            logger.warning(f"[auth] 登录连续失败 {LOGIN_MAX_FAILS} 次，"
+                           f"锁定 {key} {LOGIN_LOCK_SECONDS}s"
+                           "（锁定期内该账号登录一律拒绝）")
+        else:
+            conn.execute(
+                "INSERT OR REPLACE INTO login_fails(username, fails, lock_until)"
+                " VALUES (?,?,?)", (key, fails, lock_until))
+        conn.commit()
+
+    # ---- 第一段：本地密码校验（持锁，避免并发读写交错）----
+    local_fails, local_lock_until = 0, 0.0
+    may_try_directory = False
+    limit_key = username
     with _lock:
         now = time.time()
         conn = _connect()
@@ -309,48 +412,159 @@ def login(username: str, password: str) -> dict | None:
                         >= _LOGIN_FAILS_MAX:
                     conn.execute("DELETE FROM login_fails")
                 conn.commit()
+            row = conn.execute(
+                "SELECT username, role, password_hash, department FROM api_users"
+                " WHERE username = ? AND revoked = 0", (username,)).fetchone()
+            # 目录登录名大小写不敏感：本地无此账号时把限流键归一化，否则攻击者
+            # 换大小写即可重置失败计数、绕过 5 次锁定（本地账号仍按原样精确匹配）
+            if row is None and config.LDAP_ENABLED:
+                limit_key = username.casefold()
             row_fail = conn.execute(
                 "SELECT fails, lock_until FROM login_fails WHERE username = ?",
-                (username,)).fetchone()
+                (limit_key,)).fetchone()
             fails, lock_until = (row_fail["fails"], row_fail["lock_until"]) \
                 if row_fail else (0, 0.0)
             if lock_until > now:
                 # 锁定中：仍返回模糊 None（与密码错误不可区分），仅记日志供排障
-                logger.warning(f"[auth] 登录限流锁定中，拒绝: {username}"
+                logger.warning(f"[auth] 登录限流锁定中，拒绝: {limit_key}"
                                f"（{int(lock_until - now)}s 后解锁）")
                 return None
-            row = conn.execute(
-                "SELECT username, role, password_hash, department FROM api_users"
-                " WHERE username = ? AND revoked = 0", (username,)).fetchone()
-            if not row or not row["password_hash"] \
-                    or not _verify_password(password, row["password_hash"]):
-                fails += 1
-                if fails >= LOGIN_MAX_FAILS:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO login_fails(username, fails, lock_until)"
-                        " VALUES (?,0,?)", (username, now + LOGIN_LOCK_SECONDS))
-                    logger.warning(f"[auth] 登录连续失败 {LOGIN_MAX_FAILS} 次，"
-                                   f"锁定 {username} {LOGIN_LOCK_SECONDS}s"
-                                   "（锁定期内该账号登录一律拒绝）")
+            if row is not None and row["password_hash"] \
+                    and _verify_password(password, row["password_hash"]):
+                conn.execute("DELETE FROM login_fails WHERE username IN (?, ?)",
+                             (username, limit_key))  # 登录成功：清除失败计数
+                result = _issue_token(conn, row["username"])
+                result["identity"] = {
+                    "username": row["username"], "role": row["role"],
+                    "department": row["department"]}
+                return result
+            local_fails, local_lock_until = fails, lock_until
+            # 本地已有密码 → 该账号只走本地通道（防同名目录账号提权）；
+            # 无密码（目录建档账号）或本地无此账号 → 允许回落目录
+            may_try_directory = row is None or not row["password_hash"]
+        finally:
+            conn.close()
+
+    # ---- 第二段：目录认证（不持库锁，网络调用可能耗时）----
+    directory_ok = False
+    resolved = username
+    skip_failure = False
+    if may_try_directory and config.LDAP_ENABLED:
+        from . import ldap_auth
+        ident = ldap_auth.authenticate(username, password)
+        if ident is not None:
+            # 以目录返回的规范拼写建档（AD 登录名大小写不敏感，避免 Alice/alice
+            # 在本地变成两个账号）
+            resolved = ident["username"]
+            status = sync_directory_user(resolved, ident["department"])
+            directory_ok = status == "ok"
+            if status == "revoked":
+                logger.warning(f"[auth] 目录账号已在本平台吊销，拒绝登录: {resolved}")
+            elif status == "local_only":
+                # 目录口令校验通过，但同名本地账号设了本地密码：只走本地通道。
+                # 不记失败（口令本身是对的），也不能签发令牌（防提权）
+                skip_failure = True
+                logger.warning(f"[auth] 同名本地账号存在且设了本地密码，"
+                               f"拒绝目录登录: {resolved}")
+            elif status == "no_user":
+                logger.warning(f"[auth] 目录账号未建档且 LDAP_AUTO_PROVISION=false:"
+                               f" {resolved}")
+
+    # ---- 第三段：成功签令牌 / 失败记一次（两条通道同一口径）----
+    with _lock:
+        conn = _connect()
+        conn.row_factory = sqlite3.Row
+        try:
+            _ensure_schema(conn)
+            if directory_ok:
+                # 目录规范拼写可能与本地建档拼写仅大小写不同：按不区分大小写
+                # 复查，否则会把已建档账号误判为「并发吊销」
+                row = conn.execute(
+                    "SELECT username, role, department FROM api_users"
+                    " WHERE lower(username) = lower(?) AND revoked = 0",
+                    (resolved,)).fetchone()
+                if row is None:  # 极端竞态：同步后被并发吊销
+                    _record_failure(conn, limit_key, local_fails + 1,
+                                    local_lock_until)
+                    return None
+                conn.execute("DELETE FROM login_fails WHERE username IN (?, ?)",
+                             (username, row["username"]))
+                result = _issue_token(conn, row["username"])
+                result["identity"] = {
+                    "username": row["username"], "role": row["role"],
+                    "department": row["department"]}
+                return result
+            if not skip_failure:
+                _record_failure(conn, limit_key, local_fails + 1,
+                                local_lock_until)
+            return None
+        finally:
+            conn.close()
+
+
+def sync_directory_users(dry_run: bool = True) -> dict:
+    """批量同步目录用户（v0.27.0，PLAN 7.2）：只增不删。
+
+    返回 {found, created, updated, skipped, users:[{username, department, action}]}。
+    dry_run=True 只报告不落库。目录协议由 ldap_auth 负责，写库仍在本模块
+    （单一写入点）。
+    """
+    from . import ldap_auth
+
+    users = ldap_auth.list_directory_users()
+    result = {"found": len(users), "created": 0, "updated": 0,
+              "skipped": 0, "dry_run": dry_run, "users": []}
+    if not users:
+        return result
+    with _lock:
+        conn = _connect()
+        conn.row_factory = sqlite3.Row
+        try:
+            _ensure_schema(conn)
+            rows = {
+                r["username"]: dict(r) for r in conn.execute(
+                    "SELECT username, role, department, revoked, password_hash"
+                    " FROM api_users")
+            }
+            # 目录拼写大小写可能与本地不同：另建不区分大小写的索引，避免把
+            # 已建档账号当成新账号重复建档
+            folded = {name.casefold(): row for name, row in rows.items()}
+            for item in users:
+                name, department = item["username"], item["department"]
+                current = rows.get(name) or folded.get(name.casefold())
+                if current is not None:
+                    name = current["username"]
+                    if current["revoked"]:
+                        action = "skipped"  # 已吊销不复活
+                    elif current["password_hash"]:
+                        action = "skipped"  # 本地账号只走本地通道，目录不改它
+                    elif department and department != (current["department"] or ""):
+                        action = "updated"
+                        if not dry_run:
+                            conn.execute(
+                                "UPDATE api_users SET department = ?"
+                                " WHERE username = ?", (department, name))
+                    else:
+                        action = "skipped"
+                elif not config.LDAP_AUTO_PROVISION:
+                    action = "skipped"
                 else:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO login_fails(username, fails, lock_until)"
-                        " VALUES (?,?,?)", (username, fails, lock_until))
+                    action = "created"
+                    if not dry_run:
+                        role = (config.LDAP_DEFAULT_ROLE
+                                if config.LDAP_DEFAULT_ROLE in ROLES else "user")
+                        conn.execute(
+                            "INSERT INTO api_users (username, key_hash, role,"
+                            " created, expires_at, department)"
+                            " VALUES (?,?,?,?,NULL,?)",
+                            (name, _hash(generate_key()), role, time.time(),
+                             department))
+                result[action] += 1
+                result["users"].append(
+                    {"username": name, "department": department, "action": action})
+            if not dry_run:
                 conn.commit()
-                return None
-            conn.execute("DELETE FROM login_fails WHERE username = ?",
-                         (username,))  # 登录成功：清除失败计数
-            token = "pat-" + secrets.token_hex(16)
-            now = time.time()
-            expires = now + config.AUTH_TOKEN_TTL_HOURS * 3600
-            conn.execute("DELETE FROM auth_tokens WHERE expires_at <= ?", (now,))
-            conn.execute(
-                "INSERT INTO auth_tokens (token_hash, username, created, expires_at)"
-                " VALUES (?,?,?,?)", (_hash(token), row["username"], now, expires))
-            conn.commit()
-            return {"token": token, "expires_at": expires,
-                    "identity": {"username": row["username"], "role": row["role"],
-                                 "department": row["department"]}}
+            return result
         finally:
             conn.close()
 

@@ -278,6 +278,37 @@ WEATHER_API_URL=http://<内部代理>/v1/forecast
   共享库各包须用不同工具名——冲突时相关包拒绝加载并提示原因（fail-closed），
   修复后重启生效
 
+### 步骤 8（可选）：AD / LDAP 账号直连登录（v0.27.0）
+
+已有 AD / OpenLDAP 的企业可让员工用目录账号直接登录平台，无需先由管理员建号：
+
+```
+LDAP_ENABLED=true
+LDAP_SERVER_URL=ldaps://dc01.corp.example.com:636
+LDAP_BASE_DN=DC=corp,DC=example,DC=com
+LDAP_BIND_DN=CN=svc-pap,OU=Service,DC=corp,DC=example,DC=com
+LDAP_BIND_PASSWORD=<服务账号口令>
+# OpenLDAP 常见差异：LDAP_USERNAME_ATTR=uid  LDAP_DEPARTMENT_ATTR=ou
+```
+
+- **认证链路**：本地密码（PBKDF2）优先 → 失败且该账号本地无密码 → 服务账号
+  bind → 按 `LDAP_USERNAME_ATTR` 搜索（结果必须**恰好一条**）→ 用用户 DN 二次
+  bind 校验口令。全程失败统一返回「用户名或密码错误」，不泄露账号是否存在。
+- **自动建档**：目录认证通过后建本地档（角色 `LDAP_DEFAULT_ROLE`，默认 user；
+  `key_hash` 为随机不可用值，该账号拿不到 API Key，只能用目录口令登录）。
+  `LDAP_AUTO_PROVISION=false` 则只允许已建档账号登录。
+- **部门同步**：每次登录把目录部门属性同步到本地（属性为空则保留本地值），
+  供部门专属知识库/领域包/连接器授权使用；不改本地角色。
+- **安全边界**：本地已设密码的账号**只走本地通道**，同名 AD 口令无法登录本地
+  admin（防提权）；平台已吊销的账号不会被目录登录复活；登录名大小写不敏感，
+  `Alice`/`alice` 归一为同一账号、共用失败计数。
+- **批量预建档**（可选，仅管理员）：`POST /api/admin/ldap/sync`，body
+  `{"dry_run": true}` 先看差异报告，`{"dry_run": false}` 落库。只增不删，
+  不复活已吊销账号；不在启动时自动同步。
+- `GET /api/health` 的 `ldap_enabled` 反映当前是否生效；口令校验走简单绑定，
+  生产**必须** `ldaps://` 或 StartTLS 前置，`LDAP_TLS_VALIDATE=false` 仅限
+  自签证书测试环境。
+
 ## 四、日常使用：Skills、自定义工具、领域包与企业连接器
 
 **Skills（制作知识/流程）**：聊天里说「创建一个技能：……」，模型生成 SKILL.md
@@ -392,6 +423,7 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 观测降级 | Langfuse 不可达时自动停用，不阻塞主链路 |
 | 连接器入站验签 | HMAC-SHA256 共享密钥 + 300s 时间窗 + 常量时间比较；未配密钥 503、验签失败 401、请求体上限 64KB；入站会话固定归属 `connector:<name>` 命名空间（`user` 字段只作后缀，无法冒认平台账号读写他人会话），只按注册表声明的 role/department 运行，审批中断立即终止（不自动批准） |
 | 连接器出站边界 | 仅 http/https、超时与响应体上限、执行前角色/部门双维校验、可选审批门、调用写审计 |
+| 目录认证边界 | 简单绑定校验口令（生产须 ldaps/StartTLS）；搜索必须恰好一条命中（防重名/注入）；本地已设密码账号只走本地通道（防同名 AD 口令提权）；已吊销不复活；空口令在联网前拒绝；失败与本地共用 5 次限流并按大小写归一 |
 
 新增危险工具的方法：在工具函数内调用 `langgraph.types.interrupt()`
 （参照 `delete_workspace_file` / `create_custom_tool` 实现），审批 UI/协议自动复用。
@@ -425,6 +457,8 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 领域包没挂载 | `/api/health` 看 `packs` 字段的状态与 error（缺 pack.yaml / requires_env 未满足 / 包名与目录不一致）；ENABLED_PACKS 白名单不含该包也会显示已禁用 |
 | 连接器没生效 | `/api/health` 的 `connectors` 字段为空 → 检查 `connectors/*.json` 的 `enabled`、name 与文件名是否一致、type/transport 是否合法；损坏条目启动日志有 WARNING |
 | 连接器入站 401/503 | 401 = 签名或时间戳不对（校验 `HMAC(secret, "<ts>\n<body>")` 与 `CONNECTOR_INBOUND_WINDOW`）；503 = `inbound.secret_env` 指向的环境变量未设置 |
+| 目录账号登不上 | `/api/health` 看 `ldap_enabled` 是否为 true（URL/base_dn/自定义 filter 缺 `{username}` 都会判未启用）；日志 `[ldap]` 前缀给出失败阶段（bind / search / user-bind）；搜索命中 0 条或 >1 条都拒绝（重名需改 `LDAP_USER_FILTER` 精确到部门或工号） |
+| 目录账号登上了但不是管理员/部门不对 | 自动建档只给 `LDAP_DEFAULT_ROLE`；本地已存在同名账号时**不改 role**，用 `manage_users.py setrole/setdept` 调整；同名本地账号若设了密码则拒绝目录登录（属预期防提权行为） |
 | Langfuse 徽章红色 | 观测栈未启动或 LANGFUSE_HOST 不对；不影响聊天 |
 
 ## 八、目录结构
@@ -435,6 +469,7 @@ agent-poc/
 │   ├── main.py            # FastAPI 入口：/api/chat (SSE)、/api/approve、/api/health
 │   ├── agent.py           # LangGraph Agent 构建、内置工具、MCP 加载、热重载、流式输出
 │   ├── connectors.py      # 企业连接器注册表（出站工具/入站验签/触发对话，7.1）
+│   ├── ldap_auth.py       # AD/LDAP 直连认证（协议与身份解析，7.2）
 │   ├── multi_agent.py     # 多 Agent 编排（orchestrator-worker 子图，orchestrate_subtasks 触发）
 │   ├── packs.py           # 领域包注册中心（扫描/pack.yaml 校验/挂载/启停，v0.8.0）
 │   ├── usage.py           # Token 计量（回调采集 + SQLite 聚合，v0.11.0）
