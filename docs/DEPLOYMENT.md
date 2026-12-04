@@ -341,6 +341,37 @@ LDAP_BIND_PASSWORD=<服务账号口令>
   生产**必须** `ldaps://` 或 StartTLS 前置，`LDAP_TLS_VALIDATE=false` 仅限
   自签证书测试环境。
 
+### 步骤 9（生产推荐）：系统错误日志（v0.29.0）
+
+服务启动即装配统一文件日志，无需额外组件：
+
+```
+LOG_FILE_ENABLED=true          # 关闭则只保留控制台 WARNING
+LOG_DIR=./logs                 # 按日文件落盘位置
+LOG_RETENTION_DAYS=7           # 保留天数（含当天），超窗文件自动删除
+LOG_LEVEL=INFO                 # 写入文件的 root 级别
+LOG_AUDIT_LEVEL=CRITICAL       # 达到该级别同步写 audit_log
+```
+
+- **按日切割**：写 `logs/pap-YYYYMMDD.log`（追加、跨日自动换文件）。
+  后台运行（`Start-Process -WindowStyle Hidden`、systemd、nohup）时日志
+  不再随控制台丢失，重启后历史错误仍在。
+- **控制台噪声**：控制台 handler 固定 WARNING，INFO 只进文件；
+  `httpx/httpcore/urllib3/asyncio` 等第三方 logger 压到 WARNING，
+  避免每次 HTTP 请求淹没日志。
+- **全局异常**：未处理异常由 `Exception` 处理器捕获，完整栈写日志
+  （CRITICAL），HTTP 只返回 `{"error":"internal error","request_id":"..."}`，
+  不泄露栈；请求 ID 取 `X-Request-Id` 或自动生成，同一 ID 同时出现在
+  响应体与日志行，便于按 ID 追一次请求。
+- **审计联动**：达到 `LOG_AUDIT_LEVEL` 的记录写 `audit_log`
+  （`action="系统错误"`，`target` 为「方法 路径」，`detail` 保留消息与
+  traceback 尾部 200 字），可在控制台审计页或 `/api/audit` 查到。
+- **查询**：`GET /api/admin/logs?level=ERROR&since=<ms>&until=<ms>&q=<关键字>&page=1&size=50`
+  （admin 专属，size 收敛 1–200，单条超 `LOG_MAX_ITEM_CHARS` 截断）。
+  traceback 续行会并入上一条记录，`items[].message` 是完整多行文本。
+- `logs/` 属运行时产物，已加入 `.gitignore`；不要提交日志文件
+  （其中可能含业务数据）。
+
 ## 四、日常使用：Skills、自定义工具、领域包与企业连接器
 
 **Skills（制作知识/流程）**：聊天里说「创建一个技能：……」，模型生成 SKILL.md
@@ -494,6 +525,8 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 连接器入站 401/503 | 401 = 签名或时间戳不对（校验 `HMAC(secret, "<ts>\n<body>")` 与 `CONNECTOR_INBOUND_WINDOW`）；503 = `inbound.secret_env` 指向的环境变量未设置 |
 | 目录账号登不上 | `/api/health` 看 `ldap_enabled` 是否为 true（URL/base_dn/自定义 filter 缺 `{username}` 都会判未启用）；日志 `[ldap]` 前缀给出失败阶段（bind / search / user-bind）；搜索命中 0 条或 >1 条都拒绝（重名需改 `LDAP_USER_FILTER` 精确到部门或工号） |
 | 目录账号登上了但不是管理员/部门不对 | 自动建档只给 `LDAP_DEFAULT_ROLE`；本地已存在同名账号时**不改 role**，用 `manage_users.py setrole/setdept` 调整；同名本地账号若设了密码则拒绝目录登录（属预期防提权行为） |
+| 日志文件没有生成 | `LOG_FILE_ENABLED` 是否为 true；`LOG_DIR` 是否可写（不可写只告警不阻断，控制台仍有 WARNING）；确认 `logs/pap-YYYYMMDD.log` 日期是今天 |
+| `/api/admin/logs` 查不到刚发生的错误 | 需 admin 身份（401/403 分别代表未登录/非管理员）；文件按天切，跨零点查昨天要带 `since/until`；单文件只解析末 `LOG_MAX_QUERY_LINES` 行（默认 20000） |
 | Langfuse 徽章红色 | 观测栈未启动或 LANGFUSE_HOST 不对；不影响聊天 |
 
 ## 八、目录结构
@@ -515,7 +548,9 @@ agent-poc/
 │   ├── memories.py        # 用户记忆存储与智能管理（相似检测/合并/过期清理，v0.20.0）
 │   ├── notifications.py   # 管理操作会话通知（v0.22.0）
 │   ├── telemetry.py       # Langfuse 观测（降级安全）
+│   ├── errorlog.py        # 系统错误日志：按日文件 + 全局异常 + 审计联动（6.9）
 │   └── config.py          # 全部配置走环境变量
+├── logs/                # 运行时日志（pap-YYYYMMDD.log，不入库）
 ├── custom_tools/      # 对话式创建的自定义工具（.py 即工具，免重启；含示例 dice_roll）
 ├── packs/             # 包目录（v0.8.0）：可插拔能力
 │   ├── core-utils/        # 平台包（v0.12.0，platform: true 不可禁用）：时间/计算

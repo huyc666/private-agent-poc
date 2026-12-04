@@ -25,7 +25,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from server import (agent, approval, audit, auth, config, connectors,
-                    custom_tools, memories, packs, telemetry)
+                    custom_tools, errorlog, memories, packs, telemetry)
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,10 @@ async def _approval_scan_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # PLAN 6.9：统一文件日志须最早装配——后续所有启动日志（含异常）都要落盘
+    log_path = errorlog.setup()
+    if log_path is not None:
+        logger.info(f"[errorlog] 文件日志已启用：{log_path}")
     # 启动清理带宽限期：同机多进程共享 STATE_DB 时，其他进程可能有在途
     # resume（approved 尚未 mark_executed），刚决议的记录不判为丢失
     cleaned = approval.cleanup_stale(
@@ -141,9 +145,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     scan_task.cancel()  # 周期扫描随服务退出结束
     telemetry.flush()  # 关闭前冲刷 Langfuse 缓冲的观测数据
     await agent.close_checkpointer()  # 关闭 PostgresSaver 连接（若启用）
+    errorlog.shutdown()
 
 
 app = FastAPI(title="Private Agent Platform", lifespan=lifespan)
+errorlog.install(app)  # PLAN 6.9：请求 ID + 全局异常处理器（不泄露栈）
 
 
 @app.middleware("http")

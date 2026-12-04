@@ -38,6 +38,7 @@ _ENV_DEFAULTS = {
     "CONNECTORS_DIR": str(_TMP / "connectors"),
     "CONNECTORS_ENABLED": "true",
     "LDAP_ENABLED": "false",       # 目录认证默认关闭；用例内显式开启并 mock
+    "LOG_DIR": str(_TMP / "logs"),  # 6.9 文件日志不写仓库 logs/
     "LANGFUSE_ENABLED": "false",   # 观测默认关闭
     "SANDBOX_URL": "",              # 沙箱不可达 → auto 模式回退 local / fail-closed
     "PACK_SIGNING_KEY": "",
@@ -118,6 +119,19 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SANDBOX_PIP_INDEX_URL",
                         "https://pypi.example.invalid/simple", raising=False)
     monkeypatch.setattr(config, "SANDBOX_BUILD_TIMEOUT", 5.0, raising=False)
+    # 6.9 系统错误日志：逐测试指到 tmp（否则 root logger 会写仓库 logs/）
+    monkeypatch.setattr(config, "LOG_FILE_ENABLED", True, raising=False)
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path / "logs", raising=False)
+    monkeypatch.setattr(config, "LOG_RETENTION_DAYS", 7, raising=False)
+    monkeypatch.setattr(config, "LOG_LEVEL", "INFO", raising=False)
+    monkeypatch.setattr(config, "LOG_AUDIT_LEVEL", "CRITICAL", raising=False)
+    monkeypatch.setattr(config, "LOG_MAX_QUERY_LINES", 20000, raising=False)
+    monkeypatch.setattr(config, "LOG_MAX_ITEM_CHARS", 8000, raising=False)
+    try:
+        from server import errorlog
+        errorlog.shutdown()  # 摘掉上一用例残留的 handler（指向已删除的 tmp）
+    except ImportError:
+        pass  # 红测试阶段：模块尚不存在
     try:
         from server import sandbox_build
         sandbox_build.invalidate_modules_cache()
@@ -163,6 +177,11 @@ def isolated_env(tmp_path, monkeypatch):
     current_task.reset(tokens[3])
     usage.current_generation.reset(tokens[4])
     usage.current_identity.reset(tokens[5])
+    try:
+        from server import errorlog
+        errorlog.shutdown()
+    except ImportError:
+        pass
 
 
 @pytest.fixture

@@ -71,7 +71,7 @@
 | 6.6 | **6** ✅（v0.17.22 已交付） | run 健康度（时长与状态） | usage_records 增 duration_ms/status 列（启动时 ALTER 自动迁移老库不丢数据）；回调补 on_llm_start 计时、失败记 status；by_run 输出单次 run 总时长/调用次数/失败次数 | 无 | S | 老 usage.db 自动补列；by_run 可见单次 run 时长与失败标记；计量失败不阻塞主链路 | ④ |
 | 6.7 | **18** ✅（v0.19.0 已交付） | run ↔ 业务对象归因（task_id） | usage_records 加 task_id 列；task_id 固定为流程实例 ID，手动/自动编排执行期注入 `usage.current_task`，按实例聚合「这件事花了多少」 | 4.1 | M | 一次流程执行的多次 run 带同一 task_id，按实例聚合出总成本 | ④ |
 | 6.8 | **24** ✅（v0.17.52 数据留存 / v0.17.53 界面展示） | run 墙钟时长（口径 B） | stream_reply 首尾挂秒表记录单次 run 端到端耗时（含工具执行与编排开销，即用户等待时间），run 级视图输出；与 6.6 的模型调用时长（口径 A）互补，区分「模型耗时」与「等待耗时」 | 6.6 | S | 单次 run 可见墙钟总时长，与口径 A 并列展示 | ④ |
-| 6.9 | **25** | 系统错误日志 | 统一日志文件（RotatingFileHandler，按日切割 logs/pap-YYYYMMDD.log，默认保留 7 天）；全局异常中间件捕获未处理异常写入错误日志；GET /api/admin/logs 查询端点（admin 专属，分页 + 按级别/时间过滤）；critical 错误同步写 audit_log 表（who/when/what/traceback） | 6.3 | S | ①后台运行重启后日志文件存在且包含历史错误；②触发未处理异常后 GET /api/admin/logs 可查询到错误记录（含 traceback）；③critical 错误在 audit_log 表中可查到 | ⑥ |
+| 6.9 | **25** ✅（v0.29.0 已交付） | 系统错误日志 | 统一日志文件（RotatingFileHandler，按日切割 logs/pap-YYYYMMDD.log，默认保留 7 天）；全局异常中间件捕获未处理异常写入错误日志；GET /api/admin/logs 查询端点（admin 专属，分页 + 按级别/时间过滤）；critical 错误同步写 audit_log 表（who/when/what/traceback） | 6.3 | S | ①后台运行重启后日志文件存在且包含历史错误；②触发未处理异常后 GET /api/admin/logs 可查询到错误记录（含 traceback）；③critical 错误在 audit_log 表中可查到 | ⑥ |
 
 ## P7 集成与生态
 

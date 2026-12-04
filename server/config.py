@@ -146,6 +146,21 @@ SANDBOX_COMPOSE_FILE = Path(os.environ.get(
     "SANDBOX_COMPOSE_FILE",
     str(PROJECT_ROOT / "docker" / "docker-compose.sandbox.yml")))
 
+# ---- 系统错误日志（PLAN 6.9，v0.29.0）----
+# 统一文件日志：按日切换 logs/pap-YYYYMMDD.log，默认保留 7 天（含当天）。
+# 关闭 LOG_FILE_ENABLED 只保留控制台输出（测试默认逐用例指到 tmp 目录）。
+LOG_FILE_ENABLED = os.environ.get(
+    "LOG_FILE_ENABLED", "true").lower() in ("1", "true", "yes")
+LOG_DIR = Path(os.environ.get("LOG_DIR", str(PROJECT_ROOT / "logs")))
+LOG_RETENTION_DAYS = int(os.environ.get("LOG_RETENTION_DAYS", "7"))
+# root logger 级别（写入文件）；控制台 handler 固定 WARNING 以保持既有噪声水平
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").strip().upper()
+# 达到该级别的日志同步写 audit_log（who/when/what + traceback 尾部）
+LOG_AUDIT_LEVEL = os.environ.get("LOG_AUDIT_LEVEL", "CRITICAL").strip().upper()
+# 查询端点单文件最多解析行数与单条记录返回上限（防大文件/超长栈拖垮响应）
+LOG_MAX_QUERY_LINES = int(os.environ.get("LOG_MAX_QUERY_LINES", "20000"))
+LOG_MAX_ITEM_CHARS = int(os.environ.get("LOG_MAX_ITEM_CHARS", "8000"))
+
 # ---- Skills 目录 ----
 SKILLS_DIR = Path(os.environ.get("SKILLS_DIR", str(PROJECT_ROOT / "skills"))).resolve()
 # 用户专属技能目录（v0.17.9）：user 角色创建的技能落到 skills_personal/<域>/，

@@ -61,6 +61,7 @@
 | 3.18 | 专属技能隔离（v0.17.9） | user A 创建技能（落 A 专属域）；user B `list_skills_tool` / `load_skill` / `read_text_file` / `do_delete` 访问 A 的专属技能；A 创建与通用技能同名的技能；A 以 zip 导入技能 | B 的技能清单看不到 A 的专属技能、加载返回不存在；直接读/删 A 专属技能目录内文件被拒绝（防提示词注入/路径猜测绕过清单过滤）；创建与通用技能同名被拒绝提示换名；zip 导入落 A 专属域（撞通用名同样拒绝，且不触发图重建）；approver/admin/开放模式不受限；同名遮蔽语义：通用技能优先 | 📜 v0.17.9（脚本验证） |
 | 3.19 | 连接器入站验签（v0.26.0） | 不带签名 / 错签名 / 时间戳超窗 / 未配密钥调 `POST /api/connectors/inbound/<name>` | 401 / 401 / 401 / 503；正确签名 200；请求体超 `CONNECTOR_MAX_BYTES` 413；未启用连接器 404（不泄露是否存在）；比较用 `hmac.compare_digest`（常数时间） | 📜 v0.26.0（脚本验证 + 单测） |
 | 3.20 | 连接器出站边界（v0.26.0） | 连接器声明 `allowed_roles` / `allowed_departments` 后由无权限身份调用；`approval: true` 的工具在非图上下文调用；出站地址非 http/https | 拒绝文案且**零出站请求**；审批不可用 → fail-closed 不执行；注册表校验阶段丢弃非法 outbound URL（工具不可用）；成功调用写审计（不含敏感参数全文） | 📜 v0.26.0（单测） |
+| 3.21 | 错误日志边界（v0.29.0） | 触发未处理异常；无身份 / user 角色调 `GET /api/admin/logs`；日志文件提交进仓库 | 响应只含 `{"error":"internal error","request_id":…}`，**不回传 traceback**；端点 401 / 403，仅 admin 可读；`logs/` 已 gitignore，日志不入库 | 📜 v0.29.0（单测） |
 
 ## 四、包供应链（可信来源）
 

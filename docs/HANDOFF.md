@@ -4,10 +4,10 @@
 
 ## 1. 现状
 
-- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.28.0**。
-- 工作区有**未提交改动**：PLAN 7.4 沙箱镜像自动构建整套实现（代码 + 测试 + 文档），全量回归已通过（1396 passed / 28 skipped，约 15 分钟），待提交。
-- 最近提交：`6894df4` v0.27.0 7.2 AD/LDAP 直连；`ccd9a88` v0.26.0 7.1 企业连接器；`8cb9b78` README 去 FieldMind。
-- PLAN 批次五仅剩 **6.9 系统错误日志**（序号 25，规模 S）未交付。
+- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.29.0**。
+- 工作区有**未提交改动**：PLAN 6.9 系统错误日志整套实现（代码 + 测试 + 文档）。全量回归 **1406 passed / 28 skipped**（约 15 分钟），三条人工验收口径全部通过，待提交。
+- 最近提交：`75b663c` v0.28.0 7.4 沙箱镜像自动构建；`6894df4` v0.27.0 7.2 AD/LDAP 直连；`ccd9a88` v0.26.0 7.1 企业连接器。
+- **`docs/PLAN.md` 全部功能项已交付**（P1–P8 无未完成项）。下一步方向待用户决定：生产化加固、真实企业环境联调（AD/IM/数据库）、或新需求。
 
 ## 2. 环境与启动
 
@@ -18,10 +18,12 @@
 - `.env` 沙箱段：`SANDBOX_URL=http://127.0.0.1:9001`、`SANDBOX_AUTH_TOKEN=<随机串>`、`CUSTOM_TOOLS_EXEC` 留空（→ sandbox）、`SANDBOX_AUTO_BUILD` 未设（→ false）。
 - `AGENT_RECURSION_LIMIT`（默认 60）：单轮 LangGraph 超步上限；超限错误文案提示「把请求拆小」，日志记录最近 12 个工具名。
 - 数据库：`data/state.db`（SQLite；生产可切 PostgreSQL）。根目录遗留 `state.db`、`None`、`cookies.txt` 已 gitignore。
-- 全量回归：`python -m pytest -q`（约 15 分钟；当前基线 **1396 passed / 28 skipped**，v0.28.0 起）。
+- 全量回归：`python -m pytest -q`（约 15 分钟；当前基线 **1406 passed / 28 skipped**，v0.29.0 起）。
 - 容器：本机运行时是 **Kiri** v0.3.0（不用 Docker Desktop）；`kiri` 与 `docker` 命令等价，健康检查 `kiri doctor`。当前 `poc-sandbox` 容器运行中（`127.0.0.1:9001->9000/tcp`），镜像已含 7.4 锁版本依赖。
 - 下载：优先 Mister Download Manager（MCP `mister_download` / CLI `misterdownloadmanager-cli`）。
 - 删目录/删文件：`Remove-Item -Recurse` 与复合 try-catch 会被策略拒绝，用 `python -c "import shutil; shutil.rmtree(r'...')"`。
+- PowerShell 下 `echo` 是 `Write-Output` 别名；`;` 分隔的多条命令里不要裸写 `echo`。
+- 日志：服务日志写在 `logs/pap-YYYYMMDD.log`（默认保留 7 天，`logs/` 已 gitignore）；控制台只输出 WARNING 及以上。
 
 ## 3. 验收账号
 
@@ -29,6 +31,7 @@
 - 历史账号：`mem-admin`（admin）、`mem-user`（user/测试部）、`demo`（approver）。
 - 口令不入库：见本地 `tools/_login.json`（gitignored）；重建用 `tools\manage_users.py add|passwd`。
 - 临时工具：`tools/_papcli.py`（login/chat SSE/get），已 gitignore，可直接复用。
+- 临时账号一律用完即 `python tools\manage_users.py revoke <name>`（`PYTHONPATH` 指向项目根）。
 
 ## 4. 7.1 企业连接器（v0.26.0）——已交付
 
@@ -81,7 +84,7 @@
 
 **验证**：`tests/test_ldap_auth.py` + `tests/test_auth.py` → 67 passed。真实 AD 人工验收待企业环境（本机无目录服务，`ldap3 MOCK_SYNC` 覆盖等价链路）。
 
-## 6. 7.4 沙箱镜像自动构建（v0.28.0）——实现与验收完成，待提交
+## 6. 7.4 沙箱镜像自动构建（v0.28.0）——已交付
 
 **设计**：`docs/specs/7.4-sandbox-image-autobuild.md`（v1.1，§8 记录构建期踩坑与修正）。
 
@@ -111,15 +114,41 @@
 5. `POST /run_tool {"name":"probe_requests","pack":"tmp-dep-demo"}` → `{"ok":true,"result":"status=200 len=70 requests=2.34.2"}`（沙箱内真实 import requests 并发起 HTTP）。
 6. 清理：`packs/tmp-dep-demo` 已删、临时 admin `tmp-sbx-admin` 已 revoke、`sandbox/requirements.pack.txt` 已恢复 3 行注释。
 
-## 7. 剩余缺口与下一步
+## 7. 6.9 系统错误日志（v0.29.0）——实现与验收完成，待提交
 
-1. **提交 v0.28.0**：当前改动未提交（19 个修改 + 5 个新增），待用户确认后 `git add -A && git commit`。
-2. **下一项：6.9 系统错误日志**（`docs/PLAN.md:74`，序号 25，依赖 6.3，规模 S，来源⑥）——PLAN 表最后一项未交付功能：
-   - 统一日志文件（`RotatingFileHandler`，按日切割 `logs/pap-YYYYMMDD.log`，默认保留 7 天）；
-   - 全局异常中间件捕获未处理异常写入错误日志；
-   - `GET /api/admin/logs` 查询端点（admin 专属，分页 + 按级别/时间过滤）；
-   - critical 错误同步写 `audit_log` 表（who/when/what/traceback）。
-   - 验收：①重启后日志文件存在且含历史错误；②触发未处理异常后 `GET /api/admin/logs` 可查到（含 traceback）；③critical 错误在 `audit_log` 表中可查。
+**设计**：`docs/specs/6.9-error-log.md`（v1.1，§8 记录实现期决策与人工验收证据）。
+
+**模块**：`server/errorlog.py`（新）
+
+- `setup() -> Path | None`：幂等装配 root logger。文件 handler `DailyFileHandler` 按 `record.created` 写 `logs/pap-%Y%m%d.log`（跨日自动换流，追加模式），`_prune()` 删除早于 `today-(retention-1)` 的文件；控制台 `StreamHandler(sys.stderr)` 固定 WARNING（文件保留完整 INFO 链路）；`_AuditHandler` 把达到 `LOG_AUDIT_LEVEL`（默认 CRITICAL）的记录写 `audit_log`。
+- `install(app)`：请求 ID 中间件（复用 `X-Request-Id` 或 `secrets.token_hex(8)`，注入 ContextVar 并回写响应头）+ `Exception` 处理器 `_handle_uncaught`：`logger.critical(..., exc_info=exc, extra={request_id, pap_actor, pap_role, pap_target="<METHOD> <path>"})`，返回 `{"error":"internal error","request_id":...}` 500，**不回显栈**。
+- `query(level, since_ms, until_ms, keyword, page, size)`：`level` 为最低级别语义；逐文件读末 `LOG_MAX_QUERY_LINES` 行（deque），traceback 续行并入上一条；按时间倒序分页；单条超 `LOG_MAX_ITEM_CHARS` 截断；返回 `{total, page, size, items, files}`，`files` 含 `{name, size, modified}`。
+- `shutdown()`：摘除 handler、还原第三方 logger 级别。
+- 日志行格式：`%(asctime)s %(levelname)s [%(name)s] [%(request_id)s] %(message)s`；解析正则与 formatter 同源。
+
+**端点**：`GET /api/admin/logs`（`server/routes/logs.py`，`_admin_guard`），参数 `level` / `since` / `until` / `q` / `page` / `size`（size 收敛 1–200），重活走 `asyncio.to_thread`。
+
+**审计联动**：critical 记录写 `audit_log`，`action="系统错误"`，`target` 取 `pap_target`（异常时是 `"<METHOD> <path>"`），`detail` 存消息 + traceback 尾部（受 `audit.log` 的 200 字上限约束）。`actor`/`role` 优先取 `pap_actor`/`pap_role`，避免无上下文时记成 `anonymous`。
+
+**配置**（`server/config.py`，沙箱段之后）：`LOG_FILE_ENABLED=true`、`LOG_DIR=<repo>/logs`、`LOG_RETENTION_DAYS=7`、`LOG_LEVEL=INFO`、`LOG_AUDIT_LEVEL=CRITICAL`、`LOG_MAX_QUERY_LINES=20000`、`LOG_MAX_ITEM_CHARS=8000`。
+
+**涉及文件**：`server/errorlog.py`（新）、`server/routes/logs.py`（新）、`server/main.py`（lifespan `setup()`/`shutdown()`、`install(app)`）、`server/config.py`、`server/routes/__init__.py`、`tests/test_errorlog.py`（新，10 例）、`tests/conftest.py`（`LOG_*` 隔离 + `errorlog.shutdown()`）、`.gitignore`（`logs/`）、`.env.example`、`README.md`、`docs/{DEPLOYMENT,FEATURES,SECURITY,PLAN}.md`。
+
+**人工验收（2026-12-05，真实模型 `deepseek-flash`，三条口径全部通过）**：
+
+1. 重启后 `logs/pap-20261205.log` 由 290 行增至 302 行（追加未清空），含启动日志 → 口径①。
+2. 触发未处理异常 → `HTTP 500 {"error":"internal error","request_id":"4be88c91a699e362"}`；`GET /api/admin/logs?level=ERROR&size=5` 返回该 `CRITICAL` 记录，`message` 含 `Exception Group Traceback`；`?q=<request_id>` 命中 1 条 → 口径②。
+3. `audit.query(action="系统错误")` 命中 2 条，`target="GET /api/_errorlog_probe"`，`detail` 尾部含触发语句 → 口径③。
+
+**测试注意**：Starlette `ServerErrorMiddleware` 在调用 `Exception` handler 后仍会 re-raise，测试必须 `TestClient(app, raise_server_exceptions=False)`；conftest 的 `client_factory()` 默认 `True`，需自建。
+
+## 8. 剩余缺口与下一步
+
+1. **提交 v0.29.0**：当前改动未提交（11 个修改 + 4 个新增），`git add -A && git commit -m "v0.29.0: 6.9 系统错误日志（统一文件日志 + 全局异常 + 查询端点 + 审计联动）"`。
+2. **PLAN 功能已全部交付**，下一步由用户定方向。可选：
+   - 真实企业环境联调：AD/LDAP（7.2）、IM/数据库连接器（7.1）、包市场远端索引（7.3）。
+   - 生产化加固：PostgreSQL 迁移验证、反向代理 + HTTPS、日志外送（ELK/Loki）、监控告警。
+   - 前端补齐：连接器/沙箱/日志目前只有 API，无控制台 UI（各 spec §1.3 明确不做）。
 3. 已知边界（未修，登记备查）：
    - 连接器入站不自动批准审批，只返回 `approval_pending`，需人回平台处理（设计取向，非缺陷）。
    - 连接器注册表无管理 UI，靠改 JSON（spec §1.3 明确不做）。
@@ -128,15 +157,20 @@
    - 目录直连不做组→角色映射、不做 Kerberos/SSO、不回写目录、不做自动销号、不支持 referral 与多域林（spec §1.3 非目标）。
    - 7.2 真实 AD 人工验收待企业环境。
    - 沙箱镜像构建需本机有 docker/kiri 且能访问 pip 源；`SANDBOX_AUTO_BUILD` 默认关闭。
+   - 错误日志不做 ELK/Loki 外送、不做前端查询 UI、不改 uvicorn access log、不做脱敏引擎、不做跨进程聚合（spec §1.3）。
+   - `audit_log.detail` 只存 traceback 尾部（`audit.log` 截 200 字）；完整栈以 `logs/pap-*.log` 为准。
 
-## 8. 文档索引
+## 9. 文档索引
 
 - 计划与进度：`docs/PLAN.md`
-- 规格：`docs/specs/7.1-enterprise-connectors.md`、`docs/specs/7.2-ldap-direct.md`、`docs/specs/7.3-pack-market.md`、`docs/specs/7.4-sandbox-image-autobuild.md`、`docs/specs/4.3-doc-to-workflow.md`
+- 规格：`docs/specs/6.9-error-log.md`、`docs/specs/7.1-enterprise-connectors.md`、`docs/specs/7.2-ldap-direct.md`、`docs/specs/7.3-pack-market.md`、`docs/specs/7.4-sandbox-image-autobuild.md`、`docs/specs/4.3-doc-to-workflow.md`
 - 功能/安全/部署：`docs/FEATURES.md`、`docs/SECURITY.md`、`docs/DEPLOYMENT.md`、`docs/PRODUCTION.md`、`docs/PACK_GUIDE.md`
 - 宣传材料：`docs/PROMO.md`
 - 人工验收：`docs/E2E-ACCEPTANCE.md`；项目约定：`AGENTS.md`
 
-## 9. 新会话启动
+## 10. 新会话启动
 
-先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`；若工作区仍有 7.4 未提交改动，先确认是否提交，再从第 7 节第 2 项（6.9 系统错误日志）继续。
+先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`。
+
+- 若工作区仍有 6.9 未提交改动 → 先确认并提交 v0.29.0（第 8 节第 1 项）。
+- 若工作区干净且 HEAD 是 v0.29.0 提交 → PLAN 已全部收口，向用户确认下一步方向（第 8 节第 2 项）。

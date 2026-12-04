@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.28.0**（2026-12-05）
+**版本：v0.29.0**（2026-12-05）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.29.0**：系统错误日志（PLAN 6.9，spec：docs/specs/6.9-error-log.md）——服务后台运行时日志不再丢失：应用日志统一写入 `logs/pap-YYYYMMDD.log`（按日切换、默认保留 7 天、追加模式，重启后历史仍在）；root 级别由 `LOG_LEVEL` 控制（默认 INFO），控制台只留 WARNING 及以上，`httpx`/`urllib3`/`asyncio` 等第三方 logger 装配期临时降噪、退出时还原。**未处理异常统一出口**：全局异常处理器把完整调用栈写日志（`logger.critical(..., exc_info=exc)`），对外只返回 `{"error":"internal error","request_id":"..."}`，不泄露异常类型、路径与栈；请求 ID 可由 `X-Request-Id` 传入，否则自动生成并回显。**查询端点** `GET /api/admin/logs`（admin 专属）支持 `level`（最低级别）、`since`/`until`（epoch 毫秒）、`q`（关键字，大小写不敏感）、`page`/`size`（1–200），逐文件读末 `LOG_MAX_QUERY_LINES` 行、traceback 续行归并、单条截 `LOG_MAX_ITEM_CHARS`，返回 `{total,page,size,items,files}`。**审计联动**：达到 `LOG_AUDIT_LEVEL`（默认 CRITICAL）的日志自动写 `audit_log`（`action="系统错误"`，target 为 `"<METHOD> <path>"`，detail 存消息 + traceback 尾部 200 字），线程局部防递归。配置：`LOG_FILE_ENABLED`、`LOG_DIR`、`LOG_RETENTION_DAYS`、`LOG_LEVEL`、`LOG_AUDIT_LEVEL`、`LOG_MAX_QUERY_LINES`、`LOG_MAX_ITEM_CHARS`；`logs/` 已加入 `.gitignore`。新增 10 个用例。
 
 - **v0.28.0**：沙箱镜像自动构建（PLAN 7.4，spec：docs/specs/7.4-sandbox-image-autobuild.md）——领域包声明 `requires_modules` 后不再需要手工改 `sandbox/Dockerfile`：Agent 汇总全部已启用包的依赖（含因缺模块而 `unavailable` 的包，它们正是要修的对象）→ 规范化去重（模块名白名单正则，拒绝 `-` 开头 pip 选项与换行注入）→ 原子写入 `sandbox/requirements.pack.txt` → `docker compose build --build-arg SANDBOX_PIP_INDEX_URL=...` 重建并 `up -d`。触发方式：admin 端点 `POST /api/admin/sandbox/rebuild`（`dry_run` 默认 true，只汇总写清单）或对话内内置工具 `rebuild_sandbox_image`（走审批门）。**校验口径与执行环境对齐**：此前只查 Agent 主进程 `importlib.find_spec`，而工具实际跑在沙箱容器里；现在 local 模式查主进程、sandbox 模式查沙箱新增的 `GET /modules` 端点（容器内真实结果，30s 缓存），沙箱不可达时按缺失处理（fail-closed，不静默降级）。错误文案按口径区分（`pip install` / 重建镜像 / 恢复沙箱）。配置：`SANDBOX_AUTO_BUILD`（默认 false）、`SANDBOX_PIP_INDEX_URL`、`SANDBOX_BUILD_TIMEOUT`、`SANDBOX_REQUIREMENTS_FILE`、`SANDBOX_COMPOSE_FILE`；`/api/health` 新增 `sandbox_auto_build`，包信息新增 `requires_modules` / `dependency_mode`。新增 27 个用例；真实验收：声明 `requires_modules: [requests]` 的包从 `unavailable` → 一键重建镜像 → 沙箱 `GET /modules` 返回 `{"requests": true}` → 包工具在沙箱内成功 import 并完成一次真实 HTTP 调用。基础依赖由 `sandbox/requirements.base.txt` 锁版本（`fastapi==0.165.0` / `uvicorn[standard]==0.54.0` / `opentelemetry-api<1.46`）——验收期实测未锁版本会拉到不兼容的 fastapi 0.165.1 + otel 1.46.0，容器内 `/health` 与 `/run_tool` 全部 500。
 
