@@ -175,6 +175,6 @@ body `{"skip_network": false}`（`PreflightRequest` 在 `server/webdeps.py`）�
 
 先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`。
 
-- 工作区应为干净，HEAD 应为 `d187a8d`（v0.31.0）。若不符，先核对是否有遗留改动。
+- 工作区应为干净，HEAD 应为 v0.31.0 提交（`d187a8d`）或其后的纯文档提交。若不符，先核对是否有遗留改动。
 - PLAN 已全部收口 → 向用户确认下一步方向（第 6 节第 1 项）。
 - 任何涉及生产配置的改动，收尾时跑一遍 `python tools/preflight.py` 并核对失败项是否属预期。
