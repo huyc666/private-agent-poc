@@ -7,7 +7,7 @@
 - 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.35.0**。
 - v0.35.0「审批异步化一期」= 审批挂起即返回 + 后台 worker 恢复执行；解决 `APPROVAL_TIMEOUT=120` 秒撑不住「审批人一小时后才处理」的问题。
 - 全量回归基线 v0.34.0 **1474 passed / 28 skipped**（819.75s）；v0.35.0 新增 22 例。
-- 最近提交：`64848dd` HANDOFF 钉 v0.34.0；`ba0e399` v0.34.0 控制台四期；`f6a3a7f`/`9865867` v0.33.0；`ff8857f`/`cde0e3c` v0.32.0；`a8a84c6`/`0adbc29`/`d187a8d` v0.31.0；`824a58e` v0.30.0 生产自检；`1efae46` v0.29.0 6.9 错误日志；`75b663c` v0.28.0 7.4 沙箱自动构建；`6894df4` v0.27.0 7.2 LDAP；`ccd9a88` v0.26.0 7.1 连接器。
+- 最近提交：`9e4fe01` v0.35.0 审批异步化一期；`64848dd` HANDOFF 钉 v0.34.0；`ba0e399` v0.34.0 控制台四期；`f6a3a7f`/`9865867` v0.33.0；`ff8857f`/`cde0e3c` v0.32.0；`a8a84c6`/`0adbc29`/`d187a8d` v0.31.0；`824a58e` v0.30.0 生产自检；`1efae46` v0.29.0 6.9 错误日志；`75b663c` v0.28.0 7.4 沙箱自动构建；`6894df4` v0.27.0 7.2 LDAP；`ccd9a88` v0.26.0 7.1 连接器。
 - **`docs/PLAN.md` 全部功能项已交付**（P1–P8 无未完成项）。v0.30.0 起是 PLAN 之后的生产化加固项。
 - v0.35.0 改动面：`server/{config,approval,agent,db,main,mock,connectors}.py`、`server/routes/{approvals,chat}.py`、`web/index.html`、`tests/conftest.py` 与 6 个既有测试文件、`.env.example`、`README.md`、`docs/{FEATURES,DEPLOYMENT,SECURITY}.md`；新增 `server/approval_worker.py`、`tests/test_approval_worker.py`、`docs/specs/approval-async-v0.35.0.md`。
 
