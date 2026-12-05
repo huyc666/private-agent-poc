@@ -38,6 +38,13 @@ def _respond(result: dict) -> JSONResponse:
     return JSONResponse(body, status_code=status)
 
 
+@router.get("/api/orchestration-drafts")
+async def draft_list(request: Request) -> dict:
+    """草稿清单：user 仅本域本人草稿；approver/admin 全部域（他人草稿只读）。
+    字段白名单与 can_confirm/can_discard 由编排层判定（前端不推断权限）。"""
+    return {"drafts": orchestration.list_drafts(_identity(request))}
+
+
 @router.get("/api/orchestration-drafts/{draft_id}")
 async def draft_detail(request: Request, draft_id: str) -> Any:
     """草稿详情：owner 本人或 approver/admin 可读；他人/跨域 404。

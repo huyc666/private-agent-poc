@@ -218,6 +218,16 @@
   .flow-step.is-rejected > .flow-step-dot, .flow-step.is-failed > .flow-step-dot { background: var(--danger); }
   .detail-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .detail-head h3 { font-size: 14.5px; font-weight: 600; }
+  /* 流程草稿详情（v0.34.0）：元信息 / 角色矩阵 / YAML 原文 */
+  .draft-meta { color: var(--dim); font-size: 12px; line-height: 1.7; margin-bottom: 4px; }
+  .draft-block { margin: 12px 0 4px; }
+  .draft-block h4 { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .draft-yaml { margin: 0; padding: 10px 12px; background: var(--panel-2);
+    border: 1px solid var(--border); border-radius: 8px; font-size: 12px;
+    line-height: 1.6; max-height: 420px; overflow: auto;
+    white-space: pre-wrap; word-break: break-word; }
+  .draft-actions { display: flex; flex-wrap: wrap; align-items: center;
+    gap: 10px; margin-top: 14px; }
   /* ---- 会话记录 / 上传文件（v0.33.0）---- */
   .msg-list { display: flex; flex-direction: column; gap: 8px; }
   .msg-row { border: 1px solid var(--border); border-radius: var(--radius-m);
@@ -288,8 +298,10 @@
       <span class="ctab" data-view="view-usage" tabindex="0" role="button" aria-label="用量报表">用量报表</span>
       <span class="ctab" data-view="view-packs" data-admin-only="1" tabindex="0" role="button" aria-label="包管理">包管理</span>
       <span class="ctab" data-view="view-uploads" tabindex="0" role="button" aria-label="上传文件">上传文件</span>
+      <span class="ctab" data-view="view-outputs" tabindex="0" role="button" aria-label="产出文件">产出文件</span>
       <span class="ctab" data-view="view-market" tabindex="0" role="button" aria-label="包市场">包市场</span>
       <span class="ctab" data-view="view-instances" tabindex="0" role="button" aria-label="流程实例">流程实例</span>
+      <span class="ctab" data-view="view-drafts" tabindex="0" role="button" aria-label="流程草稿">流程草稿</span>
       <span class="ctab" data-view="view-connectors" data-admin-only="1" tabindex="0" role="button" aria-label="连接器">连接器</span>
       <span class="ctab" data-view="view-sandbox" data-admin-only="1" tabindex="0" role="button" aria-label="沙箱">沙箱</span>
       <span class="ctab" data-view="view-logs" data-admin-only="1" tabindex="0" role="button" aria-label="系统日志">系统日志</span>
@@ -502,6 +514,30 @@
       <div class="foot-note">平台<strong>不提供上传件的 HTTP 下载</strong>——需要处理文件时在对话里让模型读取；只有模型产出的文件可在聊天页下载。删除不可撤销。</div>
     </div><!-- /view-uploads -->
 
+    <!-- 产出文件（v0.34.0）：模型落盘交付物清单 + 下载 -->
+    <div class="view" id="view-outputs">
+      <div class="page-head">
+        <h2>产出文件</h2>
+        <p>模型通过 <code>save_output_file</code> 生成的交付物。普通用户只看到自己域内的文件，审批人与管理员可见全部域（带 <code>&lt;域&gt;/</code> 前缀）。此处只做清单与下载。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="outputRefresh">刷新</button>
+        <span class="audit-count" id="outputCount"></span>
+      </div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="产出文件列表，可横向滚动">
+          <table>
+            <thead>
+              <tr><th>文件名</th><th>大小</th><th>修改时间</th><th>下载</th></tr>
+            </thead>
+            <tbody id="outputRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="outputEmpty" style="display:none">暂无产出文件<br>在对话里让模型生成报告/表格并保存后会出现在这里</div>
+      </div>
+      <div class="foot-note">产出文件是交付物，<strong>不提供删除</strong>；下载会计入审计「文件下载」。表格类文件请下载后用本地表格软件打开。</div>
+    </div><!-- /view-outputs -->
+
     <!-- 包市场（v0.32.0，PLAN 7.3）：内置索引浏览 + 下载 -->
     <div class="view" id="view-market">
       <div class="page-head">
@@ -572,6 +608,34 @@
       <div id="instanceDetail" style="margin-top:16px"></div>
       <div class="foot-note">实例与节点状态来自 <code>workflow_instances</code>；待办任务只存在于进程内，服务重启后未完成的人工节点会由流程侧判定超时。</div>
     </div><!-- /view-instances -->
+
+    <!-- 流程草稿（v0.34.0，PLAN 4.3）：草稿清单 + 详情 + 确认/丢弃 -->
+    <div class="view" id="view-drafts">
+      <div class="page-head">
+        <h2>流程草稿</h2>
+        <p>由「文档生成流程」产生的待确认草稿。普通用户只看本域内自己的草稿，审批人与管理员可见全部域（他人草稿只读）。确认后写入可用定义，丢弃 pending 会删除草稿文件。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="draftRefresh">刷新</button>
+        <span class="audit-count" id="draftCount"></span>
+      </div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="流程草稿列表，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>草稿</th><th>定义名</th><th>属主</th><th>状态</th>
+                <th>创建时间</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="draftRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="draftEmpty" style="display:none">暂无流程草稿<br>在对话里用「从文档生成流程」上传制度文档后会出现草稿</div>
+      </div>
+      <div id="draftDetail" style="margin-top:16px"></div>
+      <div class="foot-note">global 域草稿（审批人/管理员在开放上下文产生）必须经审批确认，控制台只展示不处置；草稿 ID 也可在对话里继续处理。</div>
+    </div><!-- /view-drafts -->
 
     <!-- 企业连接器（v0.31.0）：只读注册表视图 -->
     <div class="view" id="view-connectors">
@@ -1060,9 +1124,11 @@ function switchTab(view) {
   if (view === 'view-sessions' && !$('sessionRows').children.length) loadSessions();
   if (view === 'view-packs' && !$('packRows').children.length) loadPacks();
   if (view === 'view-uploads' && !$('uploadRows').children.length) loadUploads();
+  if (view === 'view-outputs' && !$('outputRows').children.length) loadOutputs();
   if (view === 'view-usage' && !$('usageUserRows').children.length) loadUsage();
   if (view === 'view-market' && !$('marketRows').children.length) loadMarket();
   if (view === 'view-instances' && !$('instanceRows').children.length) loadInstances();
+  if (view === 'view-drafts' && !$('draftRows').children.length) loadDrafts();
   if (view === 'view-connectors' && !$('connectorRows').children.length) loadConnectors();
   if (view === 'view-sandbox') renderSandboxMode();
   if (view === 'view-logs' && !$('logRows').children.length) loadLogs();
@@ -2217,6 +2283,280 @@ $('uploadRefresh').onclick = loadUploads;
 $('uploadRows').addEventListener('click', e => {
   const btn = e.target.closest('button[data-upload]');
   if (btn) deleteUpload(btn.dataset.upload);
+});
+
+/* ================= 产出文件（v0.34.0）：清单 + 下载（只读） ================= */
+async function loadOutputs() {
+  const { ok, status, data } = await api('/api/outputs');
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('加载产出文件列表失败'); return; }
+  renderOutputs(data.outputs || []);
+}
+function outputPath(name) {
+  // 与上传文件同构：服务端按 1~2 段路径校验，逐段编码并保留分隔符
+  return String(name || '').split('/').map(encodeURIComponent).join('/');
+}
+function renderOutputs(rows) {
+  const tb = $('outputRows');
+  tb.innerHTML = '';
+  for (const f of rows) {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td class="mono">${esc(f.name || '—')}</td>` +
+      `<td class="num nowrap">${fmtSize(f.size)}</td>` +
+      `<td class="nowrap">${fmtTime(f.mtime)}</td>` +
+      `<td><div class="ops">` +
+        `<button class="btn sm ghost" data-output="${esc(f.name)}">下载</button>` +
+      `</div></td>`;
+    tb.appendChild(tr);
+  }
+  $('outputEmpty').style.display = rows.length ? 'none' : 'block';
+  $('outputCount').textContent = `共 ${rows.length} 个文件`;
+}
+function downloadOutput(name) {
+  // 直接 <a href> 带不上 Bearer：先 fetch 拿 blob 再触发下载（与包市场同款）
+  const fname = String(name || '').split('/').pop();
+  fetch('/api/files/' + outputPath(name), { headers: authHdr() })
+    .then(r => {
+      if (r.status === 401) throw new Error('401');
+      if (!r.ok) throw new Error(r.status);
+      return r.blob();
+    })
+    .then(b => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = fname;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast(`已下载 ${fname}`);
+    })
+    .catch(err => {
+      if (String(err.message) === '401') { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+      toast('下载失败（无权限或文件已移除）');
+    });
+}
+$('outputRefresh').onclick = loadOutputs;
+$('outputRows').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-output]');
+  if (btn) downloadOutput(btn.dataset.output);
+});
+
+/* ================= 流程草稿（v0.34.0，PLAN 4.3）：清单 + 详情 + 确认/丢弃 ================= */
+const DRAFT_STATUS = {
+  pending: ['st-expired', '待确认'],
+  confirmed: ['st-ok', '已确认'],
+  discarded: ['st-revoked', '已丢弃']
+};
+function draftStatusPill(status) {
+  const s = DRAFT_STATUS[status] || ['st-expired', status || '未知'];
+  return { cls: s[0], text: s[1] };
+}
+async function loadDrafts() {
+  const { ok, status, data } = await api('/api/orchestration-drafts');
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('加载流程草稿列表失败'); return; }
+  renderDrafts(data.drafts || []);
+}
+function renderDrafts(rows) {
+  const tb = $('draftRows');
+  tb.innerHTML = '';
+  for (const d of rows) {
+    const pill = draftStatusPill(d.status);
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td class="mono">${esc(d.draft_id || '—')}</td>` +
+      `<td class="detail-cell" title="${esc(d.definition_name)}">${esc(d.definition_name || '—')}</td>` +
+      `<td>${esc(d.owner || '—')}${d.owner_role ? ` <span class="muted">· ${esc(d.owner_role)}</span>` : ''}</td>` +
+      `<td><span class="pill ${pill.cls}">${esc(pill.text)}</span>` +
+        `${d.is_global ? ' <span class="muted">global</span>' : ''}</td>` +
+      `<td class="nowrap">${fmtTime(d.created_at)}</td>` +
+      `<td><div class="ops">` +
+        `<button class="btn sm ghost" data-draft-view="${esc(d.draft_id)}">查看</button>` +
+      `</div></td>`;
+    tb.appendChild(tr);
+  }
+  $('draftEmpty').style.display = rows.length ? 'none' : 'block';
+  $('draftCount').textContent = `共 ${rows.length} 个草稿（单次上限 200）`;
+}
+async function showDraftDetail(draftId) {
+  const { ok, status, data } = await api(
+    '/api/orchestration-drafts/' + encodeURIComponent(draftId));
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok || !data.draft) { toast('草稿不存在或无权查看'); return; }
+  renderDraftDetail(data.draft);
+}
+function renderDraftDetail(d) {
+  const box = $('draftDetail');
+  box.innerHTML = '';
+  const pill = draftStatusPill(d.status);
+
+  const head = document.createElement('div');
+  head.className = 'detail-head';
+  const title = document.createElement('h3');
+  title.textContent = `${d.definition_name || '草稿'} ${d.definition_version || ''}`.trim()
+    + ` · ${pill.text}`;
+  const close = document.createElement('button');
+  close.className = 'btn sm ghost';
+  close.textContent = '收起';
+  close.onclick = () => { box.innerHTML = ''; };
+  head.append(title, close);
+  box.appendChild(head);
+
+  const meta = document.createElement('div');
+  meta.className = 'draft-meta';
+  const bits = [
+    `草稿 ${d.draft_id || '未知'}`,
+    `属主 ${d.owner || '未知'}${d.owner_role ? `（${d.owner_role}）` : ''}`,
+    `域 ${d.scope || '未知'}${d.is_global ? '（global，需审批）' : ''}`,
+    `角色 ${d.role_count || 0} · 工具引用 ${d.tool_ref_count || 0} · 节点 ${d.step_count || 0}`,
+    `创建 ${fmtTime(d.created_at)}`,
+  ];
+  if (d.confirmed_at) bits.push(`确认 ${fmtTime(d.confirmed_at)}${d.confirmed_by ? `（${d.confirmed_by}）` : ''}`);
+  if (d.discarded_at) bits.push(`丢弃 ${fmtTime(d.discarded_at)}`);
+  if (d.source_path) bits.push(`来源 ${d.source_path}`);
+  meta.textContent = bits.join(' · ');
+  box.appendChild(meta);
+
+  const notes = String(d.generation_notes || '').trim();
+  if (notes) {
+    const n = document.createElement('div');
+    n.className = 'draft-meta';
+    n.textContent = `生成说明：${notes}`;
+    box.appendChild(n);
+  }
+
+  const validation = d.validation || {};
+  if (validation.status && validation.status !== 'ok') {
+    const strip = document.createElement('div');
+    strip.className = 'danger-strip';
+    const errors = Array.isArray(validation.errors) ? validation.errors : [];
+    strip.textContent = `校验未通过${errors.length ? `：${errors.join('；')}` : ''}`;
+    box.appendChild(strip);
+  }
+
+  const matrix = Array.isArray(d.role_tools) ? d.role_tools : [];
+  if (matrix.length) {
+    const block = document.createElement('div');
+    block.className = 'draft-block';
+    const h4 = document.createElement('h4');
+    h4.textContent = '角色与工具';
+    const wrap = document.createElement('div');
+    wrap.className = 'table-wrap';
+    wrap.tabIndex = 0;
+    wrap.setAttribute('aria-label', '草稿角色与工具矩阵，可横向滚动');
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const htr = document.createElement('tr');
+    for (const label of ['角色 ID', '角色名', '工具']) {
+      const th = document.createElement('th');
+      th.textContent = label;
+      htr.appendChild(th);
+    }
+    thead.appendChild(htr);
+    const tbody = document.createElement('tbody');
+    for (const r of matrix) {
+      const tr = document.createElement('tr');
+      const idCell = document.createElement('td');
+      idCell.className = 'mono';
+      idCell.textContent = String(r.id || '—');
+      const nameCell = document.createElement('td');
+      nameCell.textContent = String(r.name || '—');
+      const toolCell = document.createElement('td');
+      const tools = Array.isArray(r.tools) ? r.tools : [];
+      toolCell.textContent = tools.length ? tools.join('、') : '—';
+      tr.append(idCell, nameCell, toolCell);
+      tbody.appendChild(tr);
+    }
+    table.append(thead, tbody);
+    wrap.appendChild(table);
+    block.append(h4, wrap);
+    box.appendChild(block);
+  }
+
+  if (d.yaml) {
+    const block = document.createElement('div');
+    block.className = 'draft-block';
+    const h4 = document.createElement('h4');
+    h4.textContent = '定义原文（YAML）';
+    const pre = document.createElement('pre');
+    pre.className = 'draft-yaml';
+    pre.textContent = String(d.yaml);      // 用户可控内容一律 textContent
+    block.append(h4, pre);
+    box.appendChild(block);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'draft-actions';
+  if (d.can_confirm) {
+    const b = document.createElement('button');
+    b.className = 'btn primary sm';
+    b.textContent = '确认草稿';
+    b.onclick = () => confirmDraft(d.draft_id, d.definition_name);
+    actions.appendChild(b);
+  }
+  if (d.can_discard) {
+    const b = document.createElement('button');
+    b.className = 'btn sm danger-text';
+    b.textContent = '丢弃草稿';
+    b.onclick = () => discardDraft(d.draft_id, d.definition_name, d.status);
+    actions.appendChild(b);
+  }
+  if (d.is_global) {
+    const note = document.createElement('span');
+    note.className = 'muted';
+    note.textContent = 'global 草稿的确认与丢弃必须经审批，请在对话里继续处理。';
+    actions.appendChild(note);
+  } else if (!d.can_confirm && !d.can_discard) {
+    const note = document.createElement('span');
+    note.className = 'muted';
+    note.textContent = '非本人草稿，只读。';
+    actions.appendChild(note);
+  }
+  if (actions.children.length) box.appendChild(actions);
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+async function confirmDraft(draftId, name) {
+  if (!confirm(`确认草稿「${name || draftId}」？\n\n`
+    + '确认后写入可用流程定义，可在对话里直接运行；草稿状态转为已确认。')) return;
+  const { ok, status, data } = await api(
+    '/api/orchestration-drafts/' + encodeURIComponent(draftId) + '/confirm',
+    { method: 'POST' });
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) {
+    toast(data && data.message ? data.message
+      : (data && data.error === 'approval_required'
+         ? 'global 草稿必须经审批确认' : '确认失败（草稿可能已被处理）'));
+    loadDrafts();
+    return;
+  }
+  toast(`草稿已确认：${data.definition_name || name || draftId}`);
+  await loadDrafts();
+  showDraftDetail(draftId);
+}
+async function discardDraft(draftId, name, status) {
+  const tail = status === 'pending'
+    ? 'pending 草稿丢弃后文件将被删除，无法恢复。'
+    : '已确认草稿丢弃只清理草稿资产，已启用的流程定义不受影响。';
+  if (!confirm(`丢弃草稿「${name || draftId}」？\n\n${tail}`)) return;
+  const { ok, status: code, data } = await api(
+    '/api/orchestration-drafts/' + encodeURIComponent(draftId) + '/discard',
+    { method: 'POST' });
+  if (code === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) {
+    toast(data && data.message ? data.message
+      : (data && data.error === 'approval_required'
+         ? 'global 草稿的丢弃必须经审批' : '丢弃失败（草稿可能已被处理）'));
+    loadDrafts();
+    return;
+  }
+  toast('草稿已丢弃');
+  $('draftDetail').innerHTML = '';
+  loadDrafts();
+}
+$('draftRefresh').onclick = () => { $('draftDetail').innerHTML = ''; loadDrafts(); };
+$('draftRows').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-draft-view]');
+  if (btn) showDraftDetail(btn.dataset.draftView);
 });
 
 /* ================= 记忆管理（v0.20.0，PLAN 8.1） ================= */

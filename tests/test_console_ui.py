@@ -1,8 +1,9 @@
-"""控制台 UI 补齐（v0.31.0 / v0.32.0 / v0.33.0）。
+"""控制台 UI 补齐（v0.31.0 / v0.32.0 / v0.33.0 / v0.34.0）。
 
 v0.31.0：连接器 / 沙箱 / 系统日志 / 生产自检（admin 专属）。
 v0.32.0：用量报表 / 包市场 / 流程实例（通用页签，按角色裁剪数据）。
 v0.33.0：会话记录 / 上传文件（通用页签，复用既有端点，后端零改动）。
+v0.34.0：产出文件 / 流程草稿（通用页签，新增两个只读列表端点）。
 
 只做静态结构断言：页签与视图存在、无障碍属性齐全、关键端点与函数已接线。
 行为由后端既有用例覆盖，页面逻辑不在 pytest 里跑浏览器。
@@ -26,8 +27,10 @@ PUBLIC_TABS = {
     "view-sessions": "会话记录",
     "view-usage": "用量报表",
     "view-uploads": "上传文件",
+    "view-outputs": "产出文件",
     "view-market": "包市场",
     "view-instances": "流程实例",
+    "view-drafts": "流程草稿",
 }
 
 
@@ -191,6 +194,46 @@ def test_v033_uploads_have_no_download_affordance():
         assert marker in source, f"未走 textContent：{marker}"
     # 上传件删除路径逐段编码，保留 / 分隔符
     assert ".split('/').map(encodeURIComponent).join('/')" in source
+
+
+def test_v034_views_and_endpoints_are_wired():
+    source, soup = _page()
+    for view in ("view-outputs", "view-drafts"):
+        assert view in soup.by_id, f"缺少视图容器 {view}"
+    for endpoint in ("/api/outputs", "/api/files/",
+                     "/api/orchestration-drafts",
+                     "/confirm", "/discard"):
+        assert endpoint in source, f"未接线端点 {endpoint}"
+    for fn in ("loadOutputs", "renderOutputs", "downloadOutput",
+               "loadDrafts", "renderDrafts", "showDraftDetail",
+               "renderDraftDetail", "confirmDraft", "discardDraft"):
+        assert f"function {fn}(" in source, f"缺少函数 {fn}"
+
+
+def test_v034_outputs_are_download_only():
+    source, _ = _page()
+    # 产出文件是交付物：不提供删除，也没有 DELETE 请求
+    assert "不提供删除" in source
+    assert "/api/outputs/" not in source
+    # 下载走 Bearer fetch + blob（<a href> 带不上令牌），路径逐段编码
+    assert "fetch('/api/files/' + outputPath(name), { headers: authHdr() })" in source
+    assert ".split('/').map(encodeURIComponent).join('/')" in source
+
+
+def test_v034_draft_detail_uses_text_content_and_server_permissions():
+    source, _ = _page()
+    # YAML / 工具名 / 错误列表均来自用户可控的文档解析结果，必须 textContent
+    assert "pre.textContent = String(d.yaml);" in source
+    assert "toolCell.textContent = tools.length ? tools.join('、') : '—';" in source
+    assert "strip.textContent = `校验未通过" in source
+    # 按钮可见性由服务端 can_confirm / can_discard 决定，前端不自行推断
+    assert "if (d.can_confirm) {" in source
+    assert "if (d.can_discard) {" in source
+    # 两种处置都必须二次确认，且文案点明后果
+    assert "pending 草稿丢弃后文件将被删除，无法恢复。" in source
+    assert "确认后写入可用流程定义" in source
+    # global 域草稿只展示不处置
+    assert "global 草稿的确认与丢弃必须经审批" in source
 
 
 def test_sandbox_rebuild_requires_confirmation():

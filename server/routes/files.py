@@ -250,6 +250,23 @@ async def uploads_list(request: Request) -> dict:
     return {"uploads": items}
 
 
+@router.get("/api/outputs")
+async def outputs_list(request: Request) -> dict:
+    """模型产出文件清单（相对名/大小/修改时间）。与 uploads 同构：user 角色
+    只列自己域，approver/admin/开放模式列全部域（相对名带 <域>/ 前缀）。
+    只读：产出文件是交付物，不提供删除；下载仍走 GET /api/files/{name:path}。"""
+    scope = None if _global_file_view(request) else _user_scope(request)
+    items = []
+    for p in _scope_files(config.OUTPUTS_DIR, scope):
+        try:
+            st = p.stat()
+        except OSError:
+            continue    # 清单遍历与删除竞态：跳过已消失条目
+        rel = f"{p.parent.name}/{p.name}" if p.parent != config.OUTPUTS_DIR else p.name
+        items.append({"name": rel, "size": st.st_size, "mtime": int(st.st_mtime)})
+    return {"outputs": items}
+
+
 @router.post("/api/skillpacks")
 async def upload_skillpack(request: Request, overwrite: bool = False) -> Any:
     """上传技能包 zip：服务端安全解包直接挂载（多文件技能：SKILL.md +

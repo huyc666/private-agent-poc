@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.33.0**（2026-12-05）
+**版本：v0.34.0**（2026-12-05）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,10 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.34.0**：控制台 UI 补齐四期（spec：docs/specs/console-ui-v0.34.0.md）——补上 v0.33.0 收尾时登记的两项「不是纯前端能补」的缺口，新增 2 个**通用页签**，控制台页签 14 → **16 个**：**产出文件**（模型 `save_output_file` 落盘的交付物。此前只有 `GET /api/files/{name:path}` 单文件下载，事后无法盘点；新增只读 `GET /api/outputs`，与 `/api/uploads` 同构分域——`user` 只见本域，`approver`/`admin`/开放模式见全部域且相对名带 `<域>/` 前缀；列文件名/大小/修改时间，下载走 `fetch`+`blob` 带上 Bearer 头；**无删除端点**，模型产出是交付物不是临时文件）；**流程草稿**（文档生成流程的中间产物。此前只能凭草稿 ID 取详情，ID 只出现在生成那一轮对话里；新增只读 `GET /api/orchestration-drafts`，与对话工具同口径——`user` 仅本人域内草稿，`approver`/`admin` 全部域；列草稿 ID/定义名/属主/状态/创建时间，点开看 YAML 原文与角色-工具矩阵，`owner` 可确认/丢弃；`can_confirm`/`can_discard` 由服务端按与详情端点完全相同的判据返回，前端不推断权限；global 域草稿只展示「需在对话里走审批」，不给旁路）。字段一律白名单（不透出 `target_path` 等内部字段），YAML/工具名/错误走 `textContent`。新增 9 个后端用例 + 3 个前端用例。
+
+- **v0.33.0**：控制台 UI 补齐三期（spec：docs/specs/console-ui-v0.33.0.md）——新增 2 个**通用页签**，`server/` 零改动：**会话记录**（`GET /api/sessions?limit=200` + `/{id}/history` + `DELETE /{id}`，列会话 ID/属主/消息数/最后活跃/首条消息，点开回放完整消息与知识库出处，可删除；数据范围交给服务端 ACL——普通用户与审批人只看本人，管理员看全部，**管理员查看他人会话会写通知与审计 `admin_view_session`**；删除不可逆，`confirm()` 文案点明会一并清除消息、模型上下文与挂起审批）、**上传文件**（`GET /api/uploads` + `DELETE /api/uploads/{name}`，列文件名/大小/修改时间，可删除；普通用户只看本域，审批人与管理员看全部域且相对名带 `<域>/` 前缀）。上传页签只做清单与删除：**平台不提供上传件的 HTTP 下载**，需要处理文件时在对话里让模型读取。会话正文与消息一律 `textContent`，路径逐段 `encodeURIComponent`。新增 3 个前端用例（`PUBLIC_TABS` 扩到 5 项）。
 
 - **v0.32.0**：控制台 UI 补齐二期（spec：docs/specs/console-ui-v0.32.0.md）——继续把只有后端端点的能力面接进控制台，新增 3 个**通用页签**（不设 admin-only，按角色裁剪数据），`server/` 零改动：**用量报表**（`GET /api/usage` + `/api/usage/departments`，时间范围 全部/7/30/90 天，5 张汇总卡：调用次数/输入/输出/总 tokens/折算金额，按用户与按部门两张表，部门 CSV 导出走 `fetch`+`blob`；`role=user` 时服务端已强制 `user_id=本人`、部门端点返回 403，前端据此隐藏部门块与导出按钮，不在前端猜角色）；**包市场**（`GET /api/pack-market/index`，列包名/版本/描述/大小/SHA-256 前 12 位，`sha256_status=mismatch` 的条目挂「校验失败」pill 并**禁用下载**，正常条目点下载走 `/api/pack-market/files/{zip}`；空态提示把带 `.sha256` 旁车的 zip 放进 `data/packs_market`）；**流程实例**（`GET /api/workflow-tasks/pending` + `/instances`，我的待办只有 `assigned` 为真才给同意/驳回/提交完成按钮，admin 可见全部但不代签；实例列表带状态 pill 与 `已完成节点/总节点` 进度，点「查看」拉 `/instances/{id}` 渲染 `flow-card` 节点时间线，详情一律 DOM API + `textContent` 防 XSS；开放模式 400 提示「人工任务不可用」）。**顺带修 bug**：审批页签改为 `data-roles="admin,approver"` 显式声明——v0.31.0 靠「没有 admin-only 即对所有角色可见」反推，导致 approver 实际看不到审批页签。新增 5 个用例（`tests/test_console_ui.py` 共 12 例，与 `test_human_centered_ui.py` 合计 21 例）。
 

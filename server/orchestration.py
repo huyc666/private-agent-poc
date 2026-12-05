@@ -3074,6 +3074,49 @@ def discard_draft(draft_id: str, identity: usage.Identity) -> dict:
 
 # ---------------------------------------------------------------- 对话工具
 
+def list_drafts(identity: usage.Identity) -> list[dict]:
+    """结构化草稿清单（GET /api/orchestration-drafts）：与对话工具
+    list_orchestration_drafts 共用作用域与 owner 过滤口径。
+
+    字段走白名单，不整包透传 meta（与 _DRAFT_DETAIL_FIELDS 同取向：不暴露
+    target_path 等服务端绝对路径）。can_confirm / can_discard 与
+    get_draft_detail 同一判据，前端不自行推断权限。
+    """
+    readable_all = identity.role in ("approver", "admin") or not auth.enabled()
+    rows = []
+    for scope in _iter_draft_scopes(identity, readable_all=readable_all):
+        for path in sorted(_draft_dir(scope).glob("*.meta.json")):
+            meta = _read_draft_meta(path)
+            if meta is None:
+                continue
+            if not readable_all and meta.get("owner") != identity.username:
+                continue
+            owner = str(meta.get("owner") or "")
+            status = str(meta.get("status") or "")
+            is_owner = owner == identity.username
+            is_global = scope == "global"
+            rows.append({
+                "draft_id": str(meta.get("draft_id") or ""),
+                "owner": owner,
+                "owner_role": str(meta.get("owner_role") or ""),
+                "scope": str(meta.get("scope") or scope),
+                "definition_name": str(meta.get("definition_name") or ""),
+                "definition_version": str(meta.get("definition_version") or ""),
+                "status": status,
+                "created_at": meta.get("created_at"),
+                "confirmed_at": meta.get("confirmed_at"),
+                "discarded_at": meta.get("discarded_at"),
+                "source_path": str(meta.get("source_path") or ""),
+                "is_global": is_global,
+                "can_confirm": bool(is_owner and not is_global
+                                    and status == "pending"),
+                "can_discard": bool(is_owner and not is_global
+                                    and status != "discarded"),
+            })
+    rows.sort(key=lambda r: r.get("created_at") or 0, reverse=True)
+    return rows[:200]
+
+
 def list_orchestration_drafts() -> str:
     """列出当前身份可见的草稿（user 仅本域；approver/admin 全部域）。"""
     identity = _identity_from_context()
