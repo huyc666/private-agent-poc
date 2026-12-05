@@ -5,8 +5,8 @@
 ## 1. 现状
 
 - 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.31.0**。
-- v0.31.0「控制台 UI 补齐」已完成实现、自动测试（7 例）与浏览器人工验收，工作区含未提交改动（`web/console.html` + 文档 + 新增 spec/测试），待提交。
-- 最近提交：`dfb1bf0` HANDOFF 钉 v0.30.0 提交号；`824a58e` v0.30.0 生产就绪自检；`1efae46` v0.29.0 6.9 系统错误日志；`75b663c` v0.28.0 7.4 沙箱镜像自动构建；`6894df4` v0.27.0 7.2 AD/LDAP 直连；`ccd9a88` v0.26.0 7.1 企业连接器。
+- 工作区**干净**。v0.31.0「控制台 UI 补齐」已提交（`d187a8d`），全量回归 **1454 passed / 28 skipped**（v0.30.0 基线 1447 + 新增 7 例）。
+- 最近提交：`d187a8d` v0.31.0 控制台 UI 补齐；`dfb1bf0` HANDOFF 钉 v0.30.0 提交号；`824a58e` v0.30.0 生产就绪自检；`1efae46` v0.29.0 6.9 系统错误日志；`75b663c` v0.28.0 7.4 沙箱镜像自动构建；`6894df4` v0.27.0 7.2 AD/LDAP 直连；`ccd9a88` v0.26.0 7.1 企业连接器。
 - **`docs/PLAN.md` 全部功能项已交付**（P1–P8 无未完成项）。v0.30.0 / v0.31.0 是 PLAN 之后的生产化加固项。
 - 下一步方向待用户决定：真实企业环境联调（AD/IM/数据库）、日志外送（ELK/Loki）与监控告警、PostgreSQL 迁移实机验证、反向代理 + HTTPS 实机验证、或新需求。
 
@@ -34,7 +34,7 @@
 - 临时工具：`tools/_papcli.py`（login/chat SSE/get），已 gitignore，可直接复用。
 - 临时账号一律用完即 `python tools\manage_users.py revoke <name>`（`PYTHONPATH` 指向项目根）。
 
-## 4. 控制台运维面板（v0.31.0）——已交付（待提交）
+## 4. 控制台运维面板（v0.31.0）——已交付
 
 **设计**：`docs/specs/console-ui-v0.31.0.md`（v1.1，§8 记录实现期决策）。
 
@@ -82,7 +82,7 @@
   - 生产自检页勾「跳过网络探测」后运行：通过 16 / 警告 3 / 失败 4 / 跳过 11，耗时 15 ms，
     红色横幅「自检未通过：4 项失败、3 项警告…」，10 个组标题行与修复提示列齐全。
 
-**待办**：全量回归 → 提交 v0.31.0。
+全量回归 `python -m pytest -q` → **1454 passed / 28 skipped**（830s），已提交 `d187a8d`。
 
 ## 5. 生产就绪自检（v0.30.0）——已交付
 
@@ -146,10 +146,10 @@ body `{"skip_network": false}`（`PreflightRequest` 在 `server/webdeps.py`）�
 
 ## 6. 剩余缺口与下一步
 
-1. **PLAN 功能已全部交付**（v0.29.0 收口），v0.30.0 完成生产化加固第一项。下一步由用户定方向，可选：
+1. **PLAN 功能已全部交付**（v0.29.0 收口），v0.30.0 生产自检 + v0.31.0 控制台 UI 完成生产化加固前两项。下一步由用户定方向，可选：
    - 真实企业环境联调：AD/LDAP（7.2）、IM/数据库连接器（7.1）、包市场远端索引（7.3）。
    - 继续生产化：反向代理 + HTTPS 实机验证、日志外送（ELK/Loki）、监控告警、PostgreSQL 迁移实机验证。
-   - 前端补齐：连接器/沙箱/日志查询/自检目前只有 CLI 与 API，无控制台 UI（各 spec §1.3 明确不做）。
+   - 继续前端：控制台现有 9 个页签（用户/审计/包/连接器/沙箱/日志/自检/审批/记忆），可补领域包在线编辑、连接器 JSON 编辑器、日志实时 tail（v0.31.0 spec §1.3 明确不做）。
 2. 已知边界（未修，登记备查）：
    - 自检不做自动修复、不做持续监控告警、不校验模型回答质量、不改运行时行为（spec §1.3）。
    - 自检的 `llm.reachable` 等网络项在隔离环境需 `--skip-network`，此时结果为 `skip` 而非 `pass`。
@@ -159,14 +159,14 @@ body `{"skip_network": false}`（`PreflightRequest` 在 `server/webdeps.py`）�
    - 人工任务存进程内，重启丢失（进行中流程等满 1 小时 abort）；`申请人所在部门` 占位符仅按发起人部门匹配。
    - 目录直连不做组→角色映射、不做 Kerberos/SSO、不回写目录、不做自动销号、不支持 referral 与多域林；真实 AD 验收待企业环境。
    - 沙箱镜像构建需本机有 docker/kiri 且能访问 pip 源；`SANDBOX_AUTO_BUILD` 默认关闭。
-   - 错误日志不做 ELK/Loki 外送、不做前端查询 UI、不改 uvicorn access log、不做脱敏引擎、不做跨进程聚合。
+   - 错误日志不做 ELK/Loki 外送、不做实时 tail、不改 uvicorn access log、不做脱敏引擎、不做跨进程聚合（查询 UI 已在 v0.31.0 补上）。
    - `audit_log.detail` 只存 traceback 尾部（`audit.log` 截 200 字）；完整栈以 `logs/pap-*.log` 为准。
    - PostgreSQL 模式仅 Linux/macOS（psycopg 异步与 Windows Proactor 不兼容）；Windows 单机用 sqlite + memory checkpointer，自检会给出对应提示。
 
 ## 7. 文档索引
 
 - 计划与进度：`docs/PLAN.md`
-- 规格：`docs/specs/production-preflight-v0.30.0.md`、`docs/specs/6.9-error-log.md`、`docs/specs/7.1-enterprise-connectors.md`、`docs/specs/7.2-ldap-direct.md`、`docs/specs/7.3-pack-market.md`、`docs/specs/7.4-sandbox-image-autobuild.md`、`docs/specs/4.3-doc-to-workflow.md`
+- 规格：`docs/specs/console-ui-v0.31.0.md`、`docs/specs/production-preflight-v0.30.0.md`、`docs/specs/6.9-error-log.md`、`docs/specs/7.1-enterprise-connectors.md`、`docs/specs/7.2-ldap-direct.md`、`docs/specs/7.3-pack-market.md`、`docs/specs/7.4-sandbox-image-autobuild.md`、`docs/specs/4.3-doc-to-workflow.md`
 - 功能/安全/部署/上线：`docs/FEATURES.md`、`docs/SECURITY.md`、`docs/DEPLOYMENT.md`、`docs/PRODUCTION.md`、`docs/PACK_GUIDE.md`
 - 宣传材料：`docs/PROMO.md`
 - 人工验收：`docs/E2E-ACCEPTANCE.md`；项目约定：`AGENTS.md`
@@ -175,6 +175,6 @@ body `{"skip_network": false}`（`PreflightRequest` 在 `server/webdeps.py`）�
 
 先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`。
 
-- 工作区应为干净，HEAD 应为 v0.30.0 提交。若不符，先核对是否有遗留改动。
+- 工作区应为干净，HEAD 应为 `d187a8d`（v0.31.0）。若不符，先核对是否有遗留改动。
 - PLAN 已全部收口 → 向用户确认下一步方向（第 6 节第 1 项）。
 - 任何涉及生产配置的改动，收尾时跑一遍 `python tools/preflight.py` 并核对失败项是否属预期。
