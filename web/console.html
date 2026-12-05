@@ -218,6 +218,18 @@
   .flow-step.is-rejected > .flow-step-dot, .flow-step.is-failed > .flow-step-dot { background: var(--danger); }
   .detail-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .detail-head h3 { font-size: 14.5px; font-weight: 600; }
+  /* ---- 会话记录 / 上传文件（v0.33.0）---- */
+  .msg-list { display: flex; flex-direction: column; gap: 8px; }
+  .msg-row { border: 1px solid var(--border); border-radius: var(--radius-m);
+    background: var(--panel); padding: 10px 14px; }
+  .msg-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 12px; color: var(--dim); margin-bottom: 6px; }
+  .msg-body { white-space: pre-wrap; word-break: break-word; font-size: 13px;
+    line-height: 1.72; color: var(--text); max-height: 360px; overflow: auto; }
+  .msg-cites { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--border);
+    font-size: 12px; color: var(--dim); line-height: 1.7; }
+  .msg-cites .cite-item { display: block; }
+  .msg-cites .cite-doc { color: var(--text); font-weight: 500; }
   /* ---- 登录遮罩（与聊天页同构）---- */
   #loginMask { position: fixed; inset: 0; background: rgba(43, 48, 64, .45);
     backdrop-filter: blur(3px); display: none; align-items: center; justify-content: center; z-index: 40; }
@@ -272,8 +284,10 @@
     <div class="ctabs">
       <span class="ctab active" data-view="view-users" data-admin-only="1" tabindex="0" role="button" aria-label="用户与 Key 管理">用户与 Key 管理</span>
       <span class="ctab" data-view="view-audit" data-admin-only="1" tabindex="0" role="button" aria-label="审计日志">审计日志</span>
+      <span class="ctab" data-view="view-sessions" tabindex="0" role="button" aria-label="会话记录">会话记录</span>
       <span class="ctab" data-view="view-usage" tabindex="0" role="button" aria-label="用量报表">用量报表</span>
       <span class="ctab" data-view="view-packs" data-admin-only="1" tabindex="0" role="button" aria-label="包管理">包管理</span>
+      <span class="ctab" data-view="view-uploads" tabindex="0" role="button" aria-label="上传文件">上传文件</span>
       <span class="ctab" data-view="view-market" tabindex="0" role="button" aria-label="包市场">包市场</span>
       <span class="ctab" data-view="view-instances" tabindex="0" role="button" aria-label="流程实例">流程实例</span>
       <span class="ctab" data-view="view-connectors" data-admin-only="1" tabindex="0" role="button" aria-label="连接器">连接器</span>
@@ -356,6 +370,34 @@
       <div class="foot-note">审计容量上限 10 万条，超限自动裁剪最旧记录；导出 CSV 最多含最近 1000 条。</div>
     </div><!-- /view-audit -->
 
+    <!-- 会话记录（v0.33.0）：会话清单 + 消息回放 + 删除 -->
+    <div class="view" id="view-sessions">
+      <div class="page-head">
+        <h2>会话记录</h2>
+        <p>平台保存的对话历史。普通用户只看到自己的会话，管理员可见全部——<strong>管理员查看他人会话会被记录</strong>（写通知 + 落审计），属主可收到提醒。删除会话会同时清空消息、模型上下文与挂起审批。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="sessionRefresh">刷新</button>
+        <span class="audit-count" id="sessionCount"></span>
+      </div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="会话列表，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>会话 ID</th><th>属主</th><th>消息数</th><th>最后活跃</th>
+                <th>首条消息</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="sessionRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="sessionEmpty" style="display:none">暂无会话<br>在对话页开始一轮对话后刷新</div>
+      </div>
+      <div id="sessionDetail" style="margin-top:16px"></div>
+      <div class="foot-note">列表单次最多 200 条，按最后活跃倒序；详情最多回放 100 条消息。管理员查看他人会话会被记录（通知 + 审计 <code>admin_view_session</code>）。删除不可撤销。</div>
+    </div><!-- /view-sessions -->
+
     <!-- 用量报表（v0.32.0）：总量 + 按用户 + 部门（管理角色） -->
     <div class="view" id="view-usage">
       <div class="page-head">
@@ -435,6 +477,30 @@
       </div>
       <div class="foot-note">停用会立即从 Agent 移除该包的工具/技能/提示词；<strong>停用名单持久化，重启不丢</strong>。状态异常的包须修复后才可启用。</div>
     </div><!-- /view-packs -->
+
+    <!-- 上传文件（v0.33.0）：本机文件资产清单 + 删除 -->
+    <div class="view" id="view-uploads">
+      <div class="page-head">
+        <h2>上传文件</h2>
+        <p>通过对话附件上传的原始文件。普通用户只看到自己域内的文件，审批人与管理员可见全部域（带 <code>&lt;域&gt;/</code> 前缀）。此处只做清单与清理。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="uploadRefresh">刷新</button>
+        <span class="audit-count" id="uploadCount"></span>
+      </div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="上传文件列表，可横向滚动">
+          <table>
+            <thead>
+              <tr><th>文件名</th><th>大小</th><th>修改时间</th><th>操作</th></tr>
+            </thead>
+            <tbody id="uploadRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="uploadEmpty" style="display:none">暂无上传文件<br>在对话页用附件按钮上传后会出现在这里</div>
+      </div>
+      <div class="foot-note">平台<strong>不提供上传件的 HTTP 下载</strong>——需要处理文件时在对话里让模型读取；只有模型产出的文件可在聊天页下载。删除不可撤销。</div>
+    </div><!-- /view-uploads -->
 
     <!-- 包市场（v0.32.0，PLAN 7.3）：内置索引浏览 + 下载 -->
     <div class="view" id="view-market">
@@ -991,7 +1057,9 @@ function switchTab(view) {
   document.querySelectorAll('.view').forEach(v =>
     v.classList.toggle('active', v.id === view));
   if (view === 'view-audit' && !$('auditRows').children.length) loadAudit();
+  if (view === 'view-sessions' && !$('sessionRows').children.length) loadSessions();
   if (view === 'view-packs' && !$('packRows').children.length) loadPacks();
+  if (view === 'view-uploads' && !$('uploadRows').children.length) loadUploads();
   if (view === 'view-usage' && !$('usageUserRows').children.length) loadUsage();
   if (view === 'view-market' && !$('marketRows').children.length) loadMarket();
   if (view === 'view-instances' && !$('instanceRows').children.length) loadInstances();
@@ -1971,6 +2039,184 @@ $('approvalRows').addEventListener('click', async e => {
   }
   toast(btn.dataset.approve === '1' ? '已批准，对应会话将继续执行' : '已拒绝，操作不会执行');
   loadApprovals();   // 决议后状态即时更新（AC6）
+});
+
+/* ================= 会话记录（v0.33.0）：清单 + 回放 + 删除 ================= */
+const ROLE_TEXT = { user: '用户', assistant: '助手', system: '系统' };
+async function loadSessions() {
+  const { ok, status, data } = await api('/api/sessions?limit=200');
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('加载会话列表失败'); return; }
+  renderSessions(data.sessions || []);
+}
+function renderSessions(rows) {
+  const tb = $('sessionRows');
+  tb.innerHTML = '';
+  for (const s of rows) {
+    const first = String(s.first_message || '');
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td class="mono">${esc(s.session_id || '—')}</td>` +
+      `<td>${esc(s.user_id || '—')}</td>` +
+      `<td class="num nowrap">${fmtInt(s.messages)}</td>` +
+      `<td class="nowrap">${fmtTime(s.last_active)}</td>` +
+      `<td class="detail-cell" title="${esc(first)}">${esc(first || '—')}</td>` +
+      `<td><div class="ops">` +
+        `<button class="btn sm" data-session="${esc(s.session_id)}">查看</button>` +
+        `<button class="btn sm danger-text" data-session-del="${esc(s.session_id)}">删除</button>` +
+      `</div></td>`;
+    tb.appendChild(tr);
+  }
+  $('sessionEmpty').style.display = rows.length ? 'none' : 'block';
+  $('sessionCount').textContent = `共 ${rows.length} 个会话（单次上限 200）`;
+}
+function citeText(c) {
+  const doc = String(c.doc || c.kb || '来源');
+  const bits = [];
+  if (c.heading) bits.push(String(c.heading));
+  if (c.sheet) bits.push(`工作表 ${c.sheet}`);
+  if (c.a != null && c.b != null) bits.push(`第 ${c.a}–${c.b} 行`);
+  else if (c.a != null) bits.push(`第 ${c.a} 行`);
+  return bits.length ? `${doc} · ${bits.join(' · ')}` : doc;
+}
+function renderSessionDetail(sessionId, messages) {
+  const box = $('sessionDetail');
+  box.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'detail-head';
+  const title = document.createElement('h3');
+  title.textContent = `会话 ${sessionId} · ${messages.length} 条消息`;
+  const close = document.createElement('button');
+  close.className = 'btn sm ghost';
+  close.textContent = '收起';
+  close.onclick = () => { box.innerHTML = ''; };
+  head.append(title, close);
+  box.appendChild(head);
+
+  const list = document.createElement('div');
+  list.className = 'msg-list';
+  for (const m of messages) {
+    const row = document.createElement('div');
+    row.className = 'msg-row';
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    const role = String(m.role || '');
+    const pill = document.createElement('span');
+    pill.className = 'pill' + (role === 'assistant' ? ' st-ok' : '');
+    pill.textContent = ROLE_TEXT[role] || role || '未知';
+    meta.appendChild(pill);
+    if (m.user_id) {
+      const who = document.createElement('span');
+      who.textContent = m.user_id;
+      meta.appendChild(who);
+    }
+    const when = document.createElement('span');
+    when.textContent = fmtTime(m.ts);
+    meta.appendChild(when);
+    row.appendChild(meta);
+
+    const body = document.createElement('div');
+    body.className = 'msg-body';
+    body.textContent = String(m.content || '');
+    row.appendChild(body);
+
+    const cites = Array.isArray(m.citations) ? m.citations : [];
+    if (cites.length) {
+      const citeBox = document.createElement('div');
+      citeBox.className = 'msg-cites';
+      const label = document.createElement('div');
+      label.textContent = '引用来源';
+      citeBox.appendChild(label);
+      for (const c of cites) {
+        const item = document.createElement('span');
+        item.className = 'cite-item';
+        item.textContent = '· ' + citeText(c);
+        citeBox.appendChild(item);
+      }
+      row.appendChild(citeBox);
+    }
+    list.appendChild(row);
+  }
+  if (!messages.length) {
+    const empty = document.createElement('div');
+    empty.className = 'audit-empty';
+    empty.textContent = '该会话没有消息记录';
+    list.appendChild(empty);
+  }
+  box.appendChild(list);
+}
+async function showSessionDetail(sessionId) {
+  const { ok, status, data } = await api(
+    `/api/sessions/${encodeURIComponent(sessionId)}/history?limit=100`);
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (status === 403) { toast('无权查看该会话'); return; }
+  if (status === 404) { toast('会话不存在或已被删除'); return; }
+  if (!ok) { toast('加载会话内容失败'); return; }
+  renderSessionDetail(data.session_id || sessionId, data.messages || []);
+  $('sessionDetail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+async function deleteSession(sessionId) {
+  const okConfirm = confirm(
+    `确认删除会话 ${sessionId}？\n\n` +
+    '该操作无法恢复：会话的全部消息、模型上下文（checkpoint）与挂起中的审批都会一并清除。');
+  if (!okConfirm) return;
+  const { ok, status } = await api(
+    `/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('删除失败（无权限或会话已不存在）'); return; }
+  toast('会话已删除');
+  $('sessionDetail').innerHTML = '';
+  loadSessions();
+}
+$('sessionRefresh').onclick = loadSessions;
+$('sessionRows').addEventListener('click', e => {
+  const viewBtn = e.target.closest('button[data-session]');
+  const delBtn = e.target.closest('button[data-session-del]');
+  if (viewBtn) showSessionDetail(viewBtn.dataset.session);
+  else if (delBtn) deleteSession(delBtn.dataset.sessionDel);
+});
+
+/* ================= 上传文件（v0.33.0）：清单 + 删除 ================= */
+async function loadUploads() {
+  const { ok, status, data } = await api('/api/uploads');
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('加载上传文件列表失败'); return; }
+  renderUploads(data.uploads || []);
+}
+function uploadPath(name) {
+  // 服务端按 1~2 段路径校验，逐段编码并保留分隔符
+  return String(name || '').split('/').map(encodeURIComponent).join('/');
+}
+function renderUploads(rows) {
+  const tb = $('uploadRows');
+  tb.innerHTML = '';
+  for (const f of rows) {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td class="mono">${esc(f.name || '—')}</td>` +
+      `<td class="num nowrap">${fmtSize(f.size)}</td>` +
+      `<td class="nowrap">${fmtTime(f.mtime)}</td>` +
+      `<td><div class="ops">` +
+        `<button class="btn sm danger-text" data-upload="${esc(f.name)}">删除</button>` +
+      `</div></td>`;
+    tb.appendChild(tr);
+  }
+  $('uploadEmpty').style.display = rows.length ? 'none' : 'block';
+  $('uploadCount').textContent = `共 ${rows.length} 个文件`;
+}
+async function deleteUpload(name) {
+  if (!confirm(`确认删除文件 ${name}？\n\n删除后无法恢复，需要重新上传。`)) return;
+  const { ok, status } = await api('/api/uploads/' + uploadPath(name),
+                                   { method: 'DELETE' });
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('删除失败（无权限或文件已不存在）'); return; }
+  toast('文件已删除');
+  loadUploads();
+}
+$('uploadRefresh').onclick = loadUploads;
+$('uploadRows').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-upload]');
+  if (btn) deleteUpload(btn.dataset.upload);
 });
 
 /* ================= 记忆管理（v0.20.0，PLAN 8.1） ================= */

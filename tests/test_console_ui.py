@@ -1,7 +1,8 @@
-"""控制台 UI 补齐（v0.31.0 / v0.32.0）。
+"""控制台 UI 补齐（v0.31.0 / v0.32.0 / v0.33.0）。
 
 v0.31.0：连接器 / 沙箱 / 系统日志 / 生产自检（admin 专属）。
 v0.32.0：用量报表 / 包市场 / 流程实例（通用页签，按角色裁剪数据）。
+v0.33.0：会话记录 / 上传文件（通用页签，复用既有端点，后端零改动）。
 
 只做静态结构断言：页签与视图存在、无障碍属性齐全、关键端点与函数已接线。
 行为由后端既有用例覆盖，页面逻辑不在 pytest 里跑浏览器。
@@ -22,7 +23,9 @@ NEW_TABS = {
 
 # v0.32.0：不设 data-admin-only，角色差异由后端与页面内隐藏块表达
 PUBLIC_TABS = {
+    "view-sessions": "会话记录",
     "view-usage": "用量报表",
+    "view-uploads": "上传文件",
     "view-market": "包市场",
     "view-instances": "流程实例",
 }
@@ -149,6 +152,45 @@ def test_switch_tab_lazy_loads_new_views():
     source, _ = _page()
     for view in list(NEW_TABS) + list(PUBLIC_TABS):
         assert f"view === '{view}'" in source
+
+
+def test_v033_views_and_endpoints_are_wired():
+    source, soup = _page()
+    for view in ("view-sessions", "view-uploads"):
+        assert view in soup.by_id, f"缺少视图容器 {view}"
+    for endpoint in ("/api/sessions?limit=200", "/api/sessions/",
+                     "/api/uploads"):
+        assert endpoint in source, f"未接线端点 {endpoint}"
+    for fn in ("loadSessions", "renderSessions", "showSessionDetail",
+               "deleteSession", "renderSessionDetail",
+               "loadUploads", "renderUploads", "deleteUpload"):
+        assert f"function {fn}(" in source, f"缺少函数 {fn}"
+
+
+def test_v033_session_delete_is_irreversible_and_audited():
+    source, _ = _page()
+    assert "confirm(" in source
+    # 删除文案必须点明不可逆与覆盖范围（消息 / 模型上下文 / 挂起审批）
+    assert "该操作无法恢复" in source
+    assert "挂起中的审批" in source
+    # 管理员查看他人会话会被记录：页头与 foot-note 都要写明
+    assert source.count("会被记录") >= 2
+    assert "admin_view_session" in source
+
+
+def test_v033_uploads_have_no_download_affordance():
+    source, _ = _page()
+    # 平台没有 uploads 下载端点，页签不得出现下载入口
+    assert "data-upload-dl" not in source
+    assert "不提供上传件的 HTTP 下载" in source
+    # 会话正文与引用来源必须走 textContent（用户可控内容）
+    for marker in ("body.textContent = String(m.content || '');",
+                   "item.textContent = '· ' + citeText(c);",
+                   "title.textContent = `会话 ${sessionId}",
+                   "meta.textContent = bits.join(' · ')"):
+        assert marker in source, f"未走 textContent：{marker}"
+    # 上传件删除路径逐段编码，保留 / 分隔符
+    assert ".split('/').map(encodeURIComponent).join('/')" in source
 
 
 def test_sandbox_rebuild_requires_confirmation():
