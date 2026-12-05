@@ -4,12 +4,12 @@
 
 ## 1. 现状
 
-- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.34.0**（工作区有未提交改动，见本节末）。
+- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.34.0**（已提交 `ba0e399`，工作区干净）。
 - v0.34.0「控制台 UI 补齐四期」= 产出文件 / 流程草稿两个**通用**页签 + 两个只读列表端点。控制台页签 14 → **16 个**。
 - 全量回归 **1474 passed / 28 skipped**（819.75s；v0.33.0 基线 1462 + 后端 9 例 + 前端 3 例）。
-- 最近提交：`f6a3a7f` HANDOFF 钉 v0.33.0；`9865867` v0.33.0 控制台三期；`ff8857f`/`cde0e3c` v0.32.0 与交接；`a8a84c6`/`0adbc29`/`d187a8d` v0.31.0；`824a58e` v0.30.0 生产自检；`1efae46` v0.29.0 6.9 错误日志；`75b663c` v0.28.0 7.4 沙箱自动构建；`6894df4` v0.27.0 7.2 LDAP；`ccd9a88` v0.26.0 7.1 连接器。
+- 最近提交：`ba0e399` v0.34.0 控制台四期；`f6a3a7f` HANDOFF 钉 v0.33.0；`9865867` v0.33.0 控制台三期；`ff8857f`/`cde0e3c` v0.32.0 与交接；`a8a84c6`/`0adbc29`/`d187a8d` v0.31.0；`824a58e` v0.30.0 生产自检；`1efae46` v0.29.0 6.9 错误日志；`75b663c` v0.28.0 7.4 沙箱自动构建；`6894df4` v0.27.0 7.2 LDAP；`ccd9a88` v0.26.0 7.1 连接器。
 - **`docs/PLAN.md` 全部功能项已交付**（P1–P8 无未完成项）。v0.30.0–v0.34.0 是 PLAN 之后的生产化加固项。
-- **未提交改动**（v0.34.0 实现 + 验收已完成，只剩提交）：`server/orchestration.py`、`server/routes/files.py`、`server/routes/orchestration_drafts.py`、`web/console.html`、`tests/test_console_ui.py`、`README.md`、`docs/FEATURES.md`、`docs/DEPLOYMENT.md`；新增 `docs/specs/console-ui-v0.34.0.md`、`tests/test_outputs_drafts_api.py`。
+- v0.34.0 提交内容：`server/orchestration.py`、`server/routes/files.py`、`server/routes/orchestration_drafts.py`、`web/console.html`、`tests/test_console_ui.py`、`README.md`、`docs/FEATURES.md`、`docs/DEPLOYMENT.md`、`docs/HANDOFF.md`；新增 `docs/specs/console-ui-v0.34.0.md`、`tests/test_outputs_drafts_api.py`。
 
 ## 2. 环境与启动
 
@@ -166,7 +166,6 @@ for p in _scope_files(config.OUTPUTS_DIR, scope):
 
 先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`。
 
-- 若工作区仍是 v0.34.0 未提交改动：先核对实现与验收结论（第 4 节），然后提交（建议信息 `v0.34.0: console UI phase 4 (outputs / drafts)`），再补一条 HANDOFF 钉提交号。
-- 工作区干净时 HEAD 应为 v0.34.0 提交或其后的纯文档提交。若不符，先核对是否有遗留改动。
+- 工作区应为干净，HEAD 应为 v0.34.0 提交（`ba0e399`）或其后的纯文档提交。若不符，先核对是否有遗留改动。
 - PLAN 已全部收口 → 向用户确认下一步方向（第 8 节第 2 项）。
 - 任何涉及生产配置的改动，收尾时跑一遍 `python tools/preflight.py` 并核对失败项是否属预期。
