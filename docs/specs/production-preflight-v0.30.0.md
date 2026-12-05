@@ -158,7 +158,8 @@ server.preflight.run(checks=None, network=True)
 ### v1.1（2026-12-05，实现）
 
 - 检查项由 29 条细化为 **34 条**（拆出 `llm.reachable`、`sandbox.auth`、`sandbox.exec_mode`、
-  `db.reachable`、`logs.dir_writable` 等可独立定位的项），分组仍为 9 组。
+  `db.reachable`、`logs.dir_writable` 等可独立定位的项），分组共 10 组（实现期口径更正：
+  原稿误写 9 组，实际为 模型 / 认证 / 密钥 / 领域包 / 沙箱 / 连接器 / 目录 / 数据库 / 日志 / 存储）。
 - 结果模型按 §2.2 落地：`{ok, counts{pass,warn,fail,skip}, checks[], duration_ms}`，
   每条 `{id, group, level, status, title, detail, hint}`。
 - 网络类检查在 `network=False` 时统一 `skip`，不发请求（CLI `--skip-network`）。

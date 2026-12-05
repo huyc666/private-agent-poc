@@ -386,7 +386,7 @@ python tools/preflight.py --only auth.cookie_secure,secrets.pack_signing
 
 退出码：`0` 通过；`1` 有失败项（`--strict` 时警告也算）；`2` 参数错误。
 
-- **34 项检查，分 9 组**：模型（Mock 开关、`LLM_BASE_URL`、上下文窗口、`/v1/models` 可达）、
+- **34 项检查，分 10 组**：模型（Mock 开关、`LLM_BASE_URL`、上下文窗口、`/v1/models` 可达）、
   认证（是否启用、有无 admin、引导管理员、`AUTH_COOKIE_SECURE`、SSO 头与白名单、
   部门头）、密钥（包签名、沙箱令牌、网关 master key、残留 `DEEPSEEK_API_KEY`、
   网关 fallback）、领域包（状态、签名信任、平台包）、沙箱（可达、鉴权、执行模式、
@@ -403,6 +403,15 @@ python tools/preflight.py --only auth.cookie_secure,secrets.pack_signing
   `db.state_backend` 会是警告，属预期）。
 
 ## 四、日常使用：Skills、自定义工具、领域包与企业连接器
+
+**控制台运维面板（v0.31.0）**：`/console` 在「包管理」之后新增四个管理员页签——
+**连接器**（只读注册表：类型/启用/入站/工具/RBAC/描述，顶部显示 `CONNECTORS_ENABLED`
+全局开关）、**沙箱**（执行模式与 `SANDBOX_AUTO_BUILD` 状态；「预演依赖」只生成
+`sandbox/requirements.pack.txt`，「重建镜像」二次确认后调用
+`POST /api/admin/sandbox/rebuild`，会重启 `poc-sandbox`）、**系统日志**（按级别/
+关键字/起止时间过滤 + 50 条分页，traceback 保留换行）、**生产自检**（一键跑 34 项，
+可勾选跳过网络探测，按组展示详情与修复提示）。四个页签均只调用既有端点，不改变
+后端行为；连接器注册表仍以 `connectors/*.json` 为唯一写入点。
 
 **Skills（制作知识/流程）**：聊天里说「创建一个技能：……」，模型生成 SKILL.md
 落盘到 `skills/`；之后任务匹配技能描述时，模型自动 `load_skill` 拉取指令执行。

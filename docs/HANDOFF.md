@@ -4,11 +4,11 @@
 
 ## 1. 现状
 
-- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.30.0**。
-- 工作区**干净**。v0.30.0「生产就绪自检」已提交（`824a58e`）。
-- 最近提交：v0.30.0 生产就绪自检；`1efae46` v0.29.0 6.9 系统错误日志；`75b663c` v0.28.0 7.4 沙箱镜像自动构建；`6894df4` v0.27.0 7.2 AD/LDAP 直连；`ccd9a88` v0.26.0 7.1 企业连接器。
-- **`docs/PLAN.md` 全部功能项已交付**（P1–P8 无未完成项）。v0.30.0 是 PLAN 之后的第一个生产化加固项。
-- 下一步方向待用户决定：真实企业环境联调（AD/IM/数据库）、控制台 UI 补齐（连接器/沙箱/日志/自检）、日志外送（ELK/Loki）与监控告警、或新需求。
+- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.31.0**。
+- v0.31.0「控制台 UI 补齐」已完成实现、自动测试（7 例）与浏览器人工验收，工作区含未提交改动（`web/console.html` + 文档 + 新增 spec/测试），待提交。
+- 最近提交：`dfb1bf0` HANDOFF 钉 v0.30.0 提交号；`824a58e` v0.30.0 生产就绪自检；`1efae46` v0.29.0 6.9 系统错误日志；`75b663c` v0.28.0 7.4 沙箱镜像自动构建；`6894df4` v0.27.0 7.2 AD/LDAP 直连；`ccd9a88` v0.26.0 7.1 企业连接器。
+- **`docs/PLAN.md` 全部功能项已交付**（P1–P8 无未完成项）。v0.30.0 / v0.31.0 是 PLAN 之后的生产化加固项。
+- 下一步方向待用户决定：真实企业环境联调（AD/IM/数据库）、日志外送（ELK/Loki）与监控告警、PostgreSQL 迁移实机验证、反向代理 + HTTPS 实机验证、或新需求。
 
 ## 2. 环境与启动
 
@@ -19,7 +19,7 @@
 - `.env` 沙箱段：`SANDBOX_URL=http://127.0.0.1:9001`、`SANDBOX_TOKEN=<随机串>`、`CUSTOM_TOOLS_EXEC` 留空（→ sandbox）、`SANDBOX_AUTO_BUILD` 未设（→ false）。
 - `AGENT_RECURSION_LIMIT`（默认 60）：单轮 LangGraph 超步上限；超限错误文案提示「把请求拆小」，日志记录最近 12 个工具名。
 - 数据库：`data/state.db`（SQLite；生产可切 PostgreSQL）。根目录遗留 `state.db`、`None`、`cookies.txt` 已 gitignore。
-- 全量回归：`python -m pytest -q`（约 15 分钟；当前基线 **1447 passed / 28 skipped**，v0.30.0 起）。
+- 全量回归：`python -m pytest -q`（约 15 分钟；v0.30.0 基线 **1447 passed / 28 skipped**，v0.31.0 新增 7 例 → 预期 **1454 passed / 28 skipped**）。
 - 容器：本机运行时是 **Kiri** v0.3.0（不用 Docker Desktop）；`kiri` 与 `docker` 命令等价，健康检查 `kiri doctor`。当前 `poc-sandbox` 容器运行中（`127.0.0.1:9001->9000/tcp`），镜像已含 7.4 锁版本依赖。
 - 下载：优先 Mister Download Manager（MCP `mister_download` / CLI `misterdownloadmanager-cli`）。
 - 删目录/删文件：`Remove-Item -Recurse` 与复合 try-catch 会被策略拒绝，用 `python -c "import shutil; shutil.rmtree(r'...')"`。
@@ -34,13 +34,63 @@
 - 临时工具：`tools/_papcli.py`（login/chat SSE/get），已 gitignore，可直接复用。
 - 临时账号一律用完即 `python tools\manage_users.py revoke <name>`（`PYTHONPATH` 指向项目根）。
 
-## 4. 生产就绪自检（v0.30.0）——已交付
+## 4. 控制台运维面板（v0.31.0）——已交付（待提交）
+
+**设计**：`docs/specs/console-ui-v0.31.0.md`（v1.1，§8 记录实现期决策）。
+
+**范围**：只改前端。`server/` 零改动，四个页签全部复用既有端点。`git diff --stat` 仅
+`web/console.html`（+393 行）、`README.md`、`docs/DEPLOYMENT.md`、`docs/FEATURES.md`、
+`docs/HANDOFF.md`、`docs/specs/production-preflight-v0.30.0.md`（分组口径 9→10），
+新增 `docs/specs/console-ui-v0.31.0.md`、`tests/test_console_ui.py`。
+
+**页签顺序**（插在「包管理」与「审批」之间，均 `data-admin-only="1"`）：
+
+```
+用户与 Key 管理 | 审计日志 | 包管理 | 连接器 | 沙箱 | 系统日志 | 生产自检 | 审批 | 记忆管理
+```
+
+| 页签 | `data-view` | 端点 | 行为 |
+| --- | --- | --- | --- |
+| 连接器 | `view-connectors` | `GET /api/connectors` | 只读表格：名称 / 类型 / 状态 / 入站 / 工具 / 角色·部门 / 描述；顶部显示 `CONNECTORS_ENABLED` 全局开关 |
+| 沙箱 | `view-sandbox` | `/api/health` + `POST /api/admin/sandbox/rebuild` | 执行模式与 `sandbox_auto_build` 实时显示；「预演依赖」`dry_run=true`；「重建镜像」`dry_run=false`，先 `confirm()` |
+| 系统日志 | `view-logs` | `GET /api/admin/logs` | 级别（最低级别语义）/ 关键字 / 起止时间过滤，`size=50` 分页，traceback `pre-wrap` 限高滚动，底部列文件与大小 |
+| 生产自检 | `view-preflight` | `POST /api/admin/preflight` | 「运行自检」+「跳过网络探测」；四个 counts pill + 耗时，按 `group` 分组，失败时红色横幅，修复提示单列 |
+
+**实现要点**
+
+- 懒加载：四个页签首次 `switchTab` 才发请求；沙箱状态行复用既有 5 秒 `/api/health` 轮询
+  （新增模块级 `lastHealth` 缓存），不额外发请求。
+- 安全：所有服务端字符串过 `esc()` 再进 `innerHTML`；写操作走 `api()`（自动 Bearer +
+  `X-Requested-With`），401 回登录、403 提示「需要管理员角色」；页面零外部依赖。
+- 无障碍：新 `.ctab` 带 `tabindex="0" role="button" aria-label`，新 `.table-wrap` 带
+  `tabindex="0" aria-label`，由 `tests/test_human_centered_ui.py` 自动守护。
+- `server/errorlog.py:335` 的 `total = len(matched)` 是过滤后真实命中数，前端
+  `Math.ceil(total / size)` 分页语义正确（不需要 `has_more`）。
+
+**验收结果**
+
+- 自动测试：`python -m pytest -q tests/test_console_ui.py tests/test_human_centered_ui.py`
+  → **16 passed**（新增 7 例）。
+- JS 语法：抽出内联脚本后 `node --check` → 通过。
+- 浏览器（`http://127.0.0.1:7100/console`，admin `ui-check-admin`，口令见 `tools/_login.json`）：
+  - 连接器页显示 `db-query`（mcp/停用/无入站）与 `im-notify`（http/停用/入站开启），全局开关「已开启」。
+  - 沙箱页状态行「执行模式：沙箱容器（已隔离） · 启动时自动构建：关」；「预演依赖」返回
+    成功条 + 镜像 `poc-sandbox:latest` + 依赖 0 个 + 清单绝对路径；「重建镜像」弹出 confirm
+    后被取消（**未真跑构建**）。
+  - 系统日志页默认命中 70 条 / 第 1–2 页；切 `ERROR 及以上` 后命中 2 条 CRITICAL（含完整
+    traceback 换行显示），分页变 1/1 且上下页均禁用。
+  - 生产自检页勾「跳过网络探测」后运行：通过 16 / 警告 3 / 失败 4 / 跳过 11，耗时 15 ms，
+    红色横幅「自检未通过：4 项失败、3 项警告…」，10 个组标题行与修复提示列齐全。
+
+**待办**：全量回归 → 提交 v0.31.0。
+
+## 5. 生产就绪自检（v0.30.0）——已交付
 
 **设计**：`docs/specs/production-preflight-v0.30.0.md`（v1.1，§8 记录实现期决策与踩坑）。
 
 **模块**：`server/preflight.py`（新）
 
-- `CHECKS` = `(id, group, level, fn)` 共 **34 项**，分 9 组：
+- `CHECKS` = `(id, group, level, fn)` 共 **34 项**，分 10 组：
   - 模型：`llm.mock` `llm.base_url` `llm.context_window` `llm.reachable`
   - 认证：`auth.enabled` `auth.admin_exists` `auth.bootstrap_admin` `auth.cookie_secure` `auth.sso_whitelist` `auth.dept_header`
   - 密钥：`secrets.pack_signing` `secrets.sandbox_token` `secrets.gateway_master_key` `residual.deepseek_key` `residual.gateway_fallback`

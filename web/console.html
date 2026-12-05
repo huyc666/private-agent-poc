@@ -159,6 +159,19 @@
   .audit-count { color: var(--dim); font-size: 12.5px; align-self: center; margin-left: auto; }
   .audit-empty { text-align: center; color: var(--dim); font-size: 13px; padding: 42px 10px; line-height: 1.7; }
   td.detail-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* ---- 系统日志 / 自检（v0.31.0）---- */
+  td.log-msg { max-width: 640px; }
+  td.log-msg .log-text { white-space: pre-wrap; word-break: break-word; max-height: 180px;
+    overflow: auto; font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+    font-size: 12px; line-height: 1.55; }
+  tr.group-row td { background: #f4f6fb; color: var(--dim); font-size: 12.5px;
+    font-weight: 600; letter-spacing: .3px; }
+  tr.group-row:hover td { background: #f4f6fb; }
+  #sandboxResult pre { background: #f6f8fd; border: 1px solid var(--border);
+    border-radius: var(--radius-s); padding: 10px 12px; font-size: 12px; line-height: 1.6;
+    max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 10px 0 0; }
+  .result-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+  .result-head strong { font-weight: 600; }
   /* ---- 登录遮罩（与聊天页同构）---- */
   #loginMask { position: fixed; inset: 0; background: rgba(43, 48, 64, .45);
     backdrop-filter: blur(3px); display: none; align-items: center; justify-content: center; z-index: 40; }
@@ -214,6 +227,10 @@
       <span class="ctab active" data-view="view-users" data-admin-only="1" tabindex="0" role="button" aria-label="用户与 Key 管理">用户与 Key 管理</span>
       <span class="ctab" data-view="view-audit" data-admin-only="1" tabindex="0" role="button" aria-label="审计日志">审计日志</span>
       <span class="ctab" data-view="view-packs" data-admin-only="1" tabindex="0" role="button" aria-label="包管理">包管理</span>
+      <span class="ctab" data-view="view-connectors" data-admin-only="1" tabindex="0" role="button" aria-label="连接器">连接器</span>
+      <span class="ctab" data-view="view-sandbox" data-admin-only="1" tabindex="0" role="button" aria-label="沙箱">沙箱</span>
+      <span class="ctab" data-view="view-logs" data-admin-only="1" tabindex="0" role="button" aria-label="系统日志">系统日志</span>
+      <span class="ctab" data-view="view-preflight" data-admin-only="1" tabindex="0" role="button" aria-label="生产自检">生产自检</span>
       <span class="ctab" data-view="view-approvals" data-admin-only="1" tabindex="0" role="button" aria-label="审批">审批</span>
       <span class="ctab" data-view="view-memories" tabindex="0" role="button" aria-label="记忆管理">记忆管理</span>
     </div>
@@ -314,6 +331,124 @@
       </div>
       <div class="foot-note">停用会立即从 Agent 移除该包的工具/技能/提示词；<strong>停用名单持久化，重启不丢</strong>。状态异常的包须修复后才可启用。</div>
     </div><!-- /view-packs -->
+
+    <!-- 企业连接器（v0.31.0）：只读注册表视图 -->
+    <div class="view" id="view-connectors">
+      <div class="page-head">
+        <h2>企业连接器</h2>
+        <p>连接器把企业系统（IM、数据库、工单等）接成 Agent 可调用的工具，并支持外部系统反向触发一轮对话。注册表是 <code>connectors/&lt;name&gt;.json</code>，改 <code>enabled</code> 后下一轮对话热加载。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="connectorRefresh">刷新</button>
+        <span class="audit-count" id="connectorCount"></span>
+      </div>
+      <div id="connectorGlobal" class="foot-note" style="margin-top:0;margin-bottom:12px"></div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="连接器列表，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>名称</th><th>类型</th><th>状态</th><th>入站</th>
+                <th>工具</th><th>可用角色 · 部门</th><th>描述</th>
+              </tr>
+            </thead>
+            <tbody id="connectorRows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="foot-note">入站开启的连接器会暴露 <code>POST /api/connectors/inbound/&lt;name&gt;</code>，须配 HMAC 共享密钥，否则一律 503 拒绝。出站工具与普通工具同口径：受角色/部门 RBAC 约束，可声明审批门。</div>
+    </div><!-- /view-connectors -->
+
+    <!-- 代码沙箱（v0.31.0）：状态 + 依赖预演 + 镜像重建 -->
+    <div class="view" id="view-sandbox">
+      <div class="page-head">
+        <h2>代码沙箱</h2>
+        <p>自定义工具与领域包工具默认在隔离容器内执行。领域包声明 <code>requires_modules</code> 后，这里可把全部已启用包的依赖汇总成清单并重建镜像。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="sandboxDryRun">预演依赖</button>
+        <button class="btn" id="sandboxRebuild">重建镜像</button>
+        <span class="audit-count" id="sandboxMode"></span>
+      </div>
+      <div class="warn-strip" id="sandboxHint" style="margin-top:0">重建会重新拉取 pip 依赖并重启 <code>poc-sandbox</code> 容器，期间工具调用短暂中断。生产环境请在维护窗口执行。</div>
+      <div id="sandboxResult"></div>
+      <div class="card" style="margin-top:12px">
+        <div class="table-wrap" tabindex="0" aria-label="沙箱依赖清单，可横向滚动">
+          <table>
+            <thead><tr><th>Python 模块</th><th>声明它的领域包</th></tr></thead>
+            <tbody id="sandboxModuleRows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="foot-note">依赖只来自 <code>pack.yaml</code> 的 <code>requires_modules</code>；清单写在 <code>sandbox/requirements.pack.txt</code>。未声明依赖的包不需要重建。</div>
+    </div><!-- /view-sandbox -->
+
+    <!-- 系统日志（v0.31.0，PLAN 6.9）：按级别/关键字/时间查询 -->
+    <div class="view" id="view-logs">
+      <div class="page-head">
+        <h2>系统日志</h2>
+        <p>读取按日切分的本地日志文件（<code>logs/pap-YYYYMMDD.log</code>，默认保留 7 天）。级别为「最低级别」——选 ERROR 会包含 CRITICAL。</p>
+      </div>
+      <div class="audit-filters">
+        <div class="af"><label>级别</label>
+          <select id="logLevel">
+            <option value="">全部</option>
+            <option value="INFO">INFO 及以上</option>
+            <option value="WARNING">WARNING 及以上</option>
+            <option value="ERROR">ERROR 及以上</option>
+            <option value="CRITICAL">仅 CRITICAL</option>
+          </select>
+        </div>
+        <div class="af"><label>关键字</label><input id="logKeyword" placeholder="如 traceback 片段" maxlength="200"></div>
+        <div class="af"><label>起始时间</label><input id="logSince" type="datetime-local"></div>
+        <div class="af"><label>结束时间</label><input id="logUntil" type="datetime-local"></div>
+        <button class="btn primary" id="logQuery">查询</button>
+        <button class="btn" id="logReset">重置</button>
+        <span class="audit-count" id="logCount"></span>
+      </div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="系统日志，可横向滚动">
+          <table>
+            <thead><tr><th>时间</th><th>级别</th><th>来源</th><th>请求 ID</th><th>消息</th></tr></thead>
+            <tbody id="logRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="logEmpty" style="display:none">暂无匹配日志<br>调整过滤条件或点击重置后再试</div>
+      </div>
+      <div class="toolbar" style="margin-top:12px">
+        <button class="btn" id="logPrev">← 上一页</button>
+        <button class="btn" id="logNext">下一页 →</button>
+        <span class="audit-count" id="logPage"></span>
+      </div>
+      <div class="foot-note" id="logFiles"></div>
+    </div><!-- /view-logs -->
+
+    <!-- 生产自检（v0.31.0）：34 项只读检查 -->
+    <div class="view" id="view-preflight">
+      <div class="page-head">
+        <h2>生产自检</h2>
+        <p>上线前把「配了但没配对」的问题一次性暴露：模型接入、身份认证、密钥、领域包、沙箱、连接器、目录、数据库、日志与存储。只读，不改任何配置。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="preflightRun">运行自检</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--dim)">
+          <input type="checkbox" id="preflightSkipNetwork" style="width:auto"> 跳过网络探测
+        </label>
+        <span class="audit-count" id="preflightCount"></span>
+      </div>
+      <div id="preflightSummary" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+      <div class="danger-strip" id="preflightBanner" style="display:none"></div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="自检结果，可横向滚动">
+          <table>
+            <thead><tr><th>状态</th><th>检查项</th><th>详情</th><th>修复提示</th></tr></thead>
+            <tbody id="preflightRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="preflightEmpty">尚未运行。点击「运行自检」开始（含网络探测时会额外耗时数秒）。</div>
+      </div>
+      <div class="foot-note">自检失败不是服务故障：结果体固定返回 <code>ok / counts / checks</code>，由调用方按 <code>ok</code> 判定。命令行等价入口 <code>python tools/preflight.py</code>。</div>
+    </div><!-- /view-preflight -->
 
     <div class="view" id="view-approvals">
       <div class="page-head">
@@ -509,6 +644,7 @@ let apiKey = '';   // 仅 pak- Key 在内存（刷新即失）；pat- 会话在 
 let me = null;   // {username, role, department}
 let lastLoadedUser = null;   // v0.17.29 修复问题4：仅身份（含角色）变化时重建视图，
                              // 避免 health 5s 轮询销毁行内编辑框/弹窗
+let lastHealth = null;   // v0.31.0：沙箱页复用 health 的执行模式与自动构建开关
 function authHdr(extra) {
   const h = Object.assign({}, extra || {});
   if (apiKey) h['Authorization'] = 'Bearer ' + apiKey;
@@ -579,6 +715,7 @@ async function checkHealth() {
     const h = await r.json();
     status.textContent = h.mode === 'mock' ? '演示模式' : '已连接';
     status.className = 'badge online';
+    lastHealth = h;
     if (h.auth_enabled && !h.identity) {        // 未登录 → 登录遮罩
       // 登录框已打开时不重复弹（与 index.html 同一教训：否则 5s 轮询
       // 每轮抢一次焦点、清一次错误提示——用户正输密码时焦点被跳回用户名框）
@@ -605,6 +742,7 @@ async function checkHealth() {
       else if (isUser) { switchTab('view-memories'); loadMemories(); }
       else { switchTab('view-approvals'); loadApprovals(); }
     }
+    renderSandboxMode();   // 沙箱页状态随 health 轮询刷新（v0.31.0）
   } catch (e) {
     status.textContent = '服务离线，每 5 秒自动重连';
     status.className = 'badge offline';
@@ -672,6 +810,10 @@ function switchTab(view) {
     v.classList.toggle('active', v.id === view));
   if (view === 'view-audit' && !$('auditRows').children.length) loadAudit();
   if (view === 'view-packs' && !$('packRows').children.length) loadPacks();
+  if (view === 'view-connectors' && !$('connectorRows').children.length) loadConnectors();
+  if (view === 'view-sandbox') renderSandboxMode();
+  if (view === 'view-logs' && !$('logRows').children.length) loadLogs();
+  if (view === 'view-preflight' && !$('preflightRows').children.length) showPreflightIdle();
   if (view === 'view-approvals' && !$('approvalRows').children.length) loadApprovals();
   if (view === 'view-memories' && !$('memoryRows').children.length) loadMemories();
 }
@@ -991,6 +1133,257 @@ $('packRows').addEventListener('click', async e => {
   toast(btn.dataset.toggle === 'disable' ? `「${name}」已停用` : `「${name}」已启用`);
   loadPacks();   // 列表即时反映（AC2）
 });
+
+/* ================= 企业连接器（v0.31.0）：只读注册表 ================= */
+async function loadConnectors() {
+  const { ok, status, data } = await api('/api/connectors');
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('加载连接器列表失败'); return; }
+  renderConnectors(data.connectors || [], data.enabled !== false);
+}
+function renderConnectors(rows, globalEnabled) {
+  const tb = $('connectorRows');
+  tb.innerHTML = '';
+  for (const c of rows) {
+    const typePill = c.type === 'http'
+      ? '<span class="pill role-admin">http</span>'
+      : '<span class="pill">mcp</span>';
+    const roles = (c.allowed_roles || []).join('、') || '全部角色';
+    const depts = (c.allowed_departments || []).join('、');
+    const scope = depts ? `${roles} · ${depts}` : roles;
+    const tools = (c.tools || []).join('、') || '—';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><span class="uname">${esc(c.name)}</span></td>` +
+      `<td>${typePill}</td>` +
+      `<td>${c.enabled
+        ? '<span class="pill st-ok">已启用</span>'
+        : '<span class="pill st-revoked">已停用</span>'}</td>` +
+      `<td>${c.inbound
+        ? '<span class="pill st-expired">入站开启</span>'
+        : '<span class="muted">—</span>'}</td>` +
+      `<td class="detail-cell" title="${esc(tools)}">${esc(tools)}</td>` +
+      `<td class="detail-cell" title="${esc(scope)}">${esc(scope)}</td>` +
+      `<td class="detail-cell" title="${esc(c.description)}">${esc(c.description || '—')}</td>`;
+    tb.appendChild(tr);
+  }
+  $('connectorCount').textContent = `共 ${rows.length} 个连接器`;
+  $('connectorGlobal').innerHTML = globalEnabled
+    ? '全局开关 <strong style="color:var(--success)">已开启</strong>（CONNECTORS_ENABLED=true）'
+    : '全局开关 <strong style="color:var(--danger)">已关闭</strong>（CONNECTORS_ENABLED=false，所有连接器均不加载）';
+}
+$('connectorRefresh').onclick = loadConnectors;
+
+/* ================= 代码沙箱（v0.31.0）：状态 + 依赖预演 + 重建 ================= */
+const EXEC_MODE_TEXT = {
+  local: '主进程直跑（无隔离）',
+  sandbox: '沙箱容器（已隔离）',
+  'sandbox-down': '沙箱不可达（工具不可用）',
+  auto: '自动（沙箱优先，不可达回退主进程）',
+};
+function renderSandboxMode() {
+  if (!$('sandboxMode')) return;
+  if (!lastHealth) { $('sandboxMode').textContent = '执行模式：—'; return; }
+  const mode = lastHealth.custom_tools_exec || '—';
+  const auto = lastHealth.sandbox_auto_build ? '开' : '关';
+  $('sandboxMode').textContent =
+    `执行模式：${EXEC_MODE_TEXT[mode] || mode} · 启动时自动构建：${auto}`;
+}
+async function runSandboxRebuild(dryRun) {
+  if (!dryRun) {
+    const okGo = confirm('重建沙箱镜像会重新拉取 pip 依赖并重启 poc-sandbox 容器，期间工具调用会短暂中断。继续？');
+    if (!okGo) return;
+  }
+  const btn = dryRun ? $('sandboxDryRun') : $('sandboxRebuild');
+  btn.disabled = true;
+  const { ok, status, data } = await api('/api/admin/sandbox/rebuild', {
+    method: 'POST',
+    body: JSON.stringify({ dry_run: !!dryRun, recreate: true })
+  });
+  btn.disabled = false;
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (status === 403) { toast('需要管理员角色'); return; }
+  renderSandboxResult(data);
+  if (!ok) { toast(data.message || '沙箱操作失败'); return; }
+  toast(dryRun ? '依赖清单已生成（未构建）' : '沙箱镜像已重建');
+}
+function renderSandboxResult(d) {
+  const box = $('sandboxResult');
+  const good = d.status === 'ok';
+  const strip = good ? 'warn-strip' : 'danger-strip';
+  const head = good
+    ? `<span class="pill st-ok">成功</span>`
+    : `<span class="pill st-revoked">失败</span>`;
+  const mods = d.modules || [];
+  let html = `<div class="${strip}" style="margin-top:0">` +
+    `<div class="result-head">${head}<strong>${esc(d.message || '')}</strong></div>` +
+    `<div style="margin-top:6px">镜像 <code>${esc(d.image || '—')}</code> · ` +
+    `依赖 ${mods.length} 个 · 清单 <code>${esc(d.requirements_file || '—')}</code></div>` +
+    `</div>`;
+  if (d.output) {
+    const tail = String(d.output).slice(-4000);
+    html += `<pre>${esc(tail)}</pre>`;
+  }
+  box.innerHTML = html;
+  const tb = $('sandboxModuleRows');
+  tb.innerHTML = '';
+  const declared = d.declared_by || {};
+  for (const m of mods) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><code>${esc(m)}</code></td>` +
+      `<td class="detail-cell" title="${esc((declared[m] || []).join('、'))}">` +
+      `${esc((declared[m] || []).join('、') || '—')}</td>`;
+    tb.appendChild(tr);
+  }
+}
+$('sandboxDryRun').onclick = () => runSandboxRebuild(true);
+$('sandboxRebuild').onclick = () => runSandboxRebuild(false);
+
+/* ================= 系统日志（v0.31.0，PLAN 6.9） ================= */
+let logPage = 1;
+const LOG_LEVEL_PILL = {
+  CRITICAL: 'pill st-revoked', ERROR: 'pill st-revoked',
+  WARNING: 'pill st-expired', INFO: 'pill',
+};
+function fmtMs(ms) {
+  if (!ms) return '—';
+  const d = new Date(ms);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ` +
+    `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function logParamTime(id) {
+  const v = $(id).value;
+  if (!v) return 0;
+  const t = new Date(v).getTime();
+  return isNaN(t) ? 0 : t;
+}
+async function loadLogs(page) {
+  if (typeof page === 'number') logPage = Math.max(1, page);
+  const params = new URLSearchParams();
+  if ($('logLevel').value) params.set('level', $('logLevel').value);
+  if ($('logKeyword').value.trim()) params.set('q', $('logKeyword').value.trim());
+  const since = logParamTime('logSince');
+  const until = logParamTime('logUntil');
+  if (since) params.set('since', String(since));
+  if (until) params.set('until', String(until));
+  params.set('page', String(logPage));
+  params.set('size', '50');
+  const { ok, status, data } = await api('/api/admin/logs?' + params.toString());
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (status === 403) { toast('需要管理员角色'); return; }
+  if (!ok) { toast('查询系统日志失败'); return; }
+  renderLogs(data);
+}
+function renderLogs(d) {
+  const rows = d.items || [];
+  const tb = $('logRows');
+  tb.innerHTML = '';
+  for (const r of rows) {
+    const cls = LOG_LEVEL_PILL[r.level] || 'pill';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td class="nowrap">${fmtMs(r.ts)}</td>` +
+      `<td><span class="${cls}">${esc(r.level || '—')}</span></td>` +
+      `<td class="nowrap">${esc(r.logger || '—')}</td>` +
+      `<td class="nowrap"><code style="font-size:11.5px">${esc(r.request_id || '—')}</code></td>` +
+      `<td class="log-msg"><div class="log-text">${esc(r.message || '')}</div></td>`;
+    tb.appendChild(tr);
+  }
+  const total = d.total || 0;
+  const size = d.size || 50;
+  const pages = Math.max(1, Math.ceil(total / size));
+  $('logCount').textContent = `命中 ${total} 条`;
+  $('logPage').textContent = `第 ${d.page || 1} / ${pages} 页`;
+  $('logPrev').disabled = (d.page || 1) <= 1;
+  $('logNext').disabled = (d.page || 1) >= pages;
+  $('logEmpty').style.display = rows.length ? 'none' : 'block';
+  const files = d.files || [];
+  $('logFiles').textContent = files.length
+    ? '日志文件：' + files.map(f => `${f.name}（${Math.round(f.size / 1024)} KB）`).join('、')
+    : '当前没有日志文件（LOG_FILE_ENABLED 是否开启？）';
+}
+$('logQuery').onclick = () => loadLogs(1);
+$('logReset').onclick = () => {
+  $('logLevel').value = ''; $('logKeyword').value = '';
+  $('logSince').value = ''; $('logUntil').value = '';
+  loadLogs(1);
+};
+$('logPrev').onclick = () => { if (logPage > 1) loadLogs(logPage - 1); };
+$('logNext').onclick = () => loadLogs(logPage + 1);
+$('logKeyword').onkeydown = e => { if (e.key === 'Enter') loadLogs(1); };
+
+/* ================= 生产自检（v0.31.0）：34 项只读检查 ================= */
+const PREFLIGHT_PILL = {
+  pass: 'pill st-ok', warn: 'pill st-expired',
+  fail: 'pill st-revoked', skip: 'pill',
+};
+const PREFLIGHT_TEXT = { pass: '通过', warn: '警告', fail: '失败', skip: '跳过' };
+const PREFLIGHT_GROUP = {
+  模型: '模型与网关', 认证: '认证与身份', 密钥: '密钥与残留配置',
+  领域包: '领域包', 沙箱: '代码沙箱', 连接器: '企业连接器',
+  目录: '目录服务', 数据库: '数据库与持久化', 日志: '系统日志', 存储: '存储路径',
+};
+function showPreflightIdle() {
+  $('preflightEmpty').style.display = 'block';
+}
+async function runPreflight() {
+  const btn = $('preflightRun');
+  btn.disabled = true;
+  $('preflightCount').textContent = '运行中…';
+  const { ok, status, data } = await api('/api/admin/preflight', {
+    method: 'POST',
+    body: JSON.stringify({ skip_network: $('preflightSkipNetwork').checked })
+  });
+  btn.disabled = false;
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (status === 403) { toast('需要管理员角色'); return; }
+  if (!ok) { $('preflightCount').textContent = ''; toast('运行自检失败'); return; }
+  renderPreflight(data);
+}
+function renderPreflight(d) {
+  const c = d.counts || {};
+  const summary = $('preflightSummary');
+  summary.innerHTML = ['pass', 'warn', 'fail', 'skip'].map(k =>
+    `<span class="${PREFLIGHT_PILL[k]}" style="font-size:12.5px;padding:4px 12px">` +
+    `${PREFLIGHT_TEXT[k]} ${esc(c[k] || 0)}</span>`).join('') +
+    `<span class="pill" style="font-size:12.5px;padding:4px 12px">耗时 ${esc(d.duration_ms || 0)} ms</span>`;
+  $('preflightCount').textContent = d.ok ? '结论：通过' : '结论：未通过';
+  const banner = $('preflightBanner');
+  if (d.ok) {
+    banner.style.display = 'none';
+  } else {
+    banner.style.display = '';
+    banner.textContent = `自检未通过：${c.fail || 0} 项失败、${c.warn || 0} 项警告，请按「修复提示」逐项处理后重跑。`;
+  }
+  const tb = $('preflightRows');
+  tb.innerHTML = '';
+  const groups = [];
+  const byGroup = new Map();
+  for (const item of d.checks || []) {
+    if (!byGroup.has(item.group)) { byGroup.set(item.group, []); groups.push(item.group); }
+    byGroup.get(item.group).push(item);
+  }
+  for (const g of groups) {
+    const head = document.createElement('tr');
+    head.className = 'group-row';
+    head.innerHTML = `<td colspan="4">${esc(PREFLIGHT_GROUP[g] || g)}（${byGroup.get(g).length} 项）</td>`;
+    tb.appendChild(head);
+    for (const item of byGroup.get(g)) {
+      const tr = document.createElement('tr');
+      tr.innerHTML =
+        `<td><span class="${PREFLIGHT_PILL[item.status] || 'pill'}">` +
+        `${esc(PREFLIGHT_TEXT[item.status] || item.status)}</span></td>` +
+        `<td><span class="uname">${esc(item.title || item.id)}</span><br>` +
+        `<span class="muted" style="font-size:11.5px">${esc(item.id)}</span></td>` +
+        `<td class="detail-cell" title="${esc(item.detail || '')}">${esc(item.detail || '—')}</td>` +
+        `<td class="detail-cell" title="${esc(item.hint || '')}">${esc(item.hint || '—')}</td>`;
+      tb.appendChild(tr);
+    }
+  }
+  $('preflightEmpty').style.display = (d.checks || []).length ? 'none' : 'block';
+}
+$('preflightRun').onclick = runPreflight;
 
 // ---- 审批面板（PLAN 3.2）：列表 + 决议（admin/approver，AC5-AC7）----
 const APPROVAL_PILL = {
