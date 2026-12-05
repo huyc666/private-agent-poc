@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.31.0**（2026-12-05）
+**版本：v0.32.0**（2026-12-05）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.32.0**：控制台 UI 补齐二期（spec：docs/specs/console-ui-v0.32.0.md）——继续把只有后端端点的能力面接进控制台，新增 3 个**通用页签**（不设 admin-only，按角色裁剪数据），`server/` 零改动：**用量报表**（`GET /api/usage` + `/api/usage/departments`，时间范围 全部/7/30/90 天，5 张汇总卡：调用次数/输入/输出/总 tokens/折算金额，按用户与按部门两张表，部门 CSV 导出走 `fetch`+`blob`；`role=user` 时服务端已强制 `user_id=本人`、部门端点返回 403，前端据此隐藏部门块与导出按钮，不在前端猜角色）；**包市场**（`GET /api/pack-market/index`，列包名/版本/描述/大小/SHA-256 前 12 位，`sha256_status=mismatch` 的条目挂「校验失败」pill 并**禁用下载**，正常条目点下载走 `/api/pack-market/files/{zip}`；空态提示把带 `.sha256` 旁车的 zip 放进 `data/packs_market`）；**流程实例**（`GET /api/workflow-tasks/pending` + `/instances`，我的待办只有 `assigned` 为真才给同意/驳回/提交完成按钮，admin 可见全部但不代签；实例列表带状态 pill 与 `已完成节点/总节点` 进度，点「查看」拉 `/instances/{id}` 渲染 `flow-card` 节点时间线，详情一律 DOM API + `textContent` 防 XSS；开放模式 400 提示「人工任务不可用」）。**顺带修 bug**：审批页签改为 `data-roles="admin,approver"` 显式声明——v0.31.0 靠「没有 admin-only 即对所有角色可见」反推，导致 approver 实际看不到审批页签。新增 5 个用例（`tests/test_console_ui.py` 共 12 例，与 `test_human_centered_ui.py` 合计 21 例）。
 
 - **v0.31.0**：控制台 UI 补齐（spec：docs/specs/console-ui-v0.31.0.md）——v0.26–v0.30 的四项能力此前只有 CLI 与 HTTP 入口，FDE 现场要手抄 curl。控制台新增 4 个页签，全部复用既有端点、不改后端：**连接器**（`GET /api/connectors`，展示全局开关、类型 http/mcp、启用与入站状态、工具清单、角色·部门 RBAC、描述，只读）；**沙箱**（`/api/health` 的 `custom_tools_exec` 与 `sandbox_auto_build` 实时状态，加「预演依赖」`dry_run=true` 与「重建镜像」`dry_run=false`，后者带二次确认并明示会重启 `poc-sandbox` 容器，结果区列出模块 → 声明包与构建输出）；**系统日志**（`GET /api/admin/logs`，级别/关键字/起止时间过滤 + 50 条分页，traceback 用 `pre-wrap` 保留换行并限高滚动，底部列出日志文件与大小）；**生产自检**（`POST /api/admin/preflight`，可选「跳过网络」，四个 counts pill + 按 10 组分组的结果表，失败时红色横幅，修复提示单列）。新增 7 个用例守护页签/视图/无障碍属性/端点接线；`tests/test_human_centered_ui.py` 的 `.ctab` 与 `.table-wrap` 三属性约束对新增元素自动生效。
 

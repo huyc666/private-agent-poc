@@ -81,6 +81,10 @@
   .pill.st-ok { color: var(--success); border-color: var(--success-border); background: var(--success-bg); }
   .pill.st-expired { color: var(--warning); border-color: var(--warning-border); background: var(--warning-bg); }
   .pill.st-revoked { color: var(--danger); border-color: var(--danger-border); background: var(--danger-bg); }
+  .pill.st-running { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
+  .pill.st-waiting { color: var(--warning); border-color: var(--warning-border); background: var(--warning-bg); }
+  .pill.st-done { color: var(--success); border-color: var(--success-border); background: var(--success-bg); }
+  .pill.st-bad { color: var(--danger); border-color: var(--danger-border); background: var(--danger-bg); }
   .muted { color: var(--dim); }
   .nowrap { white-space: nowrap; }
   .ops { display: flex; gap: 2px; flex-wrap: nowrap; }
@@ -172,6 +176,48 @@
     max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 10px 0 0; }
   .result-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
   .result-head strong { font-weight: 600; }
+  /* ---- 用量报表 / 包市场 / 流程实例（v0.32.0）---- */
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px; margin-bottom: 14px; }
+  .stat { background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius-m); padding: 12px 14px; }
+  .stat .k { color: var(--dim); font-size: 12px; }
+  .stat .v { font-size: 19px; font-weight: 600; margin-top: 4px;
+    font-variant-numeric: tabular-nums; }
+  td.mono { font-family: "Cascadia Code", Consolas, "Courier New", monospace; font-size: 12px; }
+  .subhead { font-size: 13.5px; font-weight: 600; margin: 18px 0 8px; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  /* 流程节点时间线（移植自聊天页，配色对齐控制台 token） */
+  .flow-card { border: 1px solid var(--border); border-radius: var(--radius-m);
+    background: var(--panel); padding: 14px 18px; }
+  .flow-card summary { cursor: pointer; color: var(--text); font-size: 13.5px;
+    font-weight: 600; user-select: none; }
+  .flow-instance-meta { margin-top: 6px; color: var(--dim); font-size: 12px; line-height: 1.7; }
+  .flow-steps { margin: 12px 0 2px; padding: 0; list-style: none; }
+  .flow-step { position: relative; padding: 0 0 14px 20px; border-left: 2px solid var(--border); }
+  .flow-step:last-child { border-left-color: transparent; padding-bottom: 2px; }
+  .flow-step-dot { position: absolute; left: -7px; top: 4px; width: 10px; height: 10px;
+    border-radius: 50%; background: #c3ccc7; border: 2px solid var(--panel); box-sizing: content-box; }
+  .flow-step-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline;
+    font-size: 13px; font-weight: 600; color: var(--text); }
+  .flow-step-meta { margin-top: 3px; color: var(--dim); font-size: 12px; line-height: 1.65; }
+  .flow-step-detail { margin-top: 6px; white-space: pre-wrap; word-break: break-word;
+    font-size: 12.5px; line-height: 1.7; color: var(--text); background: var(--panel-2);
+    border: 1px solid var(--border); border-radius: var(--radius-s);
+    padding: 8px 10px; max-height: 240px; overflow: auto; }
+  .flow-status { font-size: 11.5px; font-weight: 500; border-radius: 999px;
+    padding: 1px 8px; background: var(--panel-2); color: var(--dim); }
+  .flow-status-running { background: var(--accent-bg); color: var(--accent); }
+  .flow-status-waiting { background: var(--warning-bg); color: var(--warning); }
+  .flow-status-approved, .flow-status-completed { background: var(--success-bg); color: var(--success); }
+  .flow-status-rejected, .flow-status-failed, .flow-status-aborted {
+    background: var(--danger-bg); color: var(--danger); }
+  .flow-step.is-waiting > .flow-step-dot { background: var(--warning-strong); }
+  .flow-step.is-running > .flow-step-dot { background: var(--accent); }
+  .flow-step.is-approved > .flow-step-dot, .flow-step.is-completed > .flow-step-dot { background: var(--success); }
+  .flow-step.is-rejected > .flow-step-dot, .flow-step.is-failed > .flow-step-dot { background: var(--danger); }
+  .detail-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .detail-head h3 { font-size: 14.5px; font-weight: 600; }
   /* ---- 登录遮罩（与聊天页同构）---- */
   #loginMask { position: fixed; inset: 0; background: rgba(43, 48, 64, .45);
     backdrop-filter: blur(3px); display: none; align-items: center; justify-content: center; z-index: 40; }
@@ -226,12 +272,15 @@
     <div class="ctabs">
       <span class="ctab active" data-view="view-users" data-admin-only="1" tabindex="0" role="button" aria-label="用户与 Key 管理">用户与 Key 管理</span>
       <span class="ctab" data-view="view-audit" data-admin-only="1" tabindex="0" role="button" aria-label="审计日志">审计日志</span>
+      <span class="ctab" data-view="view-usage" tabindex="0" role="button" aria-label="用量报表">用量报表</span>
       <span class="ctab" data-view="view-packs" data-admin-only="1" tabindex="0" role="button" aria-label="包管理">包管理</span>
+      <span class="ctab" data-view="view-market" tabindex="0" role="button" aria-label="包市场">包市场</span>
+      <span class="ctab" data-view="view-instances" tabindex="0" role="button" aria-label="流程实例">流程实例</span>
       <span class="ctab" data-view="view-connectors" data-admin-only="1" tabindex="0" role="button" aria-label="连接器">连接器</span>
       <span class="ctab" data-view="view-sandbox" data-admin-only="1" tabindex="0" role="button" aria-label="沙箱">沙箱</span>
       <span class="ctab" data-view="view-logs" data-admin-only="1" tabindex="0" role="button" aria-label="系统日志">系统日志</span>
       <span class="ctab" data-view="view-preflight" data-admin-only="1" tabindex="0" role="button" aria-label="生产自检">生产自检</span>
-      <span class="ctab" data-view="view-approvals" data-admin-only="1" tabindex="0" role="button" aria-label="审批">审批</span>
+      <span class="ctab" data-view="view-approvals" data-roles="admin,approver" tabindex="0" role="button" aria-label="审批">审批</span>
       <span class="ctab" data-view="view-memories" tabindex="0" role="button" aria-label="记忆管理">记忆管理</span>
     </div>
     <div class="view active" id="view-users">
@@ -307,6 +356,61 @@
       <div class="foot-note">审计容量上限 10 万条，超限自动裁剪最旧记录；导出 CSV 最多含最近 1000 条。</div>
     </div><!-- /view-audit -->
 
+    <!-- 用量报表（v0.32.0）：总量 + 按用户 + 部门（管理角色） -->
+    <div class="view" id="view-usage">
+      <div class="page-head">
+        <h2>用量报表</h2>
+        <p>模型调用次数、Token 消耗与折算金额。普通用户只能看到本人数据；部门维度仅管理角色可见。金额按模型单价折算，未配置单价的调用不计入金额。</p>
+      </div>
+      <div class="audit-filters">
+        <div class="af"><label>时间范围</label>
+          <select id="usageDays">
+            <option value="0">全部</option>
+            <option value="7">近 7 天</option>
+            <option value="30">近 30 天</option>
+            <option value="90">近 90 天</option>
+          </select>
+        </div>
+        <button class="btn primary" id="usageRefresh">刷新</button>
+        <button class="btn" id="usageExport">导出部门 CSV</button>
+        <span class="audit-count" id="usageCount"></span>
+      </div>
+      <div class="stat-grid" id="usageStats"></div>
+      <div class="subhead">按用户</div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="按用户用量，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>用户</th><th>调用次数</th><th>输入 tokens</th><th>输出 tokens</th>
+                <th>总 tokens</th><th>总金额（元）</th>
+              </tr>
+            </thead>
+            <tbody id="usageUserRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="usageUserEmpty" style="display:none">暂无调用记录</div>
+      </div>
+      <div id="usageDeptBlock">
+        <div class="subhead">按部门</div>
+        <div class="card">
+          <div class="table-wrap" tabindex="0" aria-label="按部门用量，可横向滚动">
+            <table>
+              <thead>
+                <tr>
+                  <th>部门</th><th>调用次数</th><th>输入 tokens</th><th>输出 tokens</th>
+                  <th>总 tokens</th><th>总金额（元）</th>
+                </tr>
+              </thead>
+              <tbody id="usageDeptRows"></tbody>
+            </table>
+          </div>
+          <div class="audit-empty" id="usageDeptEmpty" style="display:none">暂无部门数据</div>
+        </div>
+      </div>
+      <div class="foot-note">数据来自 <code>usage.db</code> 的调用流水，按 <code>api_users</code> 当前部门映射聚合（调岗即时反映）。导出的 CSV 带 UTF-8 BOM，Excel 直接打开不乱码。</div>
+    </div><!-- /view-usage -->
+
     <div class="view" id="view-packs">
       <div class="page-head">
         <h2>包管理</h2>
@@ -331,6 +435,77 @@
       </div>
       <div class="foot-note">停用会立即从 Agent 移除该包的工具/技能/提示词；<strong>停用名单持久化，重启不丢</strong>。状态异常的包须修复后才可启用。</div>
     </div><!-- /view-packs -->
+
+    <!-- 包市场（v0.32.0，PLAN 7.3）：内置索引浏览 + 下载 -->
+    <div class="view" id="view-market">
+      <div class="page-head">
+        <h2>包市场</h2>
+        <p>内置索引目录里已发布的领域包。下载 zip 后由 Agent 安装（安装本身需要审批）；此处只做浏览与取包，不解压、不安装。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="marketRefresh">刷新</button>
+        <span class="audit-count" id="marketCount"></span>
+      </div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="包市场索引，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>包名</th><th>版本</th><th>描述</th><th>大小</th>
+                <th>SHA-256</th><th>下载</th>
+              </tr>
+            </thead>
+            <tbody id="marketRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="marketEmpty" style="display:none">索引目录为空<br>把带 <code>.sha256</code> 旁车的 zip 放进 <code>data/packs_market</code> 后刷新</div>
+      </div>
+      <div class="foot-note">索引条目须带 <code>&lt;文件名&gt;.sha256</code> 旁车且摘要一致；摘要不符的条目会标为「校验失败」并隐藏版本信息，此时不要下载安装。</div>
+    </div><!-- /view-market -->
+
+    <!-- 流程实例（v0.32.0，PLAN 4.x）：实例列表 + 节点进度 + 待办处置 -->
+    <div class="view" id="view-instances">
+      <div class="page-head">
+        <h2>流程实例</h2>
+        <p>多角色编排与流程触发的执行记录。普通用户只看自己发起或参与的实例，管理员可见全量。人工节点的待办可在此直接处理，也可在对话里完成。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="instanceRefresh">刷新</button>
+        <span class="audit-count" id="instanceCount"></span>
+      </div>
+      <div class="subhead">我的待办</div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="待办人工任务，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>流程</th><th>节点</th><th>说明</th><th>创建时间</th>
+                <th>归属</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="pendingRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="pendingEmpty" style="display:none">当前没有待办人工任务</div>
+      </div>
+      <div class="subhead">实例列表</div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="流程实例列表，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>实例</th><th>定义</th><th>状态</th><th>发起人</th>
+                <th>进度</th><th>开始时间</th><th>结束时间</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="instanceRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="instanceEmpty" style="display:none">暂无流程实例<br>多角色编排执行后会自动留痕</div>
+      </div>
+      <div id="instanceDetail" style="margin-top:16px"></div>
+      <div class="foot-note">实例与节点状态来自 <code>workflow_instances</code>；待办任务只存在于进程内，服务重启后未完成的人工节点会由流程侧判定超时。</div>
+    </div><!-- /view-instances -->
 
     <!-- 企业连接器（v0.31.0）：只读注册表视图 -->
     <div class="view" id="view-connectors">
@@ -725,7 +900,8 @@ async function checkHealth() {
     me = h.identity || { username: 'anonymous', role: 'admin', department: '' };
     $('loginMask').classList.remove('open');
     $('userBadge').textContent = me.username;
-    // Q1 按角色渲染：admin 全部页签；approver 仅「审批」；user 仅「记忆管理」（v0.20.0）
+    // Q1 按角色渲染：admin 全部页签；approver「审批」+ 通用页签；
+    // user「记忆管理」+ 通用页签（v0.32.0：通用页签显式列出，不再靠 admin-only 反推）
     const isAdmin = me.role === 'admin';
     const isUser = me.role === 'user';
     $('denyBox').style.display = 'none';
@@ -733,8 +909,14 @@ async function checkHealth() {
     $('roleBadge').textContent = isAdmin ? '管理员' : (isUser ? '用户' : '审批人');
     $('roleBadge').style.display = '';
     $('mainView').style.display = '';
-    document.querySelectorAll('.ctab').forEach(t =>
-      t.style.display = (isAdmin || !t.dataset.adminOnly || (isUser && t.dataset.view === 'view-memories')) ? '' : 'none');
+    document.querySelectorAll('.ctab').forEach(t => {
+      const roles = (t.dataset.roles || '').split(',').filter(Boolean);
+      const allowed = roles.length
+        ? roles.includes(me.role)
+        : (isAdmin || !t.dataset.adminOnly
+           || (isUser && t.dataset.view === 'view-memories'));
+      t.style.display = allowed ? '' : 'none';
+    });
     const identityKey = me.username + ':' + me.role;   // 身份或角色变化都重建视图
     if (lastLoadedUser !== identityKey) {
       lastLoadedUser = identityKey;
@@ -810,6 +992,9 @@ function switchTab(view) {
     v.classList.toggle('active', v.id === view));
   if (view === 'view-audit' && !$('auditRows').children.length) loadAudit();
   if (view === 'view-packs' && !$('packRows').children.length) loadPacks();
+  if (view === 'view-usage' && !$('usageUserRows').children.length) loadUsage();
+  if (view === 'view-market' && !$('marketRows').children.length) loadMarket();
+  if (view === 'view-instances' && !$('instanceRows').children.length) loadInstances();
   if (view === 'view-connectors' && !$('connectorRows').children.length) loadConnectors();
   if (view === 'view-sandbox') renderSandboxMode();
   if (view === 'view-logs' && !$('logRows').children.length) loadLogs();
@@ -1173,6 +1358,351 @@ function renderConnectors(rows, globalEnabled) {
     : '全局开关 <strong style="color:var(--danger)">已关闭</strong>（CONNECTORS_ENABLED=false，所有连接器均不加载）';
 }
 $('connectorRefresh').onclick = loadConnectors;
+
+/* ================= 用量报表（v0.32.0）：总量 / 按用户 / 按部门 ================= */
+function fmtInt(n) {
+  return Number(n || 0).toLocaleString('zh-CN');
+}
+function fmtCost(v) {
+  const n = Number(v || 0);
+  return n ? n.toFixed(4) : '0';
+}
+function usageDaysParam() {
+  const days = parseInt($('usageDays').value, 10);
+  return Number.isFinite(days) && days > 0 ? days : 0;
+}
+function usageStat(label, value, hint) {
+  return `<div class="stat"><div class="k">${esc(label)}</div>` +
+    `<div class="v">${esc(value)}</div>` +
+    (hint ? `<div class="k" style="margin-top:4px">${esc(hint)}</div>` : '') + '</div>';
+}
+async function loadUsage() {
+  const days = usageDaysParam();
+  const q = days ? `?days=${days}` : '';
+  const [total, dept] = await Promise.all([
+    api('/api/usage' + q),
+    api('/api/usage/departments' + q),
+  ]);
+  if (total.status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!total.ok) { toast('加载用量报表失败'); return; }
+  // 部门视图对 user 角色是 403：隐藏整块与导出按钮，不做任何降级猜测
+  const deptAllowed = dept.ok && dept.data && Array.isArray(dept.data.by_department);
+  $('usageDeptBlock').style.display = deptAllowed ? '' : 'none';
+  $('usageExport').style.display = deptAllowed ? '' : 'none';
+  renderUsage(total.data || {}, deptAllowed ? dept.data.by_department : []);
+}
+function renderUsage(summary, departments) {
+  const t = summary.total || {};
+  const scope = usageDaysParam() ? `近 ${usageDaysParam()} 天` : '全部时间';
+  $('usageStats').innerHTML =
+    usageStat('调用次数', fmtInt(t.calls), scope) +
+    usageStat('输入 tokens', fmtInt(t.prompt_tokens), scope) +
+    usageStat('输出 tokens', fmtInt(t.completion_tokens), scope) +
+    usageStat('总 tokens', fmtInt(t.total_tokens), scope) +
+    usageStat('折算金额（元）', fmtCost(t.total_cost), '未配单价的调用不计入');
+
+  const users = summary.by_user || [];
+  const ub = $('usageUserRows');
+  ub.innerHTML = '';
+  for (const u of users) {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><span class="uname">${esc(u.user_id || '—')}</span></td>` +
+      `<td class="num">${fmtInt(u.calls)}</td>` +
+      `<td class="num">${fmtInt(u.prompt_tokens)}</td>` +
+      `<td class="num">${fmtInt(u.completion_tokens)}</td>` +
+      `<td class="num">${fmtInt(u.total_tokens)}</td>` +
+      `<td class="num">${fmtCost(u.total_cost)}</td>`;
+    ub.appendChild(tr);
+  }
+  $('usageUserEmpty').style.display = users.length ? 'none' : 'block';
+
+  const db = $('usageDeptRows');
+  db.innerHTML = '';
+  for (const d of departments) {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><span class="uname">${esc(d.department || '未分配')}</span></td>` +
+      `<td class="num">${fmtInt(d.calls)}</td>` +
+      `<td class="num">${fmtInt(d.prompt_tokens)}</td>` +
+      `<td class="num">${fmtInt(d.completion_tokens)}</td>` +
+      `<td class="num">${fmtInt(d.total_tokens)}</td>` +
+      `<td class="num">${fmtCost(d.total_cost)}</td>`;
+    db.appendChild(tr);
+  }
+  $('usageDeptEmpty').style.display = departments.length ? 'none' : 'block';
+  $('usageCount').textContent = `${scope} · ${users.length} 个用户`;
+}
+$('usageDays').onchange = loadUsage;
+$('usageRefresh').onclick = loadUsage;
+$('usageExport').onclick = () => {
+  const days = usageDaysParam();
+  const url = '/api/usage/departments.csv' + (days ? `?days=${days}` : '');
+  fetch(url, { headers: authHdr() }).then(r => {
+    if (!r.ok) throw new Error(r.status);
+    // 文件名以服务端 Content-Disposition 为准（本地时区日期，避免 UTC 跨日偏差）
+    const cd = r.headers.get('Content-Disposition') || '';
+    const m = /filename="?([^";]+)"?/i.exec(cd);
+    return r.blob().then(b => ({ b, name: m ? m[1] : '' }));
+  }).then(({ b, name }) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = name || `usage-departments-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }).catch(() => toast('导出失败（需要管理角色，或登录已过期）'));
+};
+
+/* ================= 包市场（v0.32.0）：索引浏览 + 取包 ================= */
+function fmtSize(n) {
+  const v = Number(n || 0);
+  if (v >= 1024 * 1024) return `${(v / 1024 / 1024).toFixed(1)} MB`;
+  if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`;
+  return `${v} B`;
+}
+async function loadMarket() {
+  const { ok, status, data } = await api('/api/pack-market/index');
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('加载包市场索引失败'); return; }
+  renderMarket(data.packages || []);
+}
+function renderMarket(packages) {
+  const tb = $('marketRows');
+  tb.innerHTML = '';
+  for (const p of packages) {
+    const bad = p.sha256_status === 'mismatch';
+    const digest = String(p.sha256 || '');
+    const short = digest ? `${digest.slice(0, 12)}…` : '—';
+    const ops = bad
+      ? '<span class="muted" style="font-size:12px">校验失败，禁止下载</span>'
+      : `<button class="btn sm" data-zip="${esc(p.zip)}" data-name="${esc(p.name)}">下载</button>`;
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><span class="uname">${esc(p.name || '—')}</span>` +
+      (bad ? ' <span class="pill st-revoked">校验失败</span>' : '') + '</td>' +
+      `<td>${esc(p.version || '—')}</td>` +
+      `<td class="detail-cell" title="${esc(p.description)}">${esc(p.description || '—')}</td>` +
+      `<td class="num nowrap">${fmtSize(p.size)}</td>` +
+      `<td class="mono" title="${esc(digest)}">${esc(short)}</td>` +
+      `<td><div class="ops">${ops}</div></td>`;
+    tb.appendChild(tr);
+  }
+  $('marketEmpty').style.display = packages.length ? 'none' : 'block';
+  $('marketCount').textContent = `共 ${packages.length} 个包`;
+}
+$('marketRefresh').onclick = loadMarket;
+$('marketRows').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-zip]');
+  if (!btn) return;
+  const zip = btn.dataset.zip;
+  btn.disabled = true;
+  fetch('/api/pack-market/files/' + encodeURIComponent(zip), { headers: authHdr() })
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+    .then(b => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = zip;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast(`已下载 ${zip}`);
+    })
+    .catch(() => toast('下载失败（无权限或文件已移除）'))
+    .finally(() => { btn.disabled = false; });
+});
+
+/* ================= 流程实例（v0.32.0）：待办处置 + 节点时间线 ================= */
+const FLOW_STATUS_TEXT = {
+  pending: '未开始', running: '处理中', waiting: '等待处理',
+  approved: '已同意', completed: '已完成', rejected: '已驳回',
+  failed: '失败', aborted: '已中止'
+};
+const INSTANCE_PILL = {
+  running: ['st-running', '进行中'], completed: ['st-done', '已完成'],
+  rejected: ['st-bad', '已驳回'], failed: ['st-bad', '失败'],
+  aborted: ['st-expired', '已中止']
+};
+function flowStatusText(status) {
+  return FLOW_STATUS_TEXT[status] || status || '未知';
+}
+function flowDecisionText(decision) {
+  return ({ approve: '同意', reject: '驳回', submit: '提交完成' })[decision] || '';
+}
+function stepBrief(step) {
+  const text = String((step && (step.description || step.step_id)) || '').trim();
+  if (!text) return '当前步骤';
+  const first = text.split(/[，,、；;。\n]/).map(s => s.trim()).filter(Boolean)[0] || text;
+  return first.length > 48 ? `${first.slice(0, 48)}…` : first;
+}
+async function loadInstances() {
+  const [pending, instances] = await Promise.all([
+    api('/api/workflow-tasks/pending'),
+    api('/api/workflow-tasks/instances?limit=50'),
+  ]);
+  if (pending.status === 401 || instances.status === 401) {
+    apiKey = ''; showLogin('凭据无效，请重新登录'); return;
+  }
+  if (pending.status === 400 || instances.status === 400) {
+    toast('开放模式无用户体系，人工任务不可用'); return;
+  }
+  if (!instances.ok) { toast('加载流程实例失败'); return; }
+  renderPending(pending.ok ? pending.data.tasks || [] : []);
+  renderInstances(instances.data.instances || []);
+}
+function renderPending(tasks) {
+  const tb = $('pendingRows');
+  tb.innerHTML = '';
+  for (const t of tasks) {
+    const ops = t.assigned
+      ? '<button class="btn sm" data-task="' + esc(t.task_id) + '" data-action="approve">同意</button>' +
+        '<button class="btn sm ghost danger-text" data-task="' + esc(t.task_id) + '" data-action="reject">驳回</button>' +
+        '<button class="btn sm ghost" data-task="' + esc(t.task_id) + '" data-action="submit">提交完成</button>'
+      : '<span class="muted" style="font-size:12px">非本人任务</span>';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><span class="uname">${esc(t.workflow_name || '流程')}</span></td>` +
+      `<td class="detail-cell" title="${esc(t.step_id)}">${esc(t.step_description || t.step_id)}</td>` +
+      `<td class="detail-cell" title="${esc(t.request)}">${esc(t.request || '—')}</td>` +
+      `<td class="nowrap">${fmtTime(t.created_at)}</td>` +
+      `<td>${t.assigned ? '<span class="pill st-ok">本人</span>' : '<span class="muted">他人</span>'}</td>` +
+      `<td><div class="ops">${ops}</div></td>`;
+    tb.appendChild(tr);
+  }
+  $('pendingEmpty').style.display = tasks.length ? 'none' : 'block';
+}
+function renderInstances(flows) {
+  const tb = $('instanceRows');
+  tb.innerHTML = '';
+  for (const f of flows) {
+    const [cls, text] = INSTANCE_PILL[f.status] || ['', f.status || '未知'];
+    const done = (f.steps || []).filter(s =>
+      ['completed', 'approved', 'rejected', 'failed'].includes(s.status)).length;
+    const progress = `${done}/${f.total_steps || (f.steps || []).length}`;
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td class="mono">${esc(f.instance_id || '—')}</td>` +
+      `<td class="detail-cell" title="${esc(f.definition_name)}">${esc(f.definition_name || '—')}</td>` +
+      `<td><span class="pill ${cls}">${esc(text)}</span></td>` +
+      `<td>${esc(f.initiator || '—')}${f.department ? ` <span class="muted">· ${esc(f.department)}</span>` : ''}</td>` +
+      `<td class="num nowrap">${esc(progress)}</td>` +
+      `<td class="nowrap">${fmtTime(f.started_at)}</td>` +
+      `<td class="nowrap">${fmtTime(f.finished_at)}</td>` +
+      `<td><button class="btn sm ghost" data-instance="${esc(f.instance_id)}">查看</button></td>`;
+    tb.appendChild(tr);
+  }
+  $('instanceEmpty').style.display = flows.length ? 'none' : 'block';
+  $('instanceCount').textContent = `共 ${flows.length} 个实例`;
+}
+function renderFlowCard(flow) {
+  const box = $('instanceDetail');
+  box.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'detail-head';
+  const title = document.createElement('h3');
+  title.textContent = `${flow.definition_name || '流程'} · ${flowStatusText(flow.status)}`;
+  const close = document.createElement('button');
+  close.className = 'btn sm ghost';
+  close.textContent = '收起';
+  close.onclick = () => { box.innerHTML = ''; };
+  head.append(title, close);
+  box.appendChild(head);
+
+  const card = document.createElement('details');
+  card.className = 'flow-card';
+  card.open = true;
+  const summary = document.createElement('summary');
+  summary.textContent = `实例 ${flow.instance_id || '未知'}`;
+  card.appendChild(summary);
+
+  const meta = document.createElement('div');
+  meta.className = 'flow-instance-meta';
+  const bits = [
+    `发起人 ${flow.initiator || '未知'}${flow.department ? `（${flow.department}）` : ''}`,
+    flow.started_at ? `开始 ${fmtTime(flow.started_at)}` : '',
+    flow.finished_at ? `结束 ${fmtTime(flow.finished_at)}` : '',
+    flow.trigger_source ? `触发 ${flow.trigger_source}` : '',
+  ].filter(Boolean);
+  if (flow.current_step && flow.current_step.step_id) {
+    bits.push(`当前：${stepBrief(flow.current_step)}`);
+  }
+  meta.textContent = bits.join(' · ');
+  card.appendChild(meta);
+
+  if (flow.error) {
+    const err = document.createElement('div');
+    err.className = 'flow-step-detail';
+    err.textContent = String(flow.error);
+    card.appendChild(err);
+  }
+
+  const list = document.createElement('ol');
+  list.className = 'flow-steps';
+  for (const step of (flow.steps || [])) {
+    const status = step.status || 'pending';
+    const item = document.createElement('li');
+    item.className = `flow-step is-${status}`;
+    const dot = document.createElement('span');
+    dot.className = 'flow-step-dot';
+    const title = document.createElement('div');
+    title.className = 'flow-step-title';
+    const name = document.createElement('span');
+    name.textContent = `${step.step_index || ''}. ${step.description || step.step_id || '步骤'}`;
+    const pill = document.createElement('span');
+    pill.className = `flow-status flow-status-${status}`;
+    pill.textContent = flowStatusText(status);
+    title.append(name, pill);
+    const info = document.createElement('div');
+    info.className = 'flow-step-meta';
+    const rows = [`角色：${step.role_name || step.role_id || '未指定'}`];
+    if (step.actor) rows.push(`处理人：${step.actor}`);
+    if (step.assignees && step.assignees.length) {
+      rows.push(`${status === 'waiting' ? '等待' : '候选人'}：${step.assignees.join('、')}`);
+    }
+    if (step.decision) rows.push(`决定：${flowDecisionText(step.decision) || step.decision}`);
+    if (step.updated_at) rows.push(`更新：${fmtTime(step.updated_at)}`);
+    info.textContent = rows.join(' · ');
+    item.append(dot, title, info);
+    const detail = String(step.detail || '').trim();
+    if (detail) {
+      const pre = document.createElement('div');
+      pre.className = 'flow-step-detail';
+      pre.textContent = detail;
+      item.appendChild(pre);
+    }
+    list.appendChild(item);
+  }
+  card.appendChild(list);
+  box.appendChild(card);
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+async function showInstanceDetail(instanceId) {
+  const { ok, status, data } = await api(
+    '/api/workflow-tasks/instances/' + encodeURIComponent(instanceId));
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast(data.detail || '加载实例详情失败'); return; }
+  renderFlowCard(data);
+}
+async function completeTask(taskId, action) {
+  const label = { approve: '同意', reject: '驳回', submit: '提交完成' }[action] || action;
+  if (!confirm(`确认对任务 ${taskId} 执行「${label}」？`)) return;
+  const { ok, status, data } = await api(
+    `/api/workflow-tasks/${encodeURIComponent(taskId)}/complete`,
+    { method: 'POST', body: JSON.stringify({ action, comment: '', attachments: [] }) });
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast(data.detail || data.error || '操作失败'); return; }
+  toast(`已${label}`);
+  loadInstances();
+}
+$('instanceRefresh').onclick = loadInstances;
+$('pendingRows').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-task]');
+  if (!btn) return;
+  completeTask(btn.dataset.task, btn.dataset.action);
+});
+$('instanceRows').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-instance]');
+  if (!btn) return;
+  showInstanceDetail(btn.dataset.instance);
+});
 
 /* ================= 代码沙箱（v0.31.0）：状态 + 依赖预演 + 重建 ================= */
 const EXEC_MODE_TEXT = {

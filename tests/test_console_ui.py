@@ -1,4 +1,7 @@
-"""控制台 UI 补齐（v0.31.0）：连接器 / 沙箱 / 系统日志 / 生产自检。
+"""控制台 UI 补齐（v0.31.0 / v0.32.0）。
+
+v0.31.0：连接器 / 沙箱 / 系统日志 / 生产自检（admin 专属）。
+v0.32.0：用量报表 / 包市场 / 流程实例（通用页签，按角色裁剪数据）。
 
 只做静态结构断言：页签与视图存在、无障碍属性齐全、关键端点与函数已接线。
 行为由后端既有用例覆盖，页面逻辑不在 pytest 里跑浏览器。
@@ -15,6 +18,13 @@ NEW_TABS = {
     "view-sandbox": "沙箱",
     "view-logs": "系统日志",
     "view-preflight": "生产自检",
+}
+
+# v0.32.0：不设 data-admin-only，角色差异由后端与页面内隐藏块表达
+PUBLIC_TABS = {
+    "view-usage": "用量报表",
+    "view-market": "包市场",
+    "view-instances": "流程实例",
 }
 
 
@@ -51,6 +61,23 @@ def test_new_console_tabs_exist_and_are_admin_only():
         assert tab.get("role") == "button"
 
 
+def test_public_tabs_are_visible_to_every_role():
+    _, soup = _page()
+    tabs = {e.get("data-view"): e
+            for e in soup.elements if "ctab" in e.get("class", "").split()}
+    for view, label in PUBLIC_TABS.items():
+        tab = tabs[view]
+        assert "data-admin-only" not in tab, f"{view} 不应仅限 admin"
+        assert "data-roles" not in tab, f"{view} 应对所有角色可见"
+        assert tab.get("aria-label") == label
+        assert tab.get("tabindex") == "0"
+        assert tab.get("role") == "button"
+    # approver 需要显式放行审批页签：通用页签去掉 admin-only 后，
+    # 「没有 admin-only 即对非 admin 可见」的旧推导不再适用。
+    assert tabs["view-approvals"].get("data-roles") == "admin,approver"
+    assert "data-admin-only" not in tabs["view-approvals"]
+
+
 def test_new_console_views_have_scrollable_table_regions():
     _, soup = _page()
     for view in NEW_TABS:
@@ -74,9 +101,53 @@ def test_console_scripts_wire_new_endpoints():
         assert f"function {fn}(" in source
 
 
+def test_v032_views_and_endpoints_are_wired():
+    source, soup = _page()
+    for view in PUBLIC_TABS:
+        assert view in soup.by_id, f"缺少视图容器 {view}"
+    for endpoint in ("/api/usage", "/api/usage/departments",
+                     "/api/usage/departments.csv",
+                     "/api/pack-market/index", "/api/pack-market/files/",
+                     "/api/workflow-tasks/pending",
+                     "/api/workflow-tasks/instances"):
+        assert endpoint in source, f"未接线端点 {endpoint}"
+    for fn in ("loadUsage", "renderUsage", "loadMarket", "renderMarket",
+               "loadInstances", "renderInstances", "renderFlowCard",
+               "showInstanceDetail", "completeTask"):
+        assert f"function {fn}(" in source, f"缺少函数 {fn}"
+
+
+def test_v032_usage_export_and_dept_block_are_role_aware():
+    source, soup = _page()
+    # 部门块与导出按钮默认存在，user 角色下由 403 响应隐藏（服务端是唯一判据）
+    assert soup.by_id["usageDeptBlock"] is not None
+    assert soup.by_id["usageExport"] is not None
+    assert "$('usageDeptBlock').style.display = deptAllowed ? '' : 'none';" in source
+    assert "$('usageExport').style.display = deptAllowed ? '' : 'none';" in source
+    # 导出文件名取服务端 Content-Disposition，避免 toISOString() 的 UTC 跨日偏差
+    assert "r.headers.get('Content-Disposition')" in source
+    assert "a.download = name ||" in source
+
+
+def test_v032_market_hides_download_when_digest_mismatch():
+    source, _ = _page()
+    assert "p.sha256_status === 'mismatch'" in source
+    assert "校验失败，禁止下载" in source
+
+
+def test_v032_flow_card_uses_text_content_not_inner_html():
+    source, _ = _page()
+    # 流程节点含用户可控文本（说明、处理人），必须走 textContent
+    for marker in ("title.textContent = `${flow.definition_name",
+                   "info.textContent = rows.join(' · ');",
+                   "err.textContent = String(flow.error);"):
+        assert marker in source
+    assert "confirm(`确认对任务 ${taskId} 执行「${label}」？`)" in source
+
+
 def test_switch_tab_lazy_loads_new_views():
     source, _ = _page()
-    for view in NEW_TABS:
+    for view in list(NEW_TABS) + list(PUBLIC_TABS):
         assert f"view === '{view}'" in source
 
 
