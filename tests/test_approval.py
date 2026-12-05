@@ -149,12 +149,13 @@ def test_mark_executed_idempotent():
 def test_mark_abandoned_respects_grace():
     aid = _create()
     approval.resolve(aid, True, role="admin")
-    # 决议时间 1s 前：宽限 300s → 不判丢失（正在执行的长任务不误伤）
+    # v0.35.0 口径：approved 未执行 = 待执行队列，即便超宽限也不 abandoned
     assert approval.mark_abandoned(grace=300) == 0
-    # 决议时间 1000s 前：超出宽限 → abandoned（批准了但没人执行）
+    # 后台 worker 明确失败（resume_state='failed'）才转 abandoned
     conn = sqlite3.connect(config.STATE_DB)
-    conn.execute("UPDATE approvals SET decided = ? WHERE aid = ?",
-                 (time.time() - 1000, aid))
+    conn.execute(
+        "UPDATE approvals SET decided = ?, resume_state = 'failed' WHERE aid = ?",
+        (time.time() - 1000, aid))
     conn.commit()
     conn.close()
     assert approval.mark_abandoned(grace=300) == 1
@@ -165,10 +166,13 @@ def test_mark_abandoned_respects_grace():
 def test_cleanup_stale_expires_pending_and_abandons_approved():
     a1, a2 = _create(), _create()
     approval.resolve(a2, True, role="admin")
-    # a2 决议时间推到宽限之外
+    # a1：pending 超过 APPROVAL_TTL + grace；a2：后台执行失败且决议时间在宽限之外
     conn = sqlite3.connect(config.STATE_DB)
-    conn.execute("UPDATE approvals SET decided = ? WHERE aid = ?",
-                 (time.time() - 1000, a2))
+    conn.execute("UPDATE approvals SET created = ? WHERE aid = ?",
+                 (time.time() - (config.APPROVAL_TTL + 1000), a1))
+    conn.execute(
+        "UPDATE approvals SET decided = ?, resume_state = 'failed' WHERE aid = ?",
+        (time.time() - 1000, a2))
     conn.commit()
     conn.close()
     n = approval.cleanup_stale(grace=300)

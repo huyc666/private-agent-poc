@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import approval, audit
+from server import approval, approval_worker, audit
 from server.webdeps import ApproveRequest, _acl_identity
 
 logger = logging.getLogger(__name__)
@@ -38,6 +38,10 @@ async def approve(req: ApproveRequest, request: Request) -> Any:
         audit.log(u["username"], u["role"],
                   "审批通过" if req.approve else "审批驳回",
                   target=req.approval_id)
+        if req.approve:
+            # v0.35.0：唤醒后台 worker 认领并 resume 中断现场。不在此协程里
+            # 直接 resume——HTTP 请求不该承担长任务（工具可能跑满 120 秒）。
+            approval_worker.wake()
         return {"ok": True}
     if result == "forbidden":
         return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)

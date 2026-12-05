@@ -478,6 +478,11 @@ async def deliver_inbound(name: str, text: str, session_id: str = "",
                     gen = await asyncio.to_thread(sessions.fence_value, sid)
                     if gen is None:
                         return {"status": "error", "error": "会话已删除"}
+                    # 与 chat 路径同口径：挂起中的审批现场不能被新消息覆盖
+                    # （v0.35.0 起挂起窗口从 120s 拉长到 APPROVAL_TTL，风险面变大）。
+                    if await asyncio.to_thread(approval.has_open_approval, sid):
+                        return {"status": "error",
+                                "error": "本会话有未完成的审批操作，请先处理后再发送"}
                     ok = await asyncio.to_thread(
                         sessions.append_fenced, sid, gen, owner, "user", text)
                     if not ok:
@@ -492,7 +497,7 @@ async def deliver_inbound(name: str, text: str, session_id: str = "",
                                 break
                             if ev["type"] == "token":
                                 collected.append(ev["content"])
-                            elif ev["type"] == "approval_required":
+                            elif ev["type"] in ("approval_required", "approval_pending"):
                                 approval_id = str(ev.get("approval_id") or "")
                                 status = "approval_pending"
                                 break

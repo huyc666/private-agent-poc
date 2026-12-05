@@ -427,12 +427,14 @@ def _approve_when_pending(tool: str, approve: bool):
 
 
 def test_stream_reply_approval_resume_flow(monkeypatch):
-    """审批中断全链路：中断登记 → approval_required → 批准 resume → executed 标记。"""
+    """审批中断全链路（v0.35.0 挂起即返回）：中断登记 → approval_required
+    → approval_pending 收尾；审批记录留 approved-unexecuted 交后台 worker。"""
     monkeypatch.setattr(config, "MOCK_LLM", False)
     STATE.llm = None
     tok = lambda s: {"event": "on_chat_model_stream", "tags": [],
                      "data": {"chunk": AIMessageChunk(content=s)}}
-    STATE.agent = _IntrAgent([tok("准备删除")], [tok("已执行")])
+    fake = _IntrAgent([tok("准备删除")], [tok("已执行")])
+    STATE.agent = fake
     agent._rebuild_graph()
 
     async def scenario():
@@ -450,12 +452,14 @@ def test_stream_reply_approval_resume_flow(monkeypatch):
     evs = asyncio.run(scenario())
     types = [e["type"] for e in evs]
     assert "approval_required" in types
-    assert types[-1] == "done"
+    assert types[-1] == "approval_pending"
+    assert fake.stage == 1, "同步路径不得 resume"
     ap = [e for e in evs if e["type"] == "approval_required"][0]
     assert ap["tool"] == "delete_workspace_file"
-    # 批准且 resume 完成 → executed_at 已标记（审计可区分「批准但未执行」）
+    # 批准已落库但同步路径不再执行：resume_state 空、executed_at 空，等后台 worker
     rec = [r for r in approval.list_recent(limit=10)
            if r["aid"] == ap["approval_id"]][0]
-    assert rec["status"] == "approved" and rec["executed_at"]
+    assert rec["status"] == "approved" and not rec["executed_at"]
+    assert not rec.get("resume_state")
     tokens = "".join(e["content"] for e in evs if e["type"] == "token")
-    assert "准备删除" in tokens and "已执行" in tokens   # resume 轮事件继续透出
+    assert "准备删除" in tokens and "已执行" not in tokens

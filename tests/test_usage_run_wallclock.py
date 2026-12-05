@@ -234,23 +234,20 @@ def test_ac2b_uncaught_base_exception_records_error(monkeypatch):
 
 
 def test_ac3_multi_round_single_record(monkeypatch):
-    """两轮审批 resume 仍只有 1 行，墙钟覆盖两轮。"""
+    """v0.35.0 挂起即返回：审批中断那一轮落 1 行 ok，墙钟只覆盖该轮，
+    resume 轮不再发生（由后台 approval_worker 以独立 run_id 执行）。"""
     _install(monkeypatch, _IntrAgent([_tok("准备删除")], [_tok("已执行")]))
-    monkeypatch.setattr(usage, "_mono", _clock([100.0, 106.0]))
+    monkeypatch.setattr(usage, "_mono", _clock([100.0, 103.0]))
 
-    async def fake_wait(aid, timeout=approval.APPROVAL_TIMEOUT):
-        approval.resolve(aid, True, "boss", "approver")
-        return True
-
-    monkeypatch.setattr(approval, "wait_decision", fake_wait)
     out = _collect(agent.stream_reply(
         [{"role": "user", "content": "删除文件"}],
         session_id="s-ac3", user_id="alice", run_id="r-ac3"))
-    assert out[-1]["type"] == "done"
+    assert out[-1]["type"] == "approval_pending"
+    assert STATE.agent.stage == 1, "同步路径不得进入 resume 轮"
     rows = _rows("r-ac3")
-    assert len(rows) == 1, "同一 run 跨审批轮只允许 1 行"
+    assert len(rows) == 1, "同一 run 只允许 1 行"
     assert rows[0]["status"] == "ok"
-    assert rows[0]["wall_ms"] == 6000, "墙钟须覆盖两轮，而不是只覆盖单轮"
+    assert rows[0]["wall_ms"] == 3000, "墙钟只覆盖挂起前那一轮"
 
 
 def test_ac3b_second_terminal_write_deduped(monkeypatch):
@@ -633,15 +630,13 @@ def test_ac9_mock_mode_no_run_record(monkeypatch):
 
 
 def test_ac10_approval_wait_exact_wallclock(monkeypatch):
-    """固定时钟 [100.000, 101.250] → wall_ms=1250（int 截断），模型段仍 200。"""
+    """固定时钟 [100.000, 100.400] → wall_ms=400（int 截断），模型段仍 200。
+
+    v0.35.0 起审批等待发生在后台 worker 的另一条 run 上，不再计入本轮墙钟。
+    """
     _install(monkeypatch, _IntrAgent([_tok("准备")], [_tok("完成")]))
-    monkeypatch.setattr(usage, "_mono", _clock([100.000, 101.250]))
+    monkeypatch.setattr(usage, "_mono", _clock([100.000, 100.400]))
 
-    async def fake_wait(aid, timeout=approval.APPROVAL_TIMEOUT):
-        approval.resolve(aid, True, "boss", "approver")
-        return True
-
-    monkeypatch.setattr(approval, "wait_decision", fake_wait)
     usage.current_user.set("alice")
     usage.current_session.set("s-ac10")
     usage.current_run.set("r-ac10")
@@ -651,10 +646,10 @@ def test_ac10_approval_wait_exact_wallclock(monkeypatch):
     out = _collect(agent.stream_reply(
         [{"role": "user", "content": "删除文件"}],
         session_id="s-ac10", user_id="alice", run_id="r-ac10"))
-    assert out[-1]["type"] == "done"
+    assert out[-1]["type"] == "approval_pending"
     rows = _rows("r-ac10")
     assert len(rows) == 1
-    assert rows[0]["wall_ms"] == 1250, "审批等待须计入，且沿用 int() 截断口径"
+    assert rows[0]["wall_ms"] == 400, "审批等待不计入本轮，且沿用 int() 截断口径"
     assert usage.run_usage("r-ac10")["duration_ms"] == 200
 
 

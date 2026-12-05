@@ -602,7 +602,8 @@ async def _pre_model_hook(state: dict, config=None) -> dict:   # 参数名须为
 async def stream_reply(messages: list[dict], session_id: str = "default",
                        user_id: str = "anonymous", run_id: str = "",
                        generation: int | None = None,
-                       identity: "usage.Identity | None" = None) -> AsyncIterator[dict]:
+                       identity: "usage.Identity | None" = None,
+                       resume_aid: str = "") -> AsyncIterator[dict]:
     """yield SSE 事件 dict：
     {"type":"token","content":...} / {"type":"tool",...} / {"type":"approval_required",...}
     / {"type":"done","usage":{...}} / {"type":"error"}
@@ -616,6 +617,10 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
     不可变身份快照；注入 current_identity 后执行层（current_role/
     current_department）只读快照、与 HTTP 层同源。None = 非对话调用方，
     执行层维持既有契约（按 current_user 查本地表）。
+
+    resume_aid（v0.35.0，spec approval-async）：后台 worker 恢复一条已批准
+    的审批。非空时首个 payload 直接是 Command(resume={"approve": True})，
+    messages 可为空；审批轮不再同步等待，遇 interrupt 即挂起返回。
     """
     # token 计量与审批身份上下文：UsageCallback / create_approval 读取这三个值做归属
     # （用户/会话/任务）——必须在 Mock 分支之前设置，Mock 演示剧本同样走审批流
@@ -688,12 +693,12 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
             "recursion_limit": config.AGENT_RECURSION_LIMIT,
         }
         payload = {"messages": messages}
+        # v0.35.0：后台恢复——首个 payload 是批准决议，直接推进中断现场
+        if resume_aid:
+            payload = Command(resume={"approve": True})
         # 上下文压缩（v0.17.7）：轮前检查历史是否超阈值，超则滚动摘要（独立调用，
         # 不进主流事件流）；模型视野由 _pre_model_hook 在每次模型调用前裁剪
         await prepare_compaction(session_id)
-        # 上一轮带批准决议 resume 的 aid：本轮跑完（未抛错）后标记 executed_at，
-        # 供审计区分「已批准已执行」与「已批准但执行丢失」（后者由启动/周期扫描转 abandoned）
-        resuming_aid = ""
         # 最近工具调用名（仅用于递归超限时的诊断日志，最多保留 12 个）
         recent_tools: list[str] = []
 
@@ -775,9 +780,11 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                 yield {"type": "error",
                        "content": f"模型调用失败（{type(e).__name__}），{hint}"}
                 return
-            if resuming_aid:
-                await asyncio.to_thread(approval.mark_executed, resuming_aid)
-                resuming_aid = ""
+            if resume_aid:
+                # 后台恢复轮跑完（未抛错）：标记 executed_at（审计区分「已批准已执行」
+                # 与「已批准但执行丢失」）；worker 随后置 resume_state='done'
+                await asyncio.to_thread(approval.mark_executed, resume_aid)
+                resume_aid = ""
 
             # 检查是否因危险操作审批而中断
             try:
@@ -802,16 +809,13 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                 aid = approval.create_approval(tool, args)
             yield {"type": "approval_required", "approval_id": aid,
                    "tool": tool, "args": args}
-            decision = await approval.wait_decision(aid)
-            # 决议落库后再校验（spec 3.4.3，报告验收 3）：批准与删除竞争时绝不把
-            # 危险操作恢复执行——无 resume 轮；拒绝/超时决议同样中止（图不推进）
-            if _fenced_off():
-                await _record_run(usage._mono(), "error")
-                yield {"type": "error", "content": "会话已被删除，本轮回复已中止"}
-                return
-            payload = Command(resume={"approve": decision is True})
-            if decision is True:
-                resuming_aid = aid  # 批准：下一轮 resume 跑完即标记已执行
+            # v0.35.0 挂起即返回：审批人可能数小时后才处理，本协程不能一直占着
+            # SSE 连接与会话租约。决议由后台 worker 认领并 resume 中断现场
+            # （approval_worker.resume_once）。决议/删除的竞争校验由 worker 侧
+            # 的代际栅栏（FencedCheckpointer + sessions.fence_ok）承担。
+            await _record_run(usage._mono(), "ok")
+            yield {"type": "approval_pending", "approval_id": aid, "tool": tool}
+            return
 
         # done 事件携带本次任务与本会话的 token 消耗（前端展示 + 调用方可自行累计）
         # 6.8：先落 run 墙钟再 yield，保证 done 内的 usage.run.wall_ms 与数据行同源。

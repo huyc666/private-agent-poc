@@ -24,7 +24,7 @@
 - **多 Agent 编排**：`orchestrate_subtasks` 工具触发 orchestrator-worker 子图（拆分子任务 → Send 并行执行 → 整合），worker 只持安全工具子集；调研、对比、批量处理等可拆分任务通用
 - **工具通道**：内置工具（进程内）/ 企业连接器（HTTP 或 MCP 子进程，注册表热加载）/ MCP 工具（stdio 子进程）/ 对话式自定义工具（热加载）
 - **Skills 技能系统**：渐进式披露（索引注入系统提示词，按需 load_skill 拉全文）
-- **人工审批流**：危险操作三态（批准/拒绝/超时），fail-closed
+- **人工审批流**：危险操作挂起即返回，审批人可隔天处理；后台 worker 认领并续跑，失败不重试（fail-closed）
 - **天气多数据源降级链**：Open-Meteo 主源 → itboy 兜底源，均免 key
 - **观测**：Langfuse 接入，不可达时自动降级不阻塞主链路
 
@@ -245,7 +245,10 @@ LANGFUSE_ENABLED=true
 ### 步骤 5（可选，生产推荐）：PostgreSQL 持久化
 
 会话记忆与审批中断现场默认存在进程内存（MemorySaver，重启即丢）。
-换成 PostgreSQL 后服务重启不丢，也是多实例部署的前提：
+换成 PostgreSQL 后服务重启不丢，也是多实例部署的前提。
+**v0.35.0 起审批异步化把中断现场当执行队列，这一步从「推荐」变成「生产必需」**——
+memory 模式下服务重启会丢失中断现场，待执行的审批会被后台 worker 判为 `failed`
+（不会静默降级成别的操作，但需要人工重新发起）：
 
 ```bash
 docker compose -f docker/docker-compose.postgres.yml up -d
@@ -546,8 +549,10 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 
 | 机制 | 行为 |
 |---|---|
-| 人工审批流 | 危险工具（`delete_workspace_file` / `create_custom_tool` / `delete_custom_tool` / `create_pack` / `delete_pack` / `enable_pack` / `disable_pack`）执行前推送审批卡片；批准/拒绝/超时（120s）三态，**超时与异常一律视为拒绝（fail-closed）** |
-| 审批 API | `POST /api/approve` `{approval_id, approve}`；审批记录一次性，重放无效 |
+| 人工审批流 | 危险工具（`delete_workspace_file` / `create_custom_tool` / `delete_custom_tool` / `create_pack` / `delete_pack` / `enable_pack` / `disable_pack`）执行前推送审批卡片；**挂起即返回**（v0.35.0），审批有效期 `APPROVAL_TTL`（默认 7 天），批准后由后台 worker 认领并 `Command(resume=...)` 续跑，与原 SSE 连接无关；**拒绝 / 超期 / 后台执行失败一律不执行（fail-closed），失败不自动重试** |
+| 审批 API | `POST /api/approve` `{approval_id, approve}`；审批记录一次性，重放无效；批准仅落库并唤醒 worker，执行在后台协程完成 |
+| 审批与会话互斥 | 会话存在未完成审批（`pending` 或 `approved` 且 `resume_state` 未终态）时，`POST /api/chat` 与连接器入站均拒绝新消息——否则 LangGraph 会静默覆盖挂起的中断现场 |
+| 审批现场持久化 | 跨重启可靠执行要求 `CHECKPOINTER=postgres`；`memory` 模式下进程重启会丢失中断现场，待执行记录会被 worker 判 `failed`（属已知限制，非静默降级） |
 | 工作区边界 | 文件类工具禁止访问 `TOOL_WORKSPACE` 以外的路径 |
 | 自定义工具静态校验 | 落盘前 ast 校验：语法、同名函数、docstring、20KB 上限、禁止 *args/**kwargs |
 | 自定义工具执行隔离 | 沙箱模式主进程零自定义代码执行（ast 提取签名 + `/run_tool` 隔离子进程）；强制 sandbox 模式不可达时 fail-closed |
@@ -583,7 +588,9 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 聊天报「模型调用失败」 | vLLM 未就绪：`curl http://<GPU机器>:8000/v1/models`；检查 `.env` 的 LLM_BASE_URL |
 | 模型不调用工具 | vLLM 缺少 `--enable-auto-tool-choice --tool-call-parser hermes` |
 | 工具列表少于 15 个 | 有旧进程残留占端口：`netstat -ano \| findstr 7100`，结束后重启（Windows 上 uvicorn 允许端口双绑，旧代码进程会抢答） |
-| 审批按钮提示「已失效」 | 审批超时 120 秒，重新发起操作；memory 模式下服务重启也会清空待审批现场 |
+| 审批通过后迟迟没有结果 | 看「记录 → 审批」的 `resume_state`：`resuming` = 后台正在执行；`failed` = 执行失败（不会自动重试，需重新发起操作）；`done` = 已执行完，结果已写回原会话。仍未变化则查 `logs/` 里 `[approval-worker]` 前缀 |
+| 审批按钮提示「已失效」 | 超过 `APPROVAL_TTL`（默认 7 天）已过期，重新发起操作；`CHECKPOINTER=memory` 下服务重启也会清空待审批现场 |
+| 发消息被拒「本会话有未完成的审批操作」 | 该会话还有挂起的审批，先在「记录 → 审批」里批准或驳回；这是防止新消息静默覆盖中断现场的互斥保护 |
 | 启动报「PostgreSQL checkpointer 连接失败」 | postgres 未启动：`docker compose -f docker/docker-compose.postgres.yml up -d`；Windows 开发机不支持 postgres 模式，改回 `CHECKPOINTER=memory` |
 | 天气查询失败 | 本机无外网：配 WEATHER_API_URL 指向内部代理；兜底源可用 WEATHER_ITBOY_ENABLED 开关 |
 | 自定义工具没生效 | `/api/health` 看 `custom_tools_exec`；`sandbox-down` 表示强制沙箱但不可达（fail-closed）；工具文件损坏会跳过并打日志 |
@@ -611,7 +618,8 @@ agent-poc/
 │   ├── custom_tools.py    # 自定义工具注册中心（ast 校验/签名提取/沙箱代理/本地加载）
 │   ├── skills.py          # Skills 注册中心（渐进式披露，多源合并）
 │   ├── weather.py         # 天气多数据源降级链（MCP 示例服务器共用）
-│   ├── approval.py        # 审批记录与等待
+│   ├── approval.py        # 审批记录：状态机 + resume 认领/收尾（v0.35.0）
+│   ├── approval_worker.py # 审批后台执行器：认领 approved 记录并 resume 中断现场（v0.35.0）
 │   ├── memories.py        # 用户记忆存储与智能管理（相似检测/合并/过期清理，v0.20.0）
 │   ├── notifications.py   # 管理操作会话通知（v0.22.0）
 │   ├── telemetry.py       # Langfuse 观测（降级安全）

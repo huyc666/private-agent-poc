@@ -119,6 +119,11 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SANDBOX_PIP_INDEX_URL",
                         "https://pypi.example.invalid/simple", raising=False)
     monkeypatch.setattr(config, "SANDBOX_BUILD_TIMEOUT", 5.0, raising=False)
+    # v0.35.0 审批异步化：pending 保留期压短、后台 resume 预算压短，
+    # 避免用例意外长等；worker 轮询间隔仅兜底（测试直接调 resume_once/scan_once）
+    monkeypatch.setattr(config, "APPROVAL_TTL", 3600.0, raising=False)
+    monkeypatch.setattr(config, "APPROVAL_RESUME_TIMEOUT", 5.0, raising=False)
+    monkeypatch.setattr(config, "APPROVAL_WORKER_INTERVAL", 30.0, raising=False)
     # 6.9 系统错误日志：逐测试指到 tmp（否则 root logger 会写仓库 logs/）
     monkeypatch.setattr(config, "LOG_FILE_ENABLED", True, raising=False)
     monkeypatch.setattr(config, "LOG_DIR", tmp_path / "logs", raising=False)

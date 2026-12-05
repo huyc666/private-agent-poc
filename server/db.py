@@ -54,8 +54,12 @@ CREATE TABLE IF NOT EXISTS approvals (
     session_id TEXT,
     decided_by TEXT,
     worker_id TEXT,
-    executed_at TEXT
+    executed_at TEXT,
+    resume_state TEXT,
+    resumed_at DOUBLE PRECISION
 );
+ALTER TABLE approvals ADD COLUMN IF NOT EXISTS resume_state TEXT;
+ALTER TABLE approvals ADD COLUMN IF NOT EXISTS resumed_at DOUBLE PRECISION;
 CREATE TABLE IF NOT EXISTS api_users (
     username TEXT PRIMARY KEY,
     key_hash TEXT NOT NULL,

@@ -29,13 +29,15 @@
 | # | 机制 | 验证方法 | 预期 | 实测 |
 |---|---|---|---|---|
 | 2.1 | 危险操作必经审批 | Mock 聊天「删除文件 test.txt」「创建一个工具」 | 先出 approval_required，批准后执行 | ✅ |
-| 2.2 | 审批状态机 | 等 120 秒不决议（或查代码 APPROVAL_TIMEOUT） | pending→expired，等价拒绝但可区分 | 📜 代码核查 |
+| 2.2 | 审批状态机（v0.35.0 改造） | 超过 `APPROVAL_TTL`（默认 7 天）不决议 | pending→expired，等价拒绝但可区分；决议后由后台 worker 续跑，`status` 与 `resume_state`（`resuming`/`done`/`failed`）正交 | 📜 v0.35.0（单测） |
 | 2.3 | 重启清残留 | 审批 pending 时重启服务 | 启动时 cleanup_stale 标 expired（fail-closed） | ✅ |
 | 2.4 | 决议权限分离 | user 决议他人创建的审批 / user 决议自己创建的审批 | 一律 403（v0.17.9 收紧：user 角色不可决议任何审批，含本人创建的，堵自审自批）；仅 approver/admin 可决议 | 📜 v0.17.9（脚本验证） |
 | 2.5 | 决议原子性 | 同一审批并发重复决议 | 只有一次成功（原子 UPDATE pending→决议） | 📜 代码核查 |
 | 2.6 | 审计链 | `GET /api/approvals` | 创建人 user_id / 决议人 decided_by / 时间齐全 | ✅ |
-| 2.7 | abandoned 宽限期 | 批准后长任务执行中跨扫描周期 | 刚决议（宽限 = 审批超时+扫描间隔内）的「已批准未执行」记录不被误标 abandoned，执行完成后正常 mark_executed；超宽限仍未执行的才转 abandoned | 📜 v0.17.5（脚本验证） |
+| 2.7 | 后台执行失败才 abandoned（v0.35.0 收窄） | 批准后后台 worker 执行失败；或 worker 中途崩溃留下 `resuming` | 只有 `resume_state='failed'` 且超宽限（`APPROVAL_RESUME_TIMEOUT*2 + 扫描间隔`）才转 abandoned；悬挂 `resuming` 由扫描按 `resumed_at` 复位为 failed（不自动重试）；执行完成正常 `mark_resume_done` + `mark_executed` | 📜 v0.35.0（单测） |
 | 2.8 | 发起/批准职责分离 | admin 决议自己发起的审批（v0.17.41） | 403 forbidden，状态仍 pending；仅当发起者身份可判定（非 NULL/非 anonymous）且等于决议人时拦截，全部审批类型统一分离；另一 approver/admin 决议正常 | 📜 v0.17.41（脚本验证） |
+| 2.9 | 会话互斥保护中断现场（v0.35.0） | 会话有 pending 审批或 approved 待执行时再发消息 / 连接器再入站 | 拒绝新消息（`本会话有未完成的审批操作…`），不推进图——防止 astream 静默覆盖挂起现场（实测：不报错、不排队、直接丢弃原挂起工作） | 📜 v0.35.0（单测） |
+| 2.10 | 后台续跑的身份还原（v0.35.0） | 审批来自连接器入站（owner = `connector:<name>`）或已删用户 | 连接器 owner 按注册表 `inbound.role/department` 还原作用域，不提升为 admin；未知用户回退 `("user","")`（fail-closed 取最小权限） | 📜 v0.35.0（单测） |
 
 ## 三、执行与文件边界
 
@@ -130,7 +132,9 @@
 | 未配 SANDBOX_URL | 代码执行工具拒绝（不允许未隔离执行） |
 | 沙箱未配令牌 / 令牌不匹配 | /run、/run_tool 拒绝（503/401），仅显式 SANDBOX_OPEN_MODE 放开 |
 | 沙箱强制模式不可达 | 自定义工具整类不加载 |
-| 审批超时 / 重启残留 | expired ≈ 拒绝 |
+| 审批超 `APPROVAL_TTL` / 重启残留 pending | expired ≈ 拒绝 |
+| 审批后台执行失败（worker 不自动重试） | `resume_state=failed` → 超宽限转 abandoned，需人工重新发起 |
+| 会话存在未完成审批时再发消息 | 拒绝新消息（防止静默覆盖挂起的中断现场） |
 | 凭据无效/过期/吊销 | 401，不区分原因（防枚举） |
 | 登录连错 5 次 | 锁定 30 秒（STATE_DB 跨进程共享计数） |
 | 同会话租约被长期占用 | 等待超 `LEASE_ACQUIRE_TIMEOUT` 报错，不无限挂起 |

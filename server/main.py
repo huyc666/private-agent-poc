@@ -24,32 +24,34 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from server import (agent, approval, audit, auth, config, connectors,
-                    custom_tools, errorlog, memories, packs, telemetry)
+from server import (agent, approval, approval_worker, audit, auth, config,
+                    connectors, custom_tools, errorlog, memories, packs,
+                    telemetry)
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
 
 
-APPROVAL_SCAN_INTERVAL = 300.0  # 周期扫描间隔（秒）：已批准但未执行的审批 → abandoned
+APPROVAL_SCAN_INTERVAL = 300.0  # 周期扫描间隔（秒）：收尾悬挂 resuming + 失败转 abandoned
 
 
 async def _approval_scan_loop() -> None:
-    """后台周期任务：把「已批准但从未执行」的审批标记为 abandoned。
-    等待协程可能在进程存活时死亡（如客户端断开被取消），仅靠启动扫描
-    捕捉不到，需周期兜底（v0.17.2）。单条 UPDATE，开销可忽略。
-    v0.17.3：循环体异常容错——单次扫描失败只记日志继续，后台任务不会
-    静默死亡（否则兜底永久失效且无人知晓）。
-    架构评审 P1 修复：宽限期——刚批准正在 resume 执行的记录处于「approved 且未
-    标记 executed」的正常中间态，扫描跳过决议时间距今不足 grace 的记录，
-    避免误标正在执行的长任务（grace 覆盖审批等待上限 + 扫描间隔）。"""
-    grace = approval.APPROVAL_TIMEOUT + APPROVAL_SCAN_INTERVAL
+    """后台周期任务（v0.35.0 起口径变更）：
+    1) 收尾悬挂的 resume_state='resuming'（worker 进程崩溃留下的租约态）→ failed；
+    2) 已明确失败的 approved 记录 → abandoned（审计可见执行丢失）。
+    「approved 且未执行」不再是丢失，而是待执行队列，由 approval_worker 消费。
+    v0.17.3：循环体异常容错——单次扫描失败只记日志继续，后台任务不会静默死亡。
+    宽限期：resume 上限的两倍，避免误伤正在跑的长任务。"""
+    grace = config.APPROVAL_RESUME_TIMEOUT * 2 + APPROVAL_SCAN_INTERVAL
     while True:
         await asyncio.sleep(APPROVAL_SCAN_INTERVAL)
         try:
+            stale = await asyncio.to_thread(approval.reset_stale_resuming, grace)
+            if stale:
+                logger.warning(f"[approval] 周期扫描：{stale} 条悬挂的后台执行标记为 failed")
             n = await asyncio.to_thread(approval.mark_abandoned, grace)
             if n:
-                logger.info(f"[approval] 周期扫描：{n} 条「已批准但执行丢失」标记为 abandoned")
+                logger.info(f"[approval] 周期扫描：{n} 条执行失败的审批标记为 abandoned")
         except Exception as e:
             # 单次失败不终止任务：DB 短暂锁竞争/瞬时错误恢复后下一轮自动重试
             logger.warning(f"[approval] 周期扫描失败（下轮重试）: {e}")
@@ -61,13 +63,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log_path = errorlog.setup()
     if log_path is not None:
         logger.info(f"[errorlog] 文件日志已启用：{log_path}")
-    # 启动清理带宽限期：同机多进程共享 STATE_DB 时，其他进程可能有在途
-    # resume（approved 尚未 mark_executed），刚决议的记录不判为丢失
-    cleaned = approval.cleanup_stale(
-        grace=approval.APPROVAL_TIMEOUT + APPROVAL_SCAN_INTERVAL)
+    # 启动清理：超过 APPROVAL_TTL 的 pending → expired；执行失败的 approved → abandoned。
+    # 「approved 且未执行」是待执行队列（v0.35.0），不再在启动时判为丢失。
+    cleaned = approval.cleanup_stale(grace=0.0)
     if cleaned:
         logger.info(f"[approval] 启动清理：{cleaned} 条残留审批已处理"
-                    "（pending→expired，approved 未执行→abandoned）")
+                    "（pending 超 TTL→expired，执行失败→abandoned）")
+    # 悬挂的 resuming（上次进程崩溃留下的）改判 failed：无法判断是否已产生副作用，
+    # 重放不安全，交人工判断
+    stale = approval.reset_stale_resuming(config.APPROVAL_RESUME_TIMEOUT * 2)
+    if stale:
+        logger.warning(f"[approval] 启动收尾：{stale} 条悬挂的后台执行标记为 failed")
     auth.bootstrap_admin()  # 认证模式首启：创建引导 admin 并打印一次性 Key
     audit.init()  # PLAN 6.3：审计表建表 + 存量容量裁剪（失败不阻断启动）
     memories.cleanup_expired()  # PLAN 8.3：启动清理过期记忆（失败不阻断启动）
@@ -140,7 +146,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     " failed（进程重启中断）")
     schedulers.start_loop()
     scan_task = asyncio.create_task(_approval_scan_loop())
+    # v0.35.0：审批后台执行器——批准后由它认领并 resume 中断现场，
+    # 执行不再依赖发起请求的 SSE 连接存活
+    approval_worker.start_loop()
     yield
+    await approval_worker.stop_loop()  # 先停执行器，再关 checkpointer
     await schedulers.stop_loop()  # 4.2：取消并等待在途触发任务
     scan_task.cancel()  # 周期扫描随服务退出结束
     telemetry.flush()  # 关闭前冲刷 Langfuse 缓冲的观测数据

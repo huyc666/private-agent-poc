@@ -177,9 +177,9 @@ class _RaceAgent:
 
 
 def test_ac3_approve_delete_race_no_dangerous_resume(monkeypatch):
-    """AC3（报告验收 3）：批准与删除竞争——批准落库后、resume 执行前会话被删：
-    危险工具绝不执行（无 resume 轮），审批留 approved-unexecuted（不
-    mark_executed，交给 abandoned 扫描），SSE error 收尾。"""
+    """AC3（报告验收 3）：批准与删除竞争——v0.35.0 起 stream_reply 挂起即返回
+    （approval_pending），同步路径不再 resume，故危险工具绝不执行；审批留
+    approved + resume_state 空（待后台 worker 认领），executed_at 为空。"""
     monkeypatch.setattr(config, "MOCK_LLM", False)
     STATE.llm = None
     sid = "s-dc3"
@@ -188,25 +188,16 @@ def test_ac3_approve_delete_race_no_dangerous_resume(monkeypatch):
     STATE.agent = fake_agent
     agent._rebuild_graph()
 
-    async def fake_wait(aid, timeout=approval.APPROVAL_TIMEOUT):
-        """受控交错点：批准落库 → 会话删除 → 返回 True（模拟『批准刚到、
-        删除随后完成』的竞争窗口），验证 resume 前的终局校验兜住。"""
-        approval.resolve(aid, True, "boss", "approver")
-        sessions.mark_deleted(sid)
-        return True
-
-    monkeypatch.setattr(approval, "wait_decision", fake_wait)
     out = _collect_stream(agent.stream_reply(
         [{"role": "user", "content": "删除文件"}], session_id=sid,
         user_id="alice", run_id="", generation=0))
     types = [e["type"] for e in out]
-    # 危险工具未执行：resume 轮（第二轮 astream_events）绝未发生
+    # 危险工具未执行：只有第一轮 astream_events，没有 resume 轮
     assert fake_agent.streams == 1, "resume 轮不得启动——危险工具会被执行"
-    assert types[-1] == "error"
-    assert "删除" in out[-1]["content"]
-    # 审批留 approved-unexecuted：不 mark_executed（abandoned 扫描的 fail-closed 链路）
+    assert types[-1] == "approval_pending"
+    # 审批留 pending 决议未执行：等后台 worker 认领
     rec = [r for r in approval.list_recent(limit=10) if r["session_id"] == sid][0]
-    assert rec["status"] == "approved" and rec["executed_at"] is None
+    assert rec["status"] == "pending" and rec["executed_at"] is None
     assert all(e["type"] != "done" for e in out)
 
 

@@ -15,6 +15,22 @@ from . import approval, custom_tools, packs, sessions, skills, telemetry
 from .state import STATE
 from .tools_builtin import do_delete
 
+# Mock 演示里审批是同步等待的（演示者就在屏幕前点按钮）；异步化后生产路径
+# 已改为挂起即返回，Mock 不走 worker，因此显式给一个短等待窗口。
+MOCK_APPROVAL_WAIT = 120.0
+
+
+def _settle_sync_approval(aid: str) -> None:
+    """Mock 同步执行完成后把记录结算掉。
+
+    v0.35.0：生产路径由后台 worker 认领并置 resume_state；Mock 不走 worker
+    也不进真实图，若不结算，这条 approved 记录会一直躺在待执行队列里，
+    被 worker 反复认领、resume 失败、制造失败审计噪音。
+    走 claim 而非直接改，保证与生产同口径（只从 resuming 转 done）。
+    """
+    if approval.claim_for_resume(aid):
+        approval.mark_resume_done(aid)
+
 
 async def mock_stream(user_text: str, session_id: str = "",
                       generation: int | None = None) -> AsyncIterator[dict]:
@@ -86,7 +102,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
                "tool": "create_pack",
                "args": {"name": "office-ops", "with_tool": True,
                         "code_preview": demo_code[:120]}}
-        decision = await approval.wait_decision(aid)
+        decision = await approval.wait_decision(aid, timeout=MOCK_APPROVAL_WAIT)
         if _fenced_off():
             # 决议落库后再校验：批准与删除竞争时绝不执行（spec 3.4.3 同口径）
             yield {"type": "error", "content": "会话已被删除，本轮回复已中止"}
@@ -99,6 +115,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
                 "quarter_of", demo_code)
             from . import agent  # 懒导入避免循环依赖
             agent.maybe_reload_custom_tools()
+            await asyncio.to_thread(_settle_sync_approval, aid)
             yield {"type": "tool", "status": "end",
                    "name": "create_pack", "result": result}
             answer = (f"✅ 审批已通过，`create_pack` 执行结果：{result}\n\n"
@@ -112,7 +129,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
             answer = ("❌ 你已**拒绝**创建该领域包，未写入任何文件。\n\n"
                       "（创建包会写入可执行代码，fail-closed：拒绝/超时一律不落盘。）")
         else:
-            answer = (f"⏱ 审批超时（{approval.APPROVAL_TIMEOUT} 秒未响应），"
+            answer = (f"⏱ 审批超时（{int(MOCK_APPROVAL_WAIT)} 秒未响应），"
                       "领域包创建已自动取消，未写入任何文件。")
     elif "技能" in user_text or "skill" in user_text.lower():
         if any(k in user_text for k in ("创建", "制作", "新建", "写一个")):
@@ -134,7 +151,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
                 return
             yield {"type": "approval_required", "approval_id": aid,
                    "tool": "create_skill", "args": demo_args}
-            decision = await approval.wait_decision(aid)
+            decision = await approval.wait_decision(aid, timeout=MOCK_APPROVAL_WAIT)
             if _fenced_off():
                 # 决议落库后再校验：批准与删除竞争时绝不执行（spec 3.4.3 同口径）
                 yield {"type": "error", "content": "会话已被删除，本轮回复已中止"}
@@ -142,6 +159,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
             if decision is True:
                 result = await asyncio.to_thread(
                     skills.create_skill, "daily-brief", demo_desc, demo_instructions)
+                await asyncio.to_thread(_settle_sync_approval, aid)
                 yield {"type": "tool", "status": "end",
                        "name": "create_skill", "result": result}
                 answer = (f"✅ 审批已通过，`create_skill` 执行结果：\n\n**{result}**\n\n"
@@ -153,7 +171,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
                 answer = ("❌ 你已**拒绝**创建该技能，未写入任何文件。\n\n"
                           "（共享技能全员可见，fail-closed：拒绝/超时一律不落盘。）")
             else:
-                answer = (f"⏱ 审批超时（{approval.APPROVAL_TIMEOUT} 秒未响应），"
+                answer = (f"⏱ 审批超时（{int(MOCK_APPROVAL_WAIT)} 秒未响应），"
                           "技能创建已自动取消，未写入任何文件。")
         elif any(k in user_text for k in ("加载", "使用", "内容", "看看", "查看")):
             yield {"type": "tool", "status": "start", "name": "load_skill"}
@@ -212,7 +230,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
         yield {"type": "approval_required", "approval_id": aid,
                "tool": "create_custom_tool",
                "args": {"name": "dice_roll", "code_preview": demo_code[:120]}}
-        decision = await approval.wait_decision(aid)
+        decision = await approval.wait_decision(aid, timeout=MOCK_APPROVAL_WAIT)
         if _fenced_off():
             # 决议落库后再校验：批准与删除竞争时绝不执行（spec 3.4.3 同口径）
             yield {"type": "error", "content": "会话已被删除，本轮回复已中止"}
@@ -220,6 +238,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
         if decision is True:
             result = await asyncio.to_thread(
                 custom_tools.write_custom_tool, "dice_roll", demo_code)
+            await asyncio.to_thread(_settle_sync_approval, aid)
             yield {"type": "tool", "status": "end",
                    "name": "create_custom_tool", "result": result}
             answer = (f"✅ 审批已通过，`create_custom_tool` 执行结果：{result}\n\n"
@@ -232,7 +251,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
             answer = ("❌ 你已**拒绝**创建该工具，未写入任何文件。\n\n"
                       "（写入可执行代码属于危险操作，fail-closed：拒绝/超时一律不落盘。）")
         else:
-            answer = (f"⏱ 审批超时（{approval.APPROVAL_TIMEOUT} 秒未响应），"
+            answer = (f"⏱ 审批超时（{int(MOCK_APPROVAL_WAIT)} 秒未响应），"
                       "工具创建已自动取消，未写入任何文件。")
     elif any(k in user_text for k in ("天气", "weather", "气温", "下雨")):
         city = _extract_city(user_text)
@@ -278,7 +297,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
             return
         yield {"type": "approval_required", "approval_id": aid,
                "tool": "delete_workspace_file", "args": {"path": filename}}
-        decision = await approval.wait_decision(aid)
+        decision = await approval.wait_decision(aid, timeout=MOCK_APPROVAL_WAIT)
         if _fenced_off():
             # 决议落库后再校验：批准与删除竞争时绝不执行（spec 3.4.3 同口径）
             yield {"type": "error", "content": "会话已被删除，本轮回复已中止"}
@@ -292,6 +311,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
                         tspan.update(output=result)
                     except Exception:
                         pass
+            await asyncio.to_thread(_settle_sync_approval, aid)
             yield {"type": "tool", "status": "end",
                    "name": "delete_workspace_file", "result": result}
             answer = (f"✅ 审批已通过，`delete_workspace_file` 执行结果：{result}\n\n"
@@ -300,7 +320,7 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
             answer = (f"❌ 你已**拒绝**删除「{filename}」，操作未执行。\n\n"
                       "（fail-closed：拒绝、超时、审批服务异常，一律不执行危险操作。）")
         else:
-            answer = (f"⏱ 审批超时（{approval.APPROVAL_TIMEOUT} 秒未响应），"
+            answer = (f"⏱ 审批超时（{int(MOCK_APPROVAL_WAIT)} 秒未响应），"
                       f"删除「{filename}」已自动取消，未执行。")
     elif any(k in user_text for k in ("连接器", "connector")):
         # 演示 PLAN 7.1：连接器注册表 + 出站工具调用（入站 webhook 由

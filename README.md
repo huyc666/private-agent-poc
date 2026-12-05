@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.34.0**（2026-12-05）
+**版本：v0.35.0**（2026-12-06）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.35.0**：审批异步化一期（spec：docs/specs/approval-async-v0.35.0.md）——审批不再把对话挂住等 120 秒。此前 `require_approval` 在 `interrupt` 后由同一协程轮询等决议，`APPROVAL_TIMEOUT=120` 一到即 `expired`；审批人一小时后再看，操作早已作废。根因是 `execute` 是捕获工具实现/作用域/身份的闭包，**脱离图上下文无法重建**，所以只能 resume 不能重放。改造为三段式：**挂起即返回**（Agent 落库 pending 后立刻结束本轮，SSE 发 `approval_pending`，前端提示「可以关闭本页面」）→ **人工决议**（控制台或对话内批准，只改 `status`）→ **后台 worker 续跑**（`claim_for_resume` 原子认领 → `stream_reply(resume_aid=...)` 用 `Command(resume=...)` 恢复同一中断现场 → 结果写回原会话 + 通知）。`status` 与 `resume_state`（`resuming`/`done`/`failed`）正交，**失败绝不自动重试**，超宽限才转 `abandoned`。配套：`APPROVAL_TTL`（pending 保留期，默认 7 天）、`APPROVAL_RESUME_TIMEOUT`（单次续跑 120s）、`APPROVAL_WORKER_INTERVAL`（30s）进 config/.env；**会话互斥**——本会话有未完成审批时拒绝新消息（实测：中断期间再发消息会静默覆盖挂起现场，不报错不排队）；连接器入站同口径；后台续跑按 owner 还原身份（连接器按注册表 inbound 角色/部门，未知用户回退 `user`）。生产需 `CHECKPOINTER=postgres`（memory 下重启即丢中断现场）。新增 22 个用例。
 
 - **v0.34.0**：控制台 UI 补齐四期（spec：docs/specs/console-ui-v0.34.0.md）——补上 v0.33.0 收尾时登记的两项「不是纯前端能补」的缺口，新增 2 个**通用页签**，控制台页签 14 → **16 个**：**产出文件**（模型 `save_output_file` 落盘的交付物。此前只有 `GET /api/files/{name:path}` 单文件下载，事后无法盘点；新增只读 `GET /api/outputs`，与 `/api/uploads` 同构分域——`user` 只见本域，`approver`/`admin`/开放模式见全部域且相对名带 `<域>/` 前缀；列文件名/大小/修改时间，下载走 `fetch`+`blob` 带上 Bearer 头；**无删除端点**，模型产出是交付物不是临时文件）；**流程草稿**（文档生成流程的中间产物。此前只能凭草稿 ID 取详情，ID 只出现在生成那一轮对话里；新增只读 `GET /api/orchestration-drafts`，与对话工具同口径——`user` 仅本人域内草稿，`approver`/`admin` 全部域；列草稿 ID/定义名/属主/状态/创建时间，点开看 YAML 原文与角色-工具矩阵，`owner` 可确认/丢弃；`can_confirm`/`can_discard` 由服务端按与详情端点完全相同的判据返回，前端不推断权限；global 域草稿只展示「需在对话里走审批」，不给旁路）。字段一律白名单（不透出 `target_path` 等内部字段），YAML/工具名/错误走 `textContent`。新增 9 个后端用例 + 3 个前端用例。
 

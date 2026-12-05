@@ -317,6 +317,39 @@ def test_inbound_approval_pending_stops(conn_dir, client_factory, monkeypatch):
     assert [x for x in _Recorder.calls if x["event"] == "reply"] == []
 
 
+def test_inbound_blocked_while_approval_open(conn_dir, client_factory, monkeypatch):
+    """挂起中的审批现场不能被新的入站消息覆盖（v0.35.0 挂起窗口拉长到 TTL）。"""
+    _write(conn_dir, "im-notify", _http_conn("im-notify"))
+    monkeypatch.setenv("PAP_TEST_SECRET", "s3")
+
+    from server import approval, sessions, usage
+    sid = "conn-im-open"
+    owner = "connector:im-notify"
+    assert sessions.register_session(sid, owner) == "ok"
+    tok_s = usage.current_session.set(sid)
+    tok_u = usage.current_user.set(owner)
+    try:
+        aid = approval.create_approval("create_pack", {"name": "x"})
+    finally:
+        usage.current_user.reset(tok_u)
+        usage.current_session.reset(tok_s)
+    assert approval.has_open_approval(sid) is True
+
+    body = json.dumps({"text": "再发一条", "session_id": sid}).encode()
+    ts = str(int(time.time()))
+    with client_factory() as c:
+        r = c.post("/api/connectors/inbound/im-notify", content=body,
+                   headers={"Content-Type": "application/json",
+                            "X-PAP-Timestamp": ts,
+                            "X-PAP-Signature": _sign("s3", ts, body)})
+        assert r.status_code == 400, r.text
+        assert "未完成的审批" in r.json()["error"]
+    assert [m for m in sessions.history(sid) if m["role"] == "user"] == [], \
+        "被拒绝的入站消息不得写入会话"
+    assert approval.list_recent(limit=50)
+    approval.resolve(aid, False, "boss", "approver")
+
+
 # ---------------------------------------------------------------- 列表端点 / 装配
 
 def test_list_endpoint_requires_identity(conn_dir, client_factory, make_user):

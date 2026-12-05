@@ -4,12 +4,12 @@
 
 ## 1. 现状
 
-- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.34.0**（已提交 `ba0e399`，工作区干净）。
-- v0.34.0「控制台 UI 补齐四期」= 产出文件 / 流程草稿两个**通用**页签 + 两个只读列表端点。控制台页签 14 → **16 个**。
-- 全量回归 **1474 passed / 28 skipped**（819.75s；v0.33.0 基线 1462 + 后端 9 例 + 前端 3 例）。
-- 最近提交：`ba0e399` v0.34.0 控制台四期；`f6a3a7f` HANDOFF 钉 v0.33.0；`9865867` v0.33.0 控制台三期；`ff8857f`/`cde0e3c` v0.32.0 与交接；`a8a84c6`/`0adbc29`/`d187a8d` v0.31.0；`824a58e` v0.30.0 生产自检；`1efae46` v0.29.0 6.9 错误日志；`75b663c` v0.28.0 7.4 沙箱自动构建；`6894df4` v0.27.0 7.2 LDAP；`ccd9a88` v0.26.0 7.1 连接器。
-- **`docs/PLAN.md` 全部功能项已交付**（P1–P8 无未完成项）。v0.30.0–v0.34.0 是 PLAN 之后的生产化加固项。
-- v0.34.0 提交内容：`server/orchestration.py`、`server/routes/files.py`、`server/routes/orchestration_drafts.py`、`web/console.html`、`tests/test_console_ui.py`、`README.md`、`docs/FEATURES.md`、`docs/DEPLOYMENT.md`、`docs/HANDOFF.md`；新增 `docs/specs/console-ui-v0.34.0.md`、`tests/test_outputs_drafts_api.py`。
+- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`，当前版本 **v0.35.0**。
+- v0.35.0「审批异步化一期」= 审批挂起即返回 + 后台 worker 恢复执行；解决 `APPROVAL_TIMEOUT=120` 秒撑不住「审批人一小时后才处理」的问题。
+- 全量回归基线 v0.34.0 **1474 passed / 28 skipped**（819.75s）；v0.35.0 新增 22 例。
+- 最近提交：`64848dd` HANDOFF 钉 v0.34.0；`ba0e399` v0.34.0 控制台四期；`f6a3a7f`/`9865867` v0.33.0；`ff8857f`/`cde0e3c` v0.32.0；`a8a84c6`/`0adbc29`/`d187a8d` v0.31.0；`824a58e` v0.30.0 生产自检；`1efae46` v0.29.0 6.9 错误日志；`75b663c` v0.28.0 7.4 沙箱自动构建；`6894df4` v0.27.0 7.2 LDAP；`ccd9a88` v0.26.0 7.1 连接器。
+- **`docs/PLAN.md` 全部功能项已交付**（P1–P8 无未完成项）。v0.30.0 起是 PLAN 之后的生产化加固项。
+- v0.35.0 改动面：`server/{config,approval,agent,db,main,mock,connectors}.py`、`server/routes/{approvals,chat}.py`、`web/index.html`、`tests/conftest.py` 与 6 个既有测试文件、`.env.example`、`README.md`、`docs/{FEATURES,DEPLOYMENT,SECURITY}.md`；新增 `server/approval_worker.py`、`tests/test_approval_worker.py`、`docs/specs/approval-async-v0.35.0.md`。
 
 ## 2. 环境与启动
 
@@ -20,7 +20,7 @@
 - `.env` 沙箱段：`SANDBOX_URL=http://127.0.0.1:9001`、`SANDBOX_TOKEN=<随机串>`、`CUSTOM_TOOLS_EXEC` 留空（→ sandbox）、`SANDBOX_AUTO_BUILD` 未设（→ false）。
 - `AGENT_RECURSION_LIMIT`（默认 60）：单轮 LangGraph 超步上限；超限错误文案提示「把请求拆小」，日志记录最近 12 个工具名。
 - 数据库：`data/state.db`（SQLite；生产可切 PostgreSQL）。根目录遗留 `state.db`、`None`、`cookies.txt` 已 gitignore。
-- 全量回归：`python -m pytest -q`（约 14 分钟；v0.34.0 基线 **1474 passed / 28 skipped**）。
+- 全量回归：`python -m pytest -q`（约 14 分钟；v0.34.0 基线 **1474 passed / 28 skipped**，v0.35.0 预期 +22）。
 - 容器：本机运行时是 **Kiri** v0.3.0（不用 Docker Desktop）；`kiri` 与 `docker` 命令等价，健康检查 `kiri doctor`。当前 `poc-sandbox` 容器运行中（`127.0.0.1:9001->9000/tcp`），镜像已含 7.4 锁版本依赖。
 - 下载：优先 Mister Download Manager（MCP `mister_download` / CLI `misterdownloadmanager-cli`）。
 - 删目录/删文件：`Remove-Item` 与复合 try-catch 会被策略拒绝，用 `python -c "import shutil; shutil.rmtree(r'...')"`；仓库内单个文件删除可直接 `apply_patch`（`*** Delete File:`）。
@@ -35,11 +35,45 @@
 - 临时工具：`tools/_papcli.py`（`login(username)` 只收用户名，口令自行从 `_login.json` 读；另有 `chat` SSE / `get`），已 gitignore，可直接复用。
 - 临时账号一律用完即 `python tools\manage_users.py revoke <name>`（`PYTHONPATH` 指向项目根）。
 
-## 4. 控制台交付面板（v0.34.0）——已交付
+## 4. 审批异步化一期（v0.35.0）——已交付
+
+**设计**：`docs/specs/approval-async-v0.35.0.md`（v1.1）。
+
+**为什么改**：`require_approval(tool, args, action, execute)` 的 `execute` 是捕获工具实现 / 调用方作用域 / 身份的闭包，**脱离图上下文无法重建**——所以只能「恢复同一中断现场」，不能「按审批记录重放执行」。原实现在 `interrupt` 后由同一协程轮询等决议，`APPROVAL_TIMEOUT=120` 是「等待协程存活期」而非「审批人思考期」，超时即 `expired`。
+
+**三段式**：挂起即返回 → 人工决议（只改 `status`）→ 后台 worker 用 `Command(resume=...)` 续跑。
+
+### 4.1 状态模型
+
+`status` 与 `resume_state` 正交：
+
+- `status`：`pending` → `approved` / `rejected` / `expired`（超 `APPROVAL_TTL`）/ `abandoned`（后台执行失败且超宽限）。
+- `resume_state`：`NULL`/`''` → `resuming` → `done` / `failed`。
+
+### 4.2 关键实现
+
+- `server/config.py`：`APPROVAL_TTL`（默认 `604800` = 7 天）、`APPROVAL_RESUME_TIMEOUT`（`120`）、`APPROVAL_WORKER_INTERVAL`（`30`）。`approval.APPROVAL_TIMEOUT = int(config.APPROVAL_RESUME_TIMEOUT)` 仅作兼容常量（Mock 剧本 / 单测）。
+- `server/approval.py`：`wait_decision(aid, timeout=None)` 默认取 `APPROVAL_TTL`；新增 `claim_for_resume(aid)`（单条原子 UPDATE `SET resume_state='resuming', worker_id=?, resumed_at=? WHERE aid=? AND status='approved' AND (resume_state IS NULL OR resume_state='')`）、`mark_resume_done`、`mark_resume_failed`、`list_resumable`、`has_open_approval(session_id)`、`reset_stale_resuming(grace)`；`mark_abandoned` 收窄为只认 `resume_state='failed'`；`cleanup_stale` 的 pending 阈值改 `APPROVAL_TTL + grace`；`list_recent` 多返回 `resume_state`。
+- **`resumed_at REAL` 不能省**：悬挂判定必须按它而非 `decided`；SQLite 中 REAL 与 TEXT 比较恒小于，用 TEXT 存储会导致「永不成立」。
+- `server/agent.py`：`stream_reply(..., resume_aid="")`；`resume_aid` 非空时首个 `payload = Command(resume={"approve": True})`；删掉 `wait_decision` 段，改为 `yield {"type":"approval_pending","approval_id":aid,"tool":tool}` 后 `return`；resume 轮跑完后 `mark_executed(resume_aid)`。
+- `server/approval_worker.py`（新增）：`resume_once(aid) -> "done"|"failed"|"skipped"` —— claim → 取 session/user/tool → `_resolve_identity_scope(owner)` 还原身份（`connector:<name>` 按注册表 `inbound.role/department`，未知用户回退 `("user","")`）→ `asyncio.timeout(APPROVAL_RESUME_TIMEOUT)` + `agent.session_lock` + `SessionLease(sid, f"apr-{aid}@{os.getpid()}")` + `fence_value` + `contextlib.aclosing(agent.stream_reply([], ..., resume_aid=aid))`。token 收集后 `append_fenced` 写回会话；`approval_pending`（二次审批）break 但**不算失败**；失败 → `mark_resume_failed` + 审计 `审批后台执行失败` + 通知，**绝不自动重试**。另有 `scan_once()` / `wake()` / `start_loop()`（幂等）/ `stop_loop()`。
+- `server/routes/approvals.py`：`resolve` 成功且 `approve=True` → `approval_worker.wake()`（HTTP 请求不承担长任务）。
+- **会话互斥（硬前提）**：`server/routes/chat.py` 在 `fence_value` 判空后、`append_fenced(user)` 前查 `approval.has_open_approval(session_id)`，命中则 SSE error「本会话有未完成的审批操作，请先在「记录 → 审批」中处理后再发送消息。」并 return。**理由（已实测）**：中断期间再 `astream` 不报错、不排队，静默丢弃原挂起工作。`server/connectors.py` 入站同口径，事件识别改为 `("approval_required", "approval_pending")`。
+- `server/main.py`：`_approval_scan_loop` 先 `reset_stale_resuming(APPROVAL_RESUME_TIMEOUT*2 + APPROVAL_SCAN_INTERVAL)` 再 `mark_abandoned`；lifespan 里 `cleanup_stale(grace=0.0)`、启动即复位悬挂、`approval_worker.start_loop()`、退出第一句 `await approval_worker.stop_loop()`。
+- `server/db.py`：`PG_DDL` 建表加 `resume_state TEXT, resumed_at DOUBLE PRECISION` + 两条 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`。
+- `server/mock.py`：`MOCK_APPROVAL_WAIT = 120.0`，Mock 仍同步等待（不经 worker），批准分支执行后调 `_settle_sync_approval(aid)`（claim 成功再 `mark_resume_done`）。
+- `web/index.html`：SSE 新增 `approval_pending` 分支「⏸ 已挂起等待审批：批准后系统会自动继续执行，可以关闭本页面」；批准文案改「系统将自动继续执行」；侧栏审批列表显示 `resume_state`（后台执行中 / 执行完成 / 执行失败），pending 提示改为「批准后由后台继续执行，无需保持原对话打开」。
+
+### 4.3 验收
+
+- 自动测试：`tests/test_approval_worker.py` 新增；既有 6 个测试文件按新语义改写（`test_approval.py` 的 abandoned 用例需先 `resume_state='failed'`；`test_session_delete_concurrency.py` 断言收尾为 `approval_pending`；`test_usage_run_wallclock.py` 两例审批墙钟语义作废）。合跑 `tests/test_connectors.py tests/test_approval_worker.py` → **45 passed**。
+- 人工验收：admin 批准后关闭页面，等 ≤35s 回来结果已落地会话；会话互斥文案；侧栏 `resume_state` 展示。
+
+## 5. 控制台面板（v0.31.0–v0.34.0）——已交付
 
 **设计**：`docs/specs/console-ui-v0.34.0.md`（v1.1，§8 记录实现期口径修正）。
 
-**范围**：新增两个只读列表端点 + 两个通用页签。本期不再是纯前端：v0.33.0 登记的两项缺口（列表能力只在文件层/编排层有，缺 HTTP 面）需要后端补端点。
+**范围**（v0.34.0）：新增两个只读列表端点 + 两个通用页签。本期不再是纯前端：v0.33.0 登记的两项缺口（列表能力只在文件层/编排层有，缺 HTTP 面）需要后端补端点。
 
 **页签顺序**（共 16 个；两个新页签均无 `data-admin-only` / `data-roles`）：
 
@@ -50,7 +84,7 @@
 
 插入位置有语义：产出文件紧跟上传文件（都是本机文件资产，一个只读一个可删）；流程草稿紧跟流程实例（草稿是实例的前置态）。
 
-### 4.1 后端
+### 5.1 后端
 
 `GET /api/outputs`（`server/routes/files.py`，与 `uploads_list` 同构）：
 
@@ -73,7 +107,7 @@ for p in _scope_files(config.OUTPUTS_DIR, scope):
 - `can_confirm = is_owner and not is_global and status == "pending"`；`can_discard = is_owner and not is_global and status != "discarded"` —— 与 `get_draft_detail()` 完全同一判据，前端不推断权限。
 - 按 `created_at` 倒序（无该字段排最后），`rows[:200]`。
 
-### 4.2 前端
+### 5.2 前端
 
 | 页签 | `data-view` | 端点 | 行为 |
 | --- | --- | --- | --- |
@@ -91,7 +125,7 @@ for p in _scope_files(config.OUTPUTS_DIR, scope):
 - 懒加载：`if (view === 'view-outputs' && !$('outputRows').children.length) loadOutputs();`，drafts 同款。
 - 新 `.ctab` 带 `tabindex="0" role="button" aria-label`，新 `.table-wrap` 带 `tabindex="0" aria-label`，由 `tests/test_human_centered_ui.py` 自动守护。
 
-### 4.3 数据范围实测（三身份，服务实调）
+### 5.3 数据范围实测（三身份，服务实调）
 
 | 账号 | 产出文件 | 流程草稿 |
 | --- | --- | --- |
@@ -99,13 +133,13 @@ for p in _scope_files(config.OUTPUTS_DIR, scope):
 | `dept_manager`（approver） | 7 个（全部域） | 3 份（全部域，他人草稿只读） |
 | `fde_applicant`（user） | 0 个（本域无产出） | 2 份（仅本人） |
 
-### 4.4 验收结果
+### 5.4 验收结果
 
 - 后端：`tests/test_outputs_drafts_api.py` **9 例**（分域可见性、全局前缀、匿名 401、无删除端点、草稿 owner 过滤、`can_confirm`/`can_discard` 判据、字段白名单）。
 - 前端：`tests/test_console_ui.py` **18 例**（新增 3 例；`PUBLIC_TABS` 5 → 7 项）；`pytest tests/test_console_ui.py tests/test_human_centered_ui.py` → **27 passed**。
 - 全量回归 `python -m pytest -q` → **1474 passed / 28 skipped**（819.75s）；4 条 warning 均为既有（2 条 ldap3 `tagMap/typeMap` DeprecationWarning、1 条 `create_react_agent` LangGraphDeprecatedSinceV10、1 条 test 节点）。
 
-## 5. 控制台既有面板（v0.31.0–v0.33.0）
+### 5.5 既有面板（v0.31.0–v0.33.0）
 
 详细设计见各自 spec，此处只留新会话需要的事实。三个版本都是纯前端、`server/` 零改动。
 
@@ -135,13 +169,16 @@ for p in _scope_files(config.OUTPUTS_DIR, scope):
 
 ## 8. 剩余缺口与下一步
 
-1. **控制台前端已基本补齐**（16 个页签）。仍缺的只有一项，且不是纯前端能补：
-   - **包市场安装按钮**：安装走 `install_pack_from_market` 的 `interrupt` 审批，只能在图上下文（对话流）执行，控制台直调会 fail-closed。要么改成服务端审批队列 + 控制台决议，要么保持现状（在对话里装）。
-2. 下一步方向由用户决定，可选：
+1. **审批异步化一期已解决「审批等不到人」**，但一期有两处刻意不做：
+   - **审批二次挂起**：后台续跑时若又撞上第二个 `require_approval`，`resume_once` 收到 `approval_pending` 直接 break 且**不算失败**——会话里会多一条待审批，但没有任何地方提示「续跑被打断」。
+   - **人工重试入口**：`resume_state='failed'` 目前只能等超宽限转 abandoned 后重新发起，没有「重试」按钮（一期 spec §1.3 明确不做自动重试）。
+   - 另：Mock 模式仍同步等待 120s（`MOCK_APPROVAL_WAIT`），演示时不会走后台续跑。
+2. **包市场安装按钮**仍是唯一「不是纯前端能补」的控制台缺口：安装走 `install_pack_from_market` 的 `interrupt` 审批，只能在图上下文执行。v0.35.0 之后理论上可由后台 worker 续跑，但需要「控制台发起 + 审批 + 续跑」的完整链路（当前 worker 只接已存在的审批记录，不负责发起）。
+3. 下一步方向由用户决定，可选：
    - 真实企业环境联调：AD/LDAP（7.2）、IM/数据库连接器（7.1）、包市场远端索引（7.3）。
-   - 继续生产化：反向代理 + HTTPS 实机验证、日志外送（ELK/Loki）、监控告警、PostgreSQL 迁移实机验证。
+   - 继续生产化：反向代理 + HTTPS 实机验证、日志外送（ELK/Loki）、监控告警、PostgreSQL 迁移实机验证（**v0.35.0 之后 PostgreSQL checkpointer 从「推荐」变成「生产必需」**——memory 下重启即丢中断现场）。
    - 控制台明确不做：领域包在线编辑、连接器 JSON 编辑器、日志实时 tail、上传入口、产出文件删除（各版 spec §1.3）。
-3. 已知边界（未修，登记备查）：
+4. 已知边界（未修，登记备查）：
    - 自检不做自动修复、不做持续监控告警、不校验模型回答质量、不改运行时行为。隔离环境需 `--skip-network`，此时网络项为 `skip` 而非 `pass`。
    - 连接器入站不自动批准审批，只返回 `approval_pending`，需人回平台处理（设计取向，非缺陷）；注册表无管理 UI，靠改 JSON。
    - MCP 子进程拿不到 `contextvars` 身份，RBAC 只能在主进程侧包装（已用 `connectors.guard_mcp_tool`）。
@@ -153,11 +190,12 @@ for p in _scope_files(config.OUTPUTS_DIR, scope):
    - PostgreSQL 模式仅 Linux/macOS（psycopg 异步与 Windows Proactor 不兼容）；Windows 单机用 sqlite + memory checkpointer，自检会给出对应提示。
    - 控制台**不提供上传件的 HTTP 下载**（平台设计取向：文件通过对话让模型读取）；会话页签只读回放，接续对话在聊天页进行。
    - 产出文件只读不删（交付物语义）；流程草稿 global 域只能看，处置必须经对话审批。
+   - 审批后台续跑失败不自动重试；`reset_stale_resuming` 只把悬挂 `resuming` 复位为 `failed`，不重跑。会话互斥是「有未完成审批即拒新消息」，不是排队。
 
 ## 9. 文档索引
 
 - 计划与进度：`docs/PLAN.md`
-- 规格：`docs/specs/console-ui-v0.34.0.md`、`docs/specs/console-ui-v0.33.0.md`、`docs/specs/console-ui-v0.32.0.md`、`docs/specs/console-ui-v0.31.0.md`、`docs/specs/production-preflight-v0.30.0.md`、`docs/specs/6.9-error-log.md`、`docs/specs/7.1-enterprise-connectors.md`、`docs/specs/7.2-ldap-direct.md`、`docs/specs/7.3-pack-market.md`、`docs/specs/7.4-sandbox-image-autobuild.md`、`docs/specs/4.3-doc-to-workflow.md`
+- 规格：`docs/specs/approval-async-v0.35.0.md`、`docs/specs/console-ui-v0.34.0.md`、`docs/specs/console-ui-v0.33.0.md`、`docs/specs/console-ui-v0.32.0.md`、`docs/specs/console-ui-v0.31.0.md`、`docs/specs/production-preflight-v0.30.0.md`、`docs/specs/6.9-error-log.md`、`docs/specs/7.1-enterprise-connectors.md`、`docs/specs/7.2-ldap-direct.md`、`docs/specs/7.3-pack-market.md`、`docs/specs/7.4-sandbox-image-autobuild.md`、`docs/specs/4.3-doc-to-workflow.md`
 - 功能/安全/部署/上线：`docs/FEATURES.md`、`docs/SECURITY.md`、`docs/DEPLOYMENT.md`、`docs/PRODUCTION.md`、`docs/PACK_GUIDE.md`
 - 宣传材料：`docs/PROMO.md`
 - 人工验收：`docs/E2E-ACCEPTANCE.md`；项目约定：`AGENTS.md`
@@ -166,6 +204,6 @@ for p in _scope_files(config.OUTPUTS_DIR, scope):
 
 先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`。
 
-- 工作区应为干净，HEAD 应为 v0.34.0 提交（`ba0e399`）或其后的纯文档提交。若不符，先核对是否有遗留改动。
+- 工作区应为干净，HEAD 应为 v0.35.0 提交或其后的纯文档提交。若不符，先核对是否有遗留改动。
 - PLAN 已全部收口 → 向用户确认下一步方向（第 8 节第 2 项）。
 - 任何涉及生产配置的改动，收尾时跑一遍 `python tools/preflight.py` 并核对失败项是否属预期。

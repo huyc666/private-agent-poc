@@ -304,6 +304,15 @@ CHECKPOINTER = os.environ.get("CHECKPOINTER", "memory").lower()
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:5432/agent_poc")
 
+# ---- 审批异步化（v0.35.0，spec approval-async）----
+# pending 审批保留期：审批人可能数小时甚至数天后才处理，120 秒是「等待协程
+# 存活期」而非「审批人思考期」，两者语义分开。到期由 cleanup_stale 置 expired。
+APPROVAL_TTL = float(os.environ.get("APPROVAL_TTL", str(7 * 24 * 3600)))
+# 后台 resume 单次墙钟上限：一次「把批准决议带进图并跑完」的预算。
+APPROVAL_RESUME_TIMEOUT = float(os.environ.get("APPROVAL_RESUME_TIMEOUT", "120"))
+# 后台 worker 轮询间隔（秒）。决议端点会主动唤醒，此值只是兜底上限。
+APPROVAL_WORKER_INTERVAL = float(os.environ.get("APPROVAL_WORKER_INTERVAL", "30"))
+
 # ---- API 认证与多用户（v0.14.0，设计见 AUTH_DESIGN.md）----
 # 默认值联动运行模式（v0.17.6）：Mock 模式（MOCK_LLM=true）= 开发者模式，
 # 默认免登录直接进入；真实 LLM 模式默认要求登录（生产链路必须认证）。

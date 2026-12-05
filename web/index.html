@@ -1013,7 +1013,7 @@ function addApprovalCard(ev) {
       });
       const d = await r.json();
       status.textContent = d.ok
-        ? (approve ? '已批准 ✓，执行中…' : '已拒绝 ✗')
+        ? (approve ? '已批准 ✓，系统将自动继续执行' : '已拒绝 ✗')
         : (d.error === 'forbidden' ? '无权限决议该审批（需 approver/admin）'
            : '审批已失效（可能已超时）');
     } catch (e) {
@@ -1498,6 +1498,16 @@ async function send() {
         }
         else if (ev.type === 'citations') { streamCites.push(...(ev.citations || [])); }
         else if (ev.type === 'approval_required') addApprovalCard(ev);
+        else if (ev.type === 'approval_pending') {
+          // v0.35.0 审批异步化：本轮挂起即结束，不再占着连接等审批人。
+          // 决议后由后台 worker 恢复执行，结果直接写进会话历史。
+          closeThink(); renderToolSummary(false);
+          const note = document.createElement('div');
+          note.className = 'wf-progress';
+          note.textContent = '⏸ 已挂起等待审批：批准后系统会自动继续执行，可以关闭本页面';
+          chat.appendChild(note);
+          chat.scrollTop = chat.scrollHeight;
+        }
         else if (ev.type === 'done') { closeThink(); renderToolSummary(false); addUsageNote(ev.usage); }
         else if (ev.type === 'error') { closeThink(); renderToolSummary(false); getBubble().textContent += '\n\n⚠️ ' + ev.content; }
       }
@@ -2113,6 +2123,8 @@ async function renderPanel() {
     }
   } else if (panelTab === 'approvals') {
     const emoji = { pending: '⏳ 待审批', approved: '✅ 已批准', rejected: '❌ 已拒绝', expired: '⏱ 已过期', abandoned: '⚠️ 已弃置' };
+    // v0.35.0 执行态（与业务状态正交）：approved 之后由后台 worker 认领执行
+    const resumeText = { resuming: '后台执行中', done: '执行完成', failed: '执行失败' };
     try {
       const r = await fetch('/api/approvals', { cache: 'no-store', headers: authHdr() });
       const d = await r.json();
@@ -2128,13 +2140,14 @@ async function renderPanel() {
         const who = (a.user_id ? ` · 创建人 ${a.user_id}` : '')
           + (a.decided_by ? ` · 决议人 ${a.decided_by}` : '')
           + (a.worker_id ? ` · 发起进程 ${a.worker_id}` : '')
+          + (resumeText[a.resume_state] ? ` · ${resumeText[a.resume_state]}` : '')
           + (a.executed_at ? ` · 已执行 ${fmtTime(a.executed_at)}` : '');
         meta.textContent = `${fmtTime(a.created)}${who} · ${(a.args || '').slice(0, 80)}`;
         item.append(title, meta);
         if (a.status === 'pending') {
           // 待决议入口：刷新/换会话后仍可在此批准或拒绝。
-          // 注意 fail-closed 语义：若原对话已断开（等待协程消亡），
-          // 决议只是关闭记录，危险操作不会补执行。
+          // v0.35.0 起审批与执行解耦：批准后由后台 worker 恢复中断现场，
+          // 原对话是否还开着都不影响执行结果（结果写回该会话历史）。
           const btns = document.createElement('div');
           btns.className = 'btns';
           const okBtn = document.createElement('button');
@@ -2168,7 +2181,7 @@ async function renderPanel() {
           btns.append(okBtn, noBtn, st);
           const note = document.createElement('div');
           note.className = 'note';
-          note.textContent = '若原对话已断开，决议仅关闭记录，操作不会补执行（fail-closed）';
+          note.textContent = '批准后由后台继续执行，无需保持原对话打开；执行结果会写回该会话';
           item.append(btns, note);
         }
         panelBody.appendChild(item);

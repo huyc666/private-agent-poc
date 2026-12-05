@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from server import agent, auth, session_lock, sessions, usage
+from server import agent, approval, auth, session_lock, sessions, usage
 from server.webdeps import ChatRequest
 
 logger = logging.getLogger(__name__)
@@ -140,6 +140,12 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                 gen = await asyncio.to_thread(sessions.fence_value, session_id)
                 if gen is None:
                     yield f"data: {json.dumps({'type': 'error', 'content': '会话已删除，本轮写入被拒'}, ensure_ascii=False)}\n\n"
+                    return
+                # v0.35.0（spec approval-async §2.5）：会话有未走完的审批时拒绝
+                # 新消息。挂起态下再 astream 会静默覆盖 LangGraph 中断现场，
+                # 原来那轮工作被丢弃——异步化把该窗口从 120 秒拉长到 APPROVAL_TTL。
+                if await asyncio.to_thread(approval.has_open_approval, session_id):
+                    yield f"data: {json.dumps({'type': 'error', 'content': '本会话有未完成的审批操作，请先在「记录 → 审批」中处理后再发送消息。'}, ensure_ascii=False)}\n\n"
                     return
                 # SQLite 写为同步调用，挪到线程池避免阻塞事件循环（v0.16.1）
                 if not await asyncio.to_thread(

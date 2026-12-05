@@ -6,15 +6,19 @@
   决定落库，等待方轮询读取（0.4s 间隔，开销可忽略），跨进程协作成立。
 
 状态机：pending → approved / rejected / expired / abandoned
-- expired：等待超时由等待方标记（fail-closed 语义等价于拒绝，但审计上可区分）；
-- abandoned：approved 但从未执行（v0.17.2）——批准决议已落库，但负责 resume
-  的等待协程先死（如客户端断开被取消），危险操作实际未执行。由启动/周期扫描
-  标记，审计可见「已批准但执行丢失」，fail-closed 兜底（绝不补执行）。
+- expired：超过 APPROVAL_TTL 仍未决议（fail-closed 语义等价于拒绝，但审计上可区分）；
+- abandoned：approved 但后台执行明确失败且不会再有 worker 接手（v0.35.0 收窄口径，
+  此前「approved 且未执行」即判 abandoned，异步化后这批记录正是待执行队列）。
 
 执行连续性追踪（v0.17.2）：
 - worker_id：创建审批的进程（hostname:pid），用于定位谁负责 resume；
 - executed_at：Agent 把批准决议带进图并完成 resume 后标记。
-- approved 且 executed_at 为空 = 批准了但没执行 → 扫描转 abandoned。
+
+审批异步化（v0.35.0）：
+- resume_state 与 status 正交：(NULL) → resuming → done / failed；
+- 批准后由后台 worker 认领（claim_for_resume 单条原子 UPDATE）并 resume 图，
+  不再依赖发起请求的 SSE 连接存活；
+- 失败不自动重试，置 failed 并写审计（危险操作重放的安全代价高于人工重发）。
 
 安全原则不变：fail-closed —— 审批超时、记录丢失、审批服务异常，
 一律视为拒绝，危险操作绝不执行。
@@ -31,7 +35,9 @@ from pathlib import Path
 from . import config, db
 from .usage import current_session, current_user
 
-APPROVAL_TIMEOUT = 120  # 秒，超时自动按拒绝处理（标记 expired）
+# 兼容常量：Mock 演示剧本与少量单测仍同步等待。异步化后生产路径不再用它，
+# 真实等待上限由 config.APPROVAL_TTL 决定（见 wait_decision）。
+APPROVAL_TIMEOUT = int(config.APPROVAL_RESUME_TIMEOUT)
 POLL_INTERVAL = 0.4     # 等待方轮询数据库的间隔（跨进程协作的代价上限）
 
 # 本进程标识（hostname:pid）：审批记录的创建者，即负责等待并 resume 图的 worker。
@@ -79,6 +85,18 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     for col in ("worker_id", "executed_at"):
         if col not in cols:
             conn.execute(f"ALTER TABLE approvals ADD COLUMN {col} TEXT")
+    # v0.35.0 异步化迁移：resume_state 记录后台执行态（与 status 正交）。
+    # 重新取一次列集合：上面两组循环复用同一个 cols，直接追加会漏列。
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(approvals)")}
+    if "resume_state" not in cols:
+        conn.execute("ALTER TABLE approvals ADD COLUMN resume_state TEXT")
+    # resumed_at = worker 认领执行的时间（与「审批通过」的 decided 分开记）。
+    # 悬挂收尾必须按认领时刻判断：一条一小时前批准的审批可能刚刚才被认领，
+    # 用 decided 作基准会把正在跑的长任务误判为悬挂。
+    # 必须用 REAL 而非 TEXT：TEXT 亲和性会把 time.time() 的浮点转成字符串，
+    # 而 SQLite 里 REAL 与 TEXT 比较恒小于，`resumed_at <= ?` 会永远不成立。
+    if "resumed_at" not in cols:
+        conn.execute("ALTER TABLE approvals ADD COLUMN resumed_at REAL")
 
 
 def _execute(sql: str, params: tuple = ()) -> int:
@@ -167,13 +185,18 @@ def create_approval_fenced(session_id: str, generation: int,
             conn.close()
 
 
-async def wait_decision(aid: str, timeout: float = APPROVAL_TIMEOUT):
+async def wait_decision(aid: str, timeout: float | None = None):
     """等待用户审批决定。返回 True(批准) / False(拒绝) / None(超时或记录丢失)。
 
     轮询数据库而非进程内事件：审批决定可能由另一个 worker 进程写入。
     超时时把记录标记为 expired（仍 pending 才标记），保证迟到的决议不会
     产生「显示批准但实际未执行」的误导。
+
+    timeout=None 取 config.APPROVAL_TTL（默认 7 天）。真实对话路径在 v0.35.0
+    已改为「挂起即返回」，本函数只服务于 Mock 剧本、单测与同步回退路径。
     """
+    if timeout is None:
+        timeout = config.APPROVAL_TTL
     deadline = time.time() + timeout
     while True:
         rec = await asyncio.to_thread(
@@ -274,33 +297,114 @@ def mark_executed(aid: str) -> None:
         (time.time(), aid))
 
 
-def mark_abandoned(grace: float = 0.0) -> int:
-    """把「已批准但从未执行」的记录标记为 abandoned（审计可见执行丢失）。
-    触发点：服务启动（cleanup_stale 内）与周期扫描（main.py 后台任务），
-    两者都传 grace>0——共享 STATE_DB 时可能有其他进程/协程的在途 resume。
+def claim_for_resume(aid: str) -> bool:
+    """后台 worker 认领一条待执行审批（v0.35.0）。
 
-    grace（秒）：只清理决议时间早于 now-grace 的记录。用户刚批准 → resume
-    图执行中 → 跑完才 mark_executed，这条链路上记录天然处于「approved 且
-    executed_at 为空」；周期扫描若无宽限会误伤正在执行的长任务（误标后
-    mark_executed 静默失效，审计反而失真）。决议在 grace 窗口内的记录留给
-    下一轮扫描判定。fail-closed 不变：无法证明执行过就不算执行过。"""
+    单条原子 UPDATE：只有把 resume_state 从空置为 'resuming' 的那次调用返回
+    True，多 worker / 多进程并发时天然互斥。认领失败即放弃（不排队重试）。
+    """
+    n = _execute(
+        "UPDATE approvals SET resume_state = 'resuming', worker_id = ?, resumed_at = ?"
+        " WHERE aid = ? AND status = 'approved'"
+        " AND (resume_state IS NULL OR resume_state = '')",
+        (WORKER_ID, time.time(), aid))
+    return n > 0
+
+
+def mark_resume_done(aid: str) -> None:
+    """后台 resume 正常结束：done + executed_at（与 mark_executed 同口径）。"""
+    now = time.time()
+    _execute(
+        "UPDATE approvals SET resume_state = 'done', executed_at = ?"
+        " WHERE aid = ? AND resume_state = 'resuming'",
+        (now, aid))
+
+
+def mark_resume_failed(aid: str, reason: str = "") -> None:
+    """后台 resume 失败（异常/超时）：终态 failed，绝不自动重试。
+
+    reason 只进日志与审计，不落库——args 列已截断 2000 字，塞异常文本会污染展示。
+    """
+    _execute(
+        "UPDATE approvals SET resume_state = 'failed'"
+        " WHERE aid = ? AND resume_state = 'resuming'",
+        (aid,))
+
+
+def list_resumable(limit: int = 20) -> list[dict]:
+    """待执行审批队列：已批准且尚未被认领，按决议时间升序（先批先执行）。"""
+    with _lock:
+        conn = _connect()
+        conn.row_factory = sqlite3.Row
+        try:
+            _ensure_schema(conn)
+            rows = conn.execute(
+                "SELECT aid, tool, user_id, session_id, decided FROM approvals"
+                " WHERE status = 'approved'"
+                " AND (resume_state IS NULL OR resume_state = '')"
+                " ORDER BY decided ASC, created ASC LIMIT ?",
+                (max(1, int(limit)),)).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def has_open_approval(session_id: str) -> bool:
+    """本会话是否存在「未走完」的审批（v0.35.0 会话互斥）。
+
+    会话处于 interrupt 挂起态时若再发新消息，LangGraph 会静默覆盖中断现场，
+    原来那轮工作被丢弃。异步化把该窗口拉长到 APPROVAL_TTL，故必须拒绝。
+    阻塞条件：pending，或 approved 且 resume_state 不在终态（NULL/''/resuming）。
+    """
+    rec = _query_one(
+        "SELECT COUNT(*) AS n FROM approvals"
+        " WHERE session_id = ?"
+        " AND (status = 'pending'"
+        "      OR (status = 'approved'"
+        "          AND (resume_state IS NULL OR resume_state IN ('', 'resuming'))))",
+        (session_id,))
+    return bool(rec and rec["n"])
+
+
+def reset_stale_resuming(grace: float) -> int:
+    """收尾悬挂的 resuming（worker 进程崩溃留下的租约态）。
+
+    改判 failed 而非重新入队：无法判断原 resume 是否已产生副作用，重放不安全。
+    grace 应大于 APPROVAL_RESUME_TIMEOUT，避免误伤正在跑的长任务。
+    计时基准是 resumed_at（认领时刻），不是 decided（审批通过时刻）。
+    """
+    return _execute(
+        "UPDATE approvals SET resume_state = 'failed'"
+        " WHERE status = 'approved' AND resume_state = 'resuming'"
+        " AND (resumed_at IS NULL OR resumed_at <= ?)",
+        (time.time() - grace,))
+
+
+def mark_abandoned(grace: float = 0.0) -> int:
+    """把「已批准但执行明确失败」的记录标记为 abandoned（审计可见执行丢失）。
+
+    v0.35.0 口径收窄：异步化后「approved 且未执行」是**待执行队列**而非丢失，
+    只有 resume_state='failed'（后台 worker 尝试过且失败，不会再有接手方）
+    才转 abandoned。grace 保留为决议时间宽限，供多进程共享 STATE_DB 时使用。
+    """
     return _execute(
         "UPDATE approvals SET status = 'abandoned', decided = ?"
-        " WHERE status = 'approved' AND executed_at IS NULL"
+        " WHERE status = 'approved' AND resume_state = 'failed'"
         " AND (decided IS NULL OR decided <= ?)",
         (time.time(), time.time() - grace))
 
 
 def cleanup_stale(grace: float = 0.0) -> int:
     """服务启动时调用：
-    1) 残留 pending（等待方已随进程消亡）→ expired；
-    2) approved 但从未执行（等待协程先死 / resume 未发生）→ abandoned，
-       审计可见「已批准但执行丢失」（v0.17.2）。
-    grace 透传给 mark_abandoned：同机多进程共享 STATE_DB 时，本进程启动
-    不代表其他进程没有在途 resume，调用方应传宽限期（main.py lifespan）。"""
+    1) 超过 APPROVAL_TTL + grace 仍 pending → expired；
+    2) approved 且后台执行已失败（resume_state='failed'）→ abandoned。
+    v0.35.0：pending 不再一律过期——审批人可能数天后才处理，TTL 由
+    config.APPROVAL_TTL 决定；approved 未执行是待执行队列，交给 worker。
+    """
     n = _execute(
         "UPDATE approvals SET status = 'expired', decided = ?"
-        " WHERE status = 'pending'", (time.time(),))
+        " WHERE status = 'pending' AND created <= ?",
+        (time.time(), time.time() - (config.APPROVAL_TTL + grace)))
     return n + mark_abandoned(grace)
 
 
@@ -315,7 +419,8 @@ def list_recent(limit: int = 50, user_id: str = "") -> list[dict]:
             params = (user_id, limit) if user_id else (limit,)
             rows = conn.execute(
                 "SELECT aid, tool, args, status, created, decided,"
-                " user_id, session_id, decided_by, worker_id, executed_at"
+                " user_id, session_id, decided_by, worker_id, executed_at,"
+                " resume_state"
                 " FROM approvals"
                 f"{cond} ORDER BY created DESC LIMIT ?", params).fetchall()
             return [dict(r) for r in rows]
