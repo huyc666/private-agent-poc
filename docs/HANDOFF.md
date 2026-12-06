@@ -5,7 +5,7 @@
 ## 1. 现状
 
 - 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`。
-- 当前版本 **v0.36.0「包生命周期补全」**：代码、测试、文档全部完成，**全量回归已通过，尚未提交**。
+- 当前版本 **v0.36.0「包生命周期补全」**：已提交 **`6fab89c`**，工作区干净。
 - 全量回归：`python -m pytest -q` → **1517 passed, 28 skipped, 4 warnings in 786.62s**（v0.35.0 基线 1497，本期 +20）。
 - 上一提交 `f5a0cba`（HANDOFF pin v0.35.0），再往前 `9e4fe01` v0.35.0 审批异步化一期、`64848dd` HANDOFF、`ba0e399` v0.34.0 控制台四期。
 - `docs/PLAN.md` 全部功能项已交付（P1–P8 无未完成项）；v0.30.0 起均为 PLAN 后的生产化加固项。
@@ -130,13 +130,11 @@ def requeue_failed(aid: str) -> bool:
 
 ## 6. 剩余待做（按序）
 
-1. **提交 v0.36.0**（代码已全部就绪）：`git add -A` → 提交信息建议
-   `v0.36.0: 包生命周期补全（失败重试 / 控制台安装签名删除 / 二次挂起留痕）`；随后把 hash 钉进本文件第 1 节并二次提交 `docs: HANDOFF pin v0.36.0 commit hash`。
-2. **补做两项人工验收（需先修好 Kiri）**：
+1. **补做两项人工验收（需先修好 Kiri）**：
    - 二次挂起：让模型连续做两个需审批的动作 → 会话出现「已挂起等待处理」说明 + 记录里能看到新审批单。
    - Mock 文案：临时 `MOCK_LLM=true` 重启，触发一次审批超时 → 文案应为「演示模式同步等待…」。
-3. **下一步方向（用户未定）**：自然的下一步是做**领域包「过度负债监管模型」**——`pack.yaml` 的 `env` 存可配置阈值（文档脚注明确阈值只是示例、须动态确定）、`tools/*.py` 算指标、`prompt.md` 做路由、skill 沉淀判定口径，连接器取数，`allowed_departments`/`allowed_roles` 做隔离；建议先落「显性负债过高」单模型跑通再铺其余四个。
-4. 其他可选方向：真实企业环境联调（AD/LDAP、IM/数据库连接器、包市场远端索引）；反向代理 + HTTPS 实机验证；日志外送（ELK/Loki）；PostgreSQL checkpointer 实机验证。
+2. **下一步方向（用户未定）**：自然的下一步是做**领域包「过度负债监管模型」**——`pack.yaml` 的 `env` 存可配置阈值（文档脚注明确阈值只是示例、须动态确定）、`tools/*.py` 算指标、`prompt.md` 做路由、skill 沉淀判定口径，连接器取数，`allowed_departments`/`allowed_roles` 做隔离；建议先落「显性负债过高」单模型跑通再铺其余四个。
+3. 其他可选方向：真实企业环境联调（AD/LDAP、IM/数据库连接器、包市场远端索引）；反向代理 + HTTPS 实机验证；日志外送（ELK/Loki）；PostgreSQL checkpointer 实机验证。
 
 ## 7. 已知边界（登记备查，非缺陷）
 
@@ -163,7 +161,6 @@ def requeue_failed(aid: str) -> bool:
 
 先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`。
 
-- 若 `git status` 显示 v0.36.0 改动未提交 → 先提交（第 6 节第 1 项）。
-- 工作区应为干净，HEAD 应为 v0.36.0 提交或其后的纯文档提交。
+- 工作区应为干净，HEAD 应为 `6fab89c`（v0.36.0）或其后的纯文档提交。
 - Kiri 若仍不可用，先按第 2.1 节恢复；领域包工具与沙箱相关验收依赖它。
 - 任何涉及生产配置的改动，收尾时跑一遍 `python tools/preflight.py` 并核对失败项是否属预期。
