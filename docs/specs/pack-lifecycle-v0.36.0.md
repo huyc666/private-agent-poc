@@ -226,8 +226,20 @@ class PackInstallRequest(BaseModel):
 
 人工验收（真实模型 + 控制台）已完成：市场安装、签名端点、删除包、重试端点四态
 （403 / 404 not_retryable）、重试成功链路（failed → retry → done + 结果写回会话）、审计链路。
-剩余两项（二次挂起留痕、Mock 文案）因本机 Kiri 容器引擎故障导致领域包工具不可用而暂缓，
-不涉及本期代码正确性。
+
+补充验收（Kiri 恢复后补做）：
+
+- **二次挂起留痕**：`ui-check-admin` 在会话 `eed4898f998a834b` 要求「先删除
+  `outputs/_accept_probe.txt`，再创建 probe-skill-2 技能」。首轮返回 `approval_pending`，
+  审批单 `6b1ef30617bf`（`delete_workspace_file`）；`dept_manager` 批准后约 4 秒内
+  `resuming → done`，同会话出现新审批单 `76611344d869`（`create_skill`）与说明「已挂起等待处理」，
+  通知 `approval_resumed_pending:create_skill:76611344d869` 落库，文件已删除。随后驳回
+  `76611344d869`，技能目录未产生（fail-closed 生效）。
+- **Mock 文案**：`MOCK_APPROVAL_WAIT` 临时置 3 秒驱动删除分支，事件序列为
+  `approval_required → token × 13 → done`，文案为「⏱ 演示模式同步等待 3 秒未收到决议，
+  删除「_accept_probe.txt」已自动取消，未执行。」+「（生产环境为「挂起即返回 + 后台续跑，
+  不受此窗口限制。）」；审批记录落 `status='expired'`、`resume_state=NULL`、`executed_at=NULL`，
+  未执行删除。
 
 ## 8. 评审记录
 
