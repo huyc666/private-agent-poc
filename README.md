@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.35.0**（2026-12-06）
+**版本：v0.36.0**（2026-12-06）
 
 > 项目代号：PAP（Private Agent Platform）。
 

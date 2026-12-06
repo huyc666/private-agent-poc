@@ -695,6 +695,21 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
         payload = {"messages": messages}
         # v0.35.0：后台恢复——首个 payload 是批准决议，直接推进中断现场
         if resume_aid:
+            # v0.36.0 fail-closed：中断现场必须真实存在，否则 Command(resume=...)
+            # 会在空会话上起一轮全新推理（模型拿到空消息列表回一句问候），
+            # 并把「什么都没执行」记成执行完成。常见触发：CHECKPOINTER=memory
+            # 时服务重启丢了现场，或管理员对一条本就没有图上下文的审批点了重试。
+            try:
+                pre_state = await STATE.agent.aget_state(run_config)
+                pre_intr = _extract_interrupt(pre_state)
+            except Exception:
+                pre_intr = None
+            if pre_intr is None:
+                await _record_run(usage._mono(), "error")
+                yield {"type": "error",
+                       "content": ("审批对应的中断现场已不存在（服务可能重启过或"
+                                   "会话已失效），本次无法自动续跑，请重新发起该操作。")}
+                return
             payload = Command(resume={"approve": True})
         # 上下文压缩（v0.17.7）：轮前检查历史是否超阈值，超则滚动摘要（独立调用，
         # 不进主流事件流）；模型视野由 _pre_model_hook 在每次模型调用前裁剪

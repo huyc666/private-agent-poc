@@ -444,6 +444,18 @@ CSV 导出；普通用户只返回本人数据，部门端点对普通用户 403
 前端不推断权限；**全局域草稿只展示「需在对话里走审批」**，控制台不提供旁路。
 两个端点都是只读列表，字段走白名单（不透出 `target_path` 等内部字段）。
 
+**控制台包生命周期（v0.36.0）**：包管理与包市场两页补上写操作，使领域包全生命周期
+在控制台闭环——**包管理**每行新增「签名」「删除」：签名调用
+`POST /api/admin/packs/{name}/sign`（需配置 `PACK_SIGNING_KEY`，未配置时返回开放模式
+说明），删除调用 `POST /api/admin/packs/{name}/delete`（物理删除整个包目录，二次确认，
+平台包按钮直接禁用）；**包市场**每行新增「安装」，调用
+`POST /api/admin/pack-market/install`，走与对话内 `install_pack_from_market` 完全相同的
+校验链路（sha256 / 解包防护 / 验签 / 版本比较 / 原子换名），成功后热加载、下一轮对话生效。
+三个端点均由 `_admin_guard` 限定管理员——管理员身份本身即等价于「人工审批已通过」，
+因此不再叠加一层图内审批。审批页新增「执行」列，展示 `resume_state`
+（后台执行中 / 执行完成 / 执行失败），**「执行失败」的审批单可点「重试」**
+（`POST /api/approvals/{aid}/retry`，人工触发、不自动重放、写审计）。
+
 **Skills（制作知识/流程）**：聊天里说「创建一个技能：……」，模型生成 SKILL.md
 落盘到 `skills/`；之后任务匹配技能描述时，模型自动 `load_skill` 拉取指令执行。
 技能是「给模型看的说明书」，不占上下文（渐进式披露）。
@@ -551,6 +563,8 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 |---|---|
 | 人工审批流 | 危险工具（`delete_workspace_file` / `create_custom_tool` / `delete_custom_tool` / `create_pack` / `delete_pack` / `enable_pack` / `disable_pack`）执行前推送审批卡片；**挂起即返回**（v0.35.0），审批有效期 `APPROVAL_TTL`（默认 7 天），批准后由后台 worker 认领并 `Command(resume=...)` 续跑，与原 SSE 连接无关；**拒绝 / 超期 / 后台执行失败一律不执行（fail-closed），失败不自动重试** |
 | 审批 API | `POST /api/approve` `{approval_id, approve}`；审批记录一次性，重放无效；批准仅落库并唤醒 worker，执行在后台协程完成 |
+| 审批执行重试 | `POST /api/approvals/{aid}/retry`（admin/approver）；仅 `status='approved' AND resume_state='failed'` 可重试，清空 `resume_state` 后由 worker 重新认领；**人工触发、绝不自动重放**，写审计「审批执行重试」（重试可能重复副作用，界面二次确认） |
+| 二次挂起留痕 | 后台续跑途中再遇审批门时不静默中断：落一条会话说明 + 生成新审批单 + 审计「审批续跑再次挂起」+ 属主通知 `approval_resumed_pending:<tool>:<new_aid>`；原审批单标 `resume_state='done'` |
 | 审批与会话互斥 | 会话存在未完成审批（`pending` 或 `approved` 且 `resume_state` 未终态）时，`POST /api/chat` 与连接器入站均拒绝新消息——否则 LangGraph 会静默覆盖挂起的中断现场 |
 | 审批现场持久化 | 跨重启可靠执行要求 `CHECKPOINTER=postgres`；`memory` 模式下进程重启会丢失中断现场，待执行记录会被 worker 判 `failed`（属已知限制，非静默降级） |
 | 工作区边界 | 文件类工具禁止访问 `TOOL_WORKSPACE` 以外的路径 |
@@ -588,7 +602,8 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 聊天报「模型调用失败」 | vLLM 未就绪：`curl http://<GPU机器>:8000/v1/models`；检查 `.env` 的 LLM_BASE_URL |
 | 模型不调用工具 | vLLM 缺少 `--enable-auto-tool-choice --tool-call-parser hermes` |
 | 工具列表少于 15 个 | 有旧进程残留占端口：`netstat -ano \| findstr 7100`，结束后重启（Windows 上 uvicorn 允许端口双绑，旧代码进程会抢答） |
-| 审批通过后迟迟没有结果 | 看「记录 → 审批」的 `resume_state`：`resuming` = 后台正在执行；`failed` = 执行失败（不会自动重试，需重新发起操作）；`done` = 已执行完，结果已写回原会话。仍未变化则查 `logs/` 里 `[approval-worker]` 前缀 |
+| 审批通过后迟迟没有结果 | 看「记录 → 审批」的 `resume_state`：`resuming` = 后台正在执行；`failed` = 执行失败（不会自动重试，确认未生效可点「重试」，否则重新发起操作）；`done` = 已执行完，结果已写回原会话。仍未变化则查 `logs/` 里 `[approval-worker]` 前缀 |
+| 批准后会话里出现「下一步又遇到需要审批」 | 属预期：一次批准的动作在后续步骤再撞审批门，系统挂起并生成新审批单（二次挂起留痕）。处理新单即继续 |
 | 审批按钮提示「已失效」 | 超过 `APPROVAL_TTL`（默认 7 天）已过期，重新发起操作；`CHECKPOINTER=memory` 下服务重启也会清空待审批现场 |
 | 发消息被拒「本会话有未完成的审批操作」 | 该会话还有挂起的审批，先在「记录 → 审批」里批准或驳回；这是防止新消息静默覆盖中断现场的互斥保护 |
 | 启动报「PostgreSQL checkpointer 连接失败」 | postgres 未启动：`docker compose -f docker/docker-compose.postgres.yml up -d`；Windows 开发机不支持 postgres 模式，改回 `CHECKPOINTER=memory` |

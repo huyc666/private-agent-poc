@@ -428,7 +428,10 @@ def execute_install_sync(name: str, version: str = "") -> str:
         packs.invalidate_scan_cache()
         audit.log("system", "system", "包市场安装",
                   target=f"{name}@{version}", detail=f"来源 {source}")
+        # 两次验签结论通常相同（开放模式下都是「开放模式未验签」），
+        # 去重后展示，避免「（A；A）」这种重复文案。
+        notes = note if note == note2 else f"{note}；{note2}"
         return (f"安装成功 {name}@{version}{action_hint}"
-                f"（{note}；{note2}），下一轮对话生效。")
+                f"（{notes}），下一轮对话生效。")
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)

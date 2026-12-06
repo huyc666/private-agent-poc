@@ -129,8 +129,9 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
             answer = ("❌ 你已**拒绝**创建该领域包，未写入任何文件。\n\n"
                       "（创建包会写入可执行代码，fail-closed：拒绝/超时一律不落盘。）")
         else:
-            answer = (f"⏱ 审批超时（{int(MOCK_APPROVAL_WAIT)} 秒未响应），"
-                      "领域包创建已自动取消，未写入任何文件。")
+            answer = (f"⏱ 演示模式同步等待 {int(MOCK_APPROVAL_WAIT)} 秒未收到决议，"
+                      "领域包创建已自动取消，未写入任何文件。\n\n"
+                      "（生产环境为「挂起即返回 + 后台续跑」，不受此窗口限制。）")
     elif "技能" in user_text or "skill" in user_text.lower():
         if any(k in user_text for k in ("创建", "制作", "新建", "写一个")):
             # 演示：通过工具在聊天中制作技能——共享技能全员可见，v0.17.41 起
@@ -171,8 +172,9 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
                 answer = ("❌ 你已**拒绝**创建该技能，未写入任何文件。\n\n"
                           "（共享技能全员可见，fail-closed：拒绝/超时一律不落盘。）")
             else:
-                answer = (f"⏱ 审批超时（{int(MOCK_APPROVAL_WAIT)} 秒未响应），"
-                          "技能创建已自动取消，未写入任何文件。")
+                answer = (f"⏱ 演示模式同步等待 {int(MOCK_APPROVAL_WAIT)} 秒未收到决议，"
+                          "技能创建已自动取消，未写入任何文件。\n\n"
+                          "（生产环境为「挂起即返回 + 后台续跑」，不受此窗口限制。）")
         elif any(k in user_text for k in ("加载", "使用", "内容", "看看", "查看")):
             yield {"type": "tool", "status": "start", "name": "load_skill"}
             content = await asyncio.to_thread(skills.load_skill, "weather-report")
@@ -251,8 +253,9 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
             answer = ("❌ 你已**拒绝**创建该工具，未写入任何文件。\n\n"
                       "（写入可执行代码属于危险操作，fail-closed：拒绝/超时一律不落盘。）")
         else:
-            answer = (f"⏱ 审批超时（{int(MOCK_APPROVAL_WAIT)} 秒未响应），"
-                      "工具创建已自动取消，未写入任何文件。")
+            answer = (f"⏱ 演示模式同步等待 {int(MOCK_APPROVAL_WAIT)} 秒未收到决议，"
+                      "工具创建已自动取消，未写入任何文件。\n\n"
+                      "（生产环境为「挂起即返回 + 后台续跑」，不受此窗口限制。）")
     elif any(k in user_text for k in ("天气", "weather", "气温", "下雨")):
         city = _extract_city(user_text)
         # 消息中带 "mcp" 字样时优先走 MCP 版工具（get_city_weather），否则优先走
@@ -320,8 +323,9 @@ async def _mock_stream_inner(user_text: str, session_id: str = "",
             answer = (f"❌ 你已**拒绝**删除「{filename}」，操作未执行。\n\n"
                       "（fail-closed：拒绝、超时、审批服务异常，一律不执行危险操作。）")
         else:
-            answer = (f"⏱ 审批超时（{int(MOCK_APPROVAL_WAIT)} 秒未响应），"
-                      f"删除「{filename}」已自动取消，未执行。")
+            answer = (f"⏱ 演示模式同步等待 {int(MOCK_APPROVAL_WAIT)} 秒未收到决议，"
+                      f"删除「{filename}」已自动取消，未执行。\n\n"
+                      "（生产环境为「挂起即返回 + 后台续跑」，不受此窗口限制。）")
     elif any(k in user_text for k in ("连接器", "connector")):
         # 演示 PLAN 7.1：连接器注册表 + 出站工具调用（入站 webhook 由
         # /api/connectors/inbound/{name} 触发，不经过对话入口）

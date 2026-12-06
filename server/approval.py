@@ -380,6 +380,21 @@ def reset_stale_resuming(grace: float) -> int:
         (time.time() - grace,))
 
 
+def requeue_failed(aid: str) -> bool:
+    """把「后台执行失败」的审批重新放回待执行队列（v0.36.0 人工重试）。
+
+    只允许 failed → 待执行，绝不自动调用：resume 可能已产生部分副作用
+    （半途写文件、半途调外部 API），自动重放不安全，重试必须由人决定。
+    必须同时清 resumed_at：reset_stale_resuming 以认领时刻判定悬挂，
+    残留旧值会让下一次认领立刻被判成失败。
+    """
+    n = _execute(
+        "UPDATE approvals SET resume_state = NULL, resumed_at = NULL"
+        " WHERE aid = ? AND status = 'approved' AND resume_state = 'failed'",
+        (aid,))
+    return n > 0
+
+
 def mark_abandoned(grace: float = 0.0) -> int:
     """把「已批准但执行明确失败」的记录标记为 abandoned（审计可见执行丢失）。
 

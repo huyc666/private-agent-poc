@@ -1,6 +1,7 @@
 """管理控制台端点（admin 专属）：用户与 Key 管理（PLAN 3.1）+
 包管理（PLAN 3.2）+ 目录用户同步（PLAN 7.2）+ 沙箱镜像重建（PLAN 7.4）+
-生产就绪自检（v0.30.0）。自 server/main.py 原样搬迁。"""
+生产就绪自检（v0.30.0）+ 包生命周期补全（v0.36.0）。
+自 server/main.py 原样搬迁。"""
 import asyncio
 import logging
 from typing import Any
@@ -8,11 +9,12 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import audit, auth, ldap_auth, packs, preflight, sandbox_build
+from server import (agent, audit, auth, ldap_auth, pack_market, packs,
+                    preflight, sandbox_build)
 from server.webdeps import (AdminDepartmentSet, AdminPasswordSet,
                             AdminRoleSet, AdminUserCreate, AdminUserOption,
-                            LdapSyncRequest, PreflightRequest,
-                            SandboxRebuildRequest,
+                            LdapSyncRequest, PackInstallRequest,
+                            PreflightRequest, SandboxRebuildRequest,
                             _admin_guard)
 
 logger = logging.getLogger(__name__)
@@ -250,3 +252,64 @@ async def admin_preflight(request: Request, req: PreflightRequest) -> Any:
            f" / {counts['fail']} 失败",
            role=request.state.user["role"])
     return result
+
+
+# ---- v0.36.0 包生命周期补全（admin 专属，控制台直接操作，不经图内审批）----
+# 说明：这些端点本身已由 _admin_guard 限定为管理员，等价于「人工审批已通过」；
+# 图内 approval 只服务于对话里模型主动发起的危险动作。
+
+@router.post("/api/admin/pack-market/install")
+async def admin_pack_market_install(request: Request,
+                                    req: PackInstallRequest) -> Any:
+    """从包市场安装一个包（写入 packs/ 并热加载）。version 留空取最高版本。"""
+    if err := _admin_guard(request):
+        return err
+    text = await asyncio.to_thread(pack_market.execute_install_sync,
+                                   req.name, req.version)
+    if not text.startswith("安装成功"):
+        return JSONResponse({"ok": False, "message": text}, status_code=400)
+    packs.invalidate_scan_cache()
+    await asyncio.to_thread(agent.maybe_reload_custom_tools)
+    _audit(request.state.user["username"], "包市场安装",
+           f"{req.name}@{req.version or 'latest'}",
+           role=request.state.user["role"])
+    return {"ok": True, "message": text}
+
+
+@router.post("/api/admin/packs/{name}/sign")
+async def admin_pack_sign(name: str, request: Request) -> Any:
+    """为手工放入的包签名（需配置 PACK_SIGNING_KEY）。"""
+    if err := _admin_guard(request):
+        return err
+    text = await asyncio.to_thread(packs.sign_pack, name)
+    if "不存在" in text:
+        return JSONResponse({"ok": False, "message": text}, status_code=404)
+    if text.startswith("签名失败"):
+        return JSONResponse({"ok": False, "message": text}, status_code=400)
+    if text.startswith("领域包") and "已签名" in text:
+        _audit(request.state.user["username"], "包签名", name.strip().lower(),
+               role=request.state.user["role"])
+    return {"ok": True, "message": text}
+
+
+@router.post("/api/admin/packs/{name}/delete")
+async def admin_pack_delete(name: str, request: Request) -> Any:
+    """删除整个领域包目录（不可恢复）。平台包在 packs.delete_pack 之外不受保护，
+    因此这里额外拦截 platform=true 的包，避免误删核心包。"""
+    if err := _admin_guard(request):
+        return err
+    target = name.strip().lower()
+    info = {p["name"]: p for p in packs.list_packs()}.get(target)
+    if info and info.get("platform"):
+        return JSONResponse(
+            {"ok": False, "message": f"平台包「{target}」不可删除"},
+            status_code=400)
+    text = await asyncio.to_thread(packs.delete_pack, name)
+    if "不存在" in text:
+        return JSONResponse({"ok": False, "message": text}, status_code=404)
+    if "失败" in text:
+        return JSONResponse({"ok": False, "message": text}, status_code=400)
+    await asyncio.to_thread(agent.maybe_reload_custom_tools)
+    _audit(request.state.user["username"], "删除包", target,
+           role=request.state.user["role"])
+    return {"ok": True, "message": text}

@@ -101,6 +101,8 @@ async def resume_once(aid: str) -> str:
     collected: list[str] = []
     error_text = ""
     fence_gen: int | None = None
+    pending_aid = ""
+    pending_tool = tool
     from . import agent  # 延迟导入：避免与 agent 的模块级循环依赖
 
     try:
@@ -134,7 +136,10 @@ async def resume_once(aid: str) -> str:
                                     break
                                 elif kind == "approval_pending":
                                     # 二次审批：本轮再次挂起，新的 pending 记录
-                                    # 已生成，等下一轮决议（不算失败）
+                                    # 已生成，等下一轮决议（不算失败）。记下新单号，
+                                    # 循环结束后要在会话里留说明（v0.36.0）。
+                                    pending_aid = str(ev.get("approval_id") or "")
+                                    pending_tool = str(ev.get("tool") or tool)
                                     break
                 finally:
                     await lease.__aexit__()
@@ -145,6 +150,26 @@ async def resume_once(aid: str) -> str:
     except Exception as e:
         logger.warning("[approval-worker] resume 异常 aid=%s: %s", aid, type(e).__name__)
         error_text = f"后台执行异常（{type(e).__name__}）"
+
+    if not error_text and pending_aid:
+        # 二次挂起：上一轮已执行完，但下一步又撞上审批门。必须留痕——
+        # 否则用户会以为整件事做完了。新审批单已落库，独立于本会话存活。
+        note = ("⏸ 上一轮操作已完成，但在下一步又遇到需要审批的动作"
+                f"（{pending_tool}），已挂起等待处理。"
+                f"新审批单 {pending_aid} 已在「记录 → 审批」中，处理后会继续执行。")
+        ok = await asyncio.to_thread(
+            sessions.append_fenced, session_id, fence_gen, owner,
+            "assistant", note)
+        if not ok:
+            logger.warning("[approval-worker] 审批 %s 二次挂起的说明未落库（会话已删）", aid)
+        await asyncio.to_thread(
+            audit.log, "system", "system", "审批续跑再次挂起", aid,
+            f"新审批 {pending_aid}"[:200])
+        await _notify(session_id, owner,
+                      f"approval_resumed_pending:{pending_tool}:{pending_aid}")
+        await asyncio.to_thread(approval.mark_resume_done, aid)
+        logger.info("[approval-worker] 审批 %s 续跑后再次挂起（新单 %s）", aid, pending_aid)
+        return "done"
 
     if not error_text:
         text = "".join(collected).strip()

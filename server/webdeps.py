@@ -100,3 +100,9 @@ class SandboxRebuildRequest(BaseModel):
 class PreflightRequest(BaseModel):
     """生产就绪自检（v0.30.0）。skip_network 默认 False：含网络探测。"""
     skip_network: bool = False
+
+
+class PackInstallRequest(BaseModel):
+    """包市场安装（v0.36.0）。version 留空取索引里最高版本。"""
+    name: str
+    version: str = ""

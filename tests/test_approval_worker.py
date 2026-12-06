@@ -247,6 +247,15 @@ def test_second_approval_in_resume_does_not_fail(monkeypatch):
           "tool": "create_pack"}]))
     assert _run(approval_worker.resume_once(aid)) == "done"
     assert _rec(aid)["resume_state"] == "done"
+    # v0.36.0：二次挂起必须留痕（会话说明 + 通知 + 审计），否则用户以为做完了
+    hist = sessions.history(sid)
+    assert any("已挂起等待处理" in (m.get("content") or "") and "newaid" in
+               (m.get("content") or "") for m in hist), hist
+    notes = notifications.list_unread(sid, "alice")
+    assert any(str(n.get("action") or "").startswith(
+        "approval_resumed_pending:create_pack:") for n in notes), notes
+    rows = audit.query(action="审批续跑再次挂起", limit=50)
+    assert any(r["target"] == aid for r in rows), rows
 
 
 def test_resume_once_restores_connector_inbound_role(monkeypatch):

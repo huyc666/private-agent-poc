@@ -463,3 +463,40 @@ def test_stream_reply_approval_resume_flow(monkeypatch):
     assert not rec.get("resume_state")
     tokens = "".join(e["content"] for e in evs if e["type"] == "token")
     assert "准备删除" in tokens and "已执行" not in tokens
+
+
+class _NoInterruptAgent:
+    """中断现场已丢失：aget_state 没有任何待审批中断。
+
+    v0.36.0 回归：`Command(resume=...)` 在空会话上会起一轮全新推理
+    （模型拿到空消息回一句问候），把「什么都没执行」记成执行完成。
+    """
+
+    def __init__(self):
+        self.payloads = []
+        self.streamed = 0
+
+    async def astream_events(self, payload, config=None, version="v2"):
+        self.payloads.append(payload)
+        self.streamed += 1
+        if False:  # pragma: no cover - 保持异步生成器语义
+            yield {}
+
+    async def aget_state(self, cfg):
+        return SimpleNamespace(tasks=[])
+
+
+def test_resume_without_interrupt_fails_closed(monkeypatch):
+    """没有中断现场时不得空跑一轮模型，必须报错并返回（fail-closed）。"""
+    monkeypatch.setattr(config, "MOCK_LLM", False)
+    STATE.llm = None
+    fake = _NoInterruptAgent()
+    STATE.agent = fake
+
+    evs = _collect_stream(agent.stream_reply(
+        [], session_id="s-lost", user_id="alice", run_id="",
+        resume_aid="aid-lost"))
+
+    assert [e["type"] for e in evs] == ["error"]
+    assert "中断现场已不存在" in evs[0]["content"]
+    assert fake.streamed == 0, "不得在空会话上起一轮新推理"

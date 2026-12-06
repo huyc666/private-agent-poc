@@ -19,6 +19,38 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from server import config, packs, packsign  # noqa: E402
+from server.skills import _SKILLPACK_TEXT_EXTS  # noqa: E402
+
+# 打包时跳过的目录名（缓存/版本控制/系统残留，安装侧扩展名白名单也会拒绝）。
+_SKIP_DIRS = {"__pycache__", ".git", ".pytest_cache", ".mypy_cache",
+              ".ruff_cache", ".idea", ".vscode"}
+# 打包时跳过的文件名（系统生成的隐藏文件）。
+_SKIP_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
+
+
+def _collect_files(pack_dir: Path) -> tuple[list[Path], list[str]]:
+    """收集待打包文件，返回 (files, rejected)。
+
+    fail-closed：与安装侧 server/pack_market.py 的扩展名白名单同源，
+    宁可发布时报错，也不产出装不进去的 zip（v0.36.0 修复：
+    原实现把 tools/__pycache__/*.pyc 一并打包，导致安装时被拒）。
+    """
+    files: list[Path] = []
+    rejected: list[str] = []
+    for f in sorted(pack_dir.rglob("*")):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(pack_dir)
+        if any(part in _SKIP_DIRS for part in rel.parts[:-1]):
+            continue
+        if f.name in _SKIP_FILES or f.suffix.lower() in {".pyc", ".pyo"}:
+            continue
+        suffix = f.suffix.lower()
+        if suffix and suffix not in _SKILLPACK_TEXT_EXTS:
+            rejected.append(str(rel))
+            continue
+        files.append(f)
+    return files, rejected
 
 
 def _read_version(pack_dir: Path) -> str:
@@ -55,13 +87,24 @@ def main() -> int:
     idx_dir.mkdir(parents=True, exist_ok=True)
     zip_name = f"{name}-{version}.zip"
     zip_path = idx_dir / zip_name
+    files, rejected = _collect_files(pack_dir)
+    if rejected:
+        print(f"错误：包内含安装侧不支持的扩展名，拒绝发布: {name}")
+        for rel in rejected[:20]:
+            print(f"  - {rel}")
+        if len(rejected) > 20:
+            print(f"  ...（共 {len(rejected)} 个）")
+        print(f"允许的扩展名：{', '.join(sorted(_SKILLPACK_TEXT_EXTS))}")
+        return 1
+    if not files:
+        print(f"错误：包内没有可打包文件: {name}")
+        return 1
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for f in sorted(pack_dir.rglob("*")):
-            if f.is_file():
-                zf.write(f, arcname=str(f.relative_to(pack_dir.parent)))
+        for f in files:
+            zf.write(f, arcname=str(f.relative_to(pack_dir.parent)))
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     (idx_dir / (zip_name + ".sha256")).write_text(digest + "\n", encoding="utf-8")
-    print(f"[已发布] {zip_name} → {idx_dir}")
+    print(f"[已发布] {zip_name} → {idx_dir}（{len(files)} 个文件）")
     return 0
 
 

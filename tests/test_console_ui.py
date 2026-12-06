@@ -255,3 +255,24 @@ def test_log_view_preserves_traceback_linebreaks():
     assert "td.log-msg .log-text { white-space: pre-wrap;" in source
     assert "logParamTime('logSince')" in source
     assert "params.set('size', '50')" in source
+
+
+def test_v036_console_pack_lifecycle_is_wired():
+    """v0.36.0：包市场安装、包签名/删除、审批失败重试三条链路都要在页面上。"""
+    source, _ = _page()
+    for endpoint in ("/api/admin/pack-market/install",
+                     "/api/approvals/",
+                     "/retry",
+                     "/sign",
+                     "/delete"):
+        assert endpoint in source, f"未接线端点 {endpoint}"
+    for fn in ("renderPacks", "renderMarket", "renderApprovals"):
+        assert f"function {fn}(" in source, f"缺少函数 {fn}"
+    # 执行状态列与重试按钮
+    assert "RESUME_TEXT" in source
+    assert "data-retry" in source
+    assert "审批" in source
+    # 三个操作入口的二次确认都要点明后果
+    assert "无法恢复。确认删除？" in source
+    assert "确认安装？" in source
+    assert "确认重试？" in source

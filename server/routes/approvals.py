@@ -1,4 +1,5 @@
 """审批端点：审批记录查询与危险操作决议。自 server/main.py 原样搬迁。"""
+import asyncio
 import logging
 from typing import Any
 
@@ -46,3 +47,22 @@ async def approve(req: ApproveRequest, request: Request) -> Any:
     if result == "forbidden":
         return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
     return {"ok": False, "error": "not_found_or_decided"}
+
+
+@router.post("/api/approvals/{aid}/retry")
+async def approval_retry(aid: str, request: Request) -> Any:
+    """人工重试「后台执行失败」的审批（v0.36.0）。
+
+    只把 resume_state='failed' 重置为待执行并唤醒 worker；绝不自动触发——
+    失败可能已产生部分副作用，重放是人的决定，且必须留审计。
+    只有 approved + failed 才可重试（pending/rejected/done/resuming 一律 404）。
+    """
+    u = request.state.user or {"username": "", "role": "admin"}
+    if u.get("role") not in ("admin", "approver"):
+        return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
+    ok = await asyncio.to_thread(approval.requeue_failed, aid)
+    if not ok:
+        return JSONResponse({"ok": False, "error": "not_retryable"}, status_code=404)
+    audit.log(u.get("username", ""), u.get("role", ""), "审批执行重试", target=aid)
+    approval_worker.wake()
+    return {"ok": True}

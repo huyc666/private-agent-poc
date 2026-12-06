@@ -468,7 +468,7 @@
     <div class="view" id="view-packs">
       <div class="page-head">
         <h2>包管理</h2>
-        <p>平台包与领域包的运行状态一览。领域包可即时停用/启用（立即生效并持久化，重启不丢）；平台包为跨领域基础能力，不可停用。</p>
+        <p>平台包与领域包的运行状态一览。领域包可即时停用/启用、签名与删除（立即生效并持久化，重启不丢）；平台包为跨领域基础能力，不可停用或删除。</p>
       </div>
       <div class="toolbar">
         <button class="btn primary" id="packRefresh">刷新</button>
@@ -487,7 +487,7 @@
           </table>
         </div>
       </div>
-      <div class="foot-note">停用会立即从 Agent 移除该包的工具/技能/提示词；<strong>停用名单持久化，重启不丢</strong>。状态异常的包须修复后才可启用。</div>
+      <div class="foot-note">停用会立即从 Agent 移除该包的工具/技能/提示词；<strong>停用名单持久化，重启不丢</strong>。状态异常的包须修复后才可启用。<strong>删除会整个移除包目录，无法恢复</strong>；签名需服务端已配置 <code>PACK_SIGNING_KEY</code>。</div>
     </div><!-- /view-packs -->
 
     <!-- 上传文件（v0.33.0）：本机文件资产清单 + 删除 -->
@@ -542,7 +542,7 @@
     <div class="view" id="view-market">
       <div class="page-head">
         <h2>包市场</h2>
-        <p>内置索引目录里已发布的领域包。下载 zip 后由 Agent 安装（安装本身需要审批）；此处只做浏览与取包，不解压、不安装。</p>
+        <p>内置索引目录里已发布的领域包。管理员可直接在此安装（写入 <code>packs/</code> 并热加载），也可下载 zip 后交给 Agent；安装会校验 sha256 旁车。</p>
       </div>
       <div class="toolbar">
         <button class="btn primary" id="marketRefresh">刷新</button>
@@ -554,7 +554,7 @@
             <thead>
               <tr>
                 <th>包名</th><th>版本</th><th>描述</th><th>大小</th>
-                <th>SHA-256</th><th>下载</th>
+                <th>SHA-256</th><th>操作</th>
               </tr>
             </thead>
             <tbody id="marketRows"></tbody>
@@ -769,7 +769,7 @@
           <table>
             <thead>
               <tr>
-                <th>审批单</th><th>工具</th><th>参数摘要</th><th>状态</th><th>发起人</th>
+                <th>审批单</th><th>工具</th><th>参数摘要</th><th>状态</th><th>执行</th><th>发起人</th>
                 <th>发起时间</th><th>决策人</th><th>决策时间</th><th>操作</th>
               </tr>
             </thead>
@@ -777,7 +777,7 @@
           </table>
         </div>
       </div>
-      <div class="foot-note">审批为全局池：任何审批人/管理员可决议任何待审批单；批准后对应会话立即继续执行，决策动作记入审计。</div>
+      <div class="foot-note">审批为全局池：任何审批人/管理员可决议任何待审批单；批准后由后台继续执行并把结果写回原会话，决策动作记入审计。「执行失败」的审批单可人工重试（重试可能重复产生副作用，仅在确认未生效时使用）。</div>
     </div><!-- /view-approvals -->
 
     <!-- 记忆管理视图（v0.20.0，PLAN 8.1） -->
@@ -1409,16 +1409,23 @@ function renderPacks(packs) {
   tb.innerHTML = '';
   for (const p of packs) {
     const [stCls, stText] = packStatusPill(p);
-    // 操作列（AC3）：平台包只读说明；status≠ok 不给启用；其余按当前启用位给对称操作
+    // 操作列（AC3 + v0.36.0）：平台包只读；领域包按启用位给启停，并始终提供签名/删除
     let ops;
     if (p.platform) {
-      ops = '<span class="muted" style="font-size:12px">平台包不可停用</span>';
-    } else if (p.enabled) {
-      ops = `<button class="btn ghost sm danger-text" data-toggle="disable" data-pack="${esc(p.name)}">停用</button>`;
-    } else if (p.status !== 'ok') {
-      ops = '<span class="muted" style="font-size:12px">状态异常，修复后方可启用</span>';
+      ops = '<span class="muted" style="font-size:12px">平台包不可停用或删除</span>';
     } else {
-      ops = `<button class="btn sm" data-toggle="enable" data-pack="${esc(p.name)}">启用</button>`;
+      const name = esc(p.name);
+      let toggle;
+      if (p.enabled) {
+        toggle = `<button class="btn ghost sm danger-text" data-toggle="disable" data-pack="${name}">停用</button>`;
+      } else if (p.status !== 'ok') {
+        toggle = '<span class="muted" style="font-size:12px">状态异常，修复后方可启用</span>';
+      } else {
+        toggle = `<button class="btn sm" data-toggle="enable" data-pack="${name}">启用</button>`;
+      }
+      ops = toggle +
+        `<button class="btn ghost sm" data-packsign="${name}">签名</button>` +
+        `<button class="btn ghost sm danger-text" data-packdelete="${name}">删除</button>`;
     }
     const roles = (p.allowed_roles || []).join('、') || '全部角色';
     const tr = document.createElement('tr');
@@ -1441,16 +1448,43 @@ function renderPacks(packs) {
 }
 $('packRefresh').onclick = loadPacks;
 $('packRows').addEventListener('click', async e => {
-  const btn = e.target.closest('button[data-toggle]');
-  if (!btn) return;
-  const name = btn.dataset.pack;
-  const { ok, status, data } = await api(
-    `/api/admin/packs/${encodeURIComponent(name)}/${btn.dataset.toggle}`,
-    { method: 'POST' });
-  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
-  if (!ok) { toast(data.error || '操作失败'); return; }
-  toast(btn.dataset.toggle === 'disable' ? `「${name}」已停用` : `「${name}」已启用`);
-  loadPacks();   // 列表即时反映（AC2）
+  const toggleBtn = e.target.closest('button[data-toggle]');
+  const signBtn = e.target.closest('button[data-packsign]');
+  const delBtn = e.target.closest('button[data-packdelete]');
+  if (toggleBtn) {
+    const name = toggleBtn.dataset.pack;
+    const { ok, status, data } = await api(
+      `/api/admin/packs/${encodeURIComponent(name)}/${toggleBtn.dataset.toggle}`,
+      { method: 'POST' });
+    if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+    if (!ok) { toast(data.error || '操作失败'); return; }
+    toast(toggleBtn.dataset.toggle === 'disable' ? `「${name}」已停用` : `「${name}」已启用`);
+    loadPacks();   // 列表即时反映（AC2）
+    return;
+  }
+  if (signBtn) {
+    const name = signBtn.dataset.packsign;
+    signBtn.disabled = true;
+    const { ok, status, data } = await api(
+      `/api/admin/packs/${encodeURIComponent(name)}/sign`, { method: 'POST' });
+    signBtn.disabled = false;
+    if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+    if (!ok) { toast(data.message || '签名失败'); return; }
+    toast(`「${name}」签名结果已返回，详见提示`);
+    alert(data.message || '');
+    loadPacks();
+    return;
+  }
+  if (delBtn) {
+    const name = delBtn.dataset.packdelete;
+    if (!confirm(`删除领域包「${name}」会移除整个包目录（工具/技能/提示词/配置），无法恢复。确认删除？`)) return;
+    const { ok, status, data } = await api(
+      `/api/admin/packs/${encodeURIComponent(name)}/delete`, { method: 'POST' });
+    if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+    if (!ok) { toast(data.message || data.error || '删除失败'); return; }
+    toast(`「${name}」已删除`);
+    loadPacks();
+  }
 });
 
 /* ================= 企业连接器（v0.31.0）：只读注册表 ================= */
@@ -1609,7 +1643,8 @@ function renderMarket(packages) {
     const short = digest ? `${digest.slice(0, 12)}…` : '—';
     const ops = bad
       ? '<span class="muted" style="font-size:12px">校验失败，禁止下载</span>'
-      : `<button class="btn sm" data-zip="${esc(p.zip)}" data-name="${esc(p.name)}">下载</button>`;
+      : `<button class="btn sm" data-zip="${esc(p.zip)}" data-name="${esc(p.name)}">下载</button>` +
+        `<button class="btn primary sm" data-install="${esc(p.name)}" data-ver="${esc(p.version || '')}">安装</button>`;
     const tr = document.createElement('tr');
     tr.innerHTML =
       `<td><span class="uname">${esc(p.name || '—')}</span>` +
@@ -1625,11 +1660,28 @@ function renderMarket(packages) {
   $('marketCount').textContent = `共 ${packages.length} 个包`;
 }
 $('marketRefresh').onclick = loadMarket;
-$('marketRows').addEventListener('click', e => {
-  const btn = e.target.closest('button[data-zip]');
-  if (!btn) return;
-  const zip = btn.dataset.zip;
-  btn.disabled = true;
+$('marketRows').addEventListener('click', async e => {
+  const dlBtn = e.target.closest('button[data-zip]');
+  const insBtn = e.target.closest('button[data-install]');
+  if (insBtn) {
+    const name = insBtn.dataset.install;
+    const version = insBtn.dataset.ver || '';
+    if (!confirm(`安装会把「${name}${version ? ' ' + version : ''}」的代码写入 packs/ 并立即可被模型调用。确认安装？`)) return;
+    insBtn.disabled = true;
+    const { ok, status, data } = await api('/api/admin/pack-market/install', {
+      method: 'POST', body: JSON.stringify({ name, version }),
+    });
+    insBtn.disabled = false;
+    if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+    if (status === 403) { toast('需要管理员角色'); return; }
+    if (!ok) { toast(data.message || data.error || '安装失败'); return; }
+    toast(`「${name}」已安装，下一轮对话生效`);
+    alert(data.message || '');
+    return;
+  }
+  if (!dlBtn) return;
+  const zip = dlBtn.dataset.zip;
+  dlBtn.disabled = true;
   fetch('/api/pack-market/files/' + encodeURIComponent(zip), { headers: authHdr() })
     .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
     .then(b => {
@@ -1641,7 +1693,7 @@ $('marketRows').addEventListener('click', e => {
       toast(`已下载 ${zip}`);
     })
     .catch(() => toast('下载失败（无权限或文件已移除）'))
-    .finally(() => { btn.disabled = false; });
+    .finally(() => { dlBtn.disabled = false; });
 });
 
 /* ================= 流程实例（v0.32.0）：待办处置 + 节点时间线 ================= */
@@ -2058,6 +2110,12 @@ const APPROVAL_TEXT = {
   pending: '待审批', approved: '已批准', rejected: '已拒绝',
   expired: '已超时', abandoned: '已丢失',
 };
+const RESUME_PILL = {
+  resuming: 'pill st-expired', done: 'pill st-ok', failed: 'pill st-revoked',
+};
+const RESUME_TEXT = {
+  resuming: '后台执行中', done: '执行完成', failed: '执行失败',
+};
 async function loadApprovals() {
   const { ok, status, data } = await api('/api/approvals?limit=200');
   if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
@@ -2069,16 +2127,25 @@ function renderApprovals(rows) {
   tb.innerHTML = '';
   for (const r of rows) {
     // pending 行给批准/拒绝；已决行只读（参数摘要截断展示，title 看全文——宪法 §2）
-    const ops = r.status === 'pending'
-      ? `<button class="btn primary sm" data-approve="1" data-aid="${esc(r.aid)}">批准</button>` +
-        `<button class="btn ghost sm danger-text" data-approve="0" data-aid="${esc(r.aid)}">拒绝</button>`
-      : '<span class="muted" style="font-size:12px">已决议</span>';
+    let ops;
+    if (r.status === 'pending') {
+      ops = `<button class="btn primary sm" data-approve="1" data-aid="${esc(r.aid)}">批准</button>` +
+        `<button class="btn ghost sm danger-text" data-approve="0" data-aid="${esc(r.aid)}">拒绝</button>`;
+    } else if (r.resume_state === 'failed') {
+      ops = `<button class="btn ghost sm" data-retry="1" data-aid="${esc(r.aid)}">重试</button>`;
+    } else {
+      ops = '<span class="muted" style="font-size:12px">已决议</span>';
+    }
+    const resumeCell = r.resume_state
+      ? `<span class="pill ${RESUME_PILL[r.resume_state] || ''}">${RESUME_TEXT[r.resume_state] || esc(r.resume_state)}</span>`
+      : '<span class="muted">—</span>';
     const tr = document.createElement('tr');
     tr.innerHTML =
       `<td><code style="font-family:Consolas,'Courier New',monospace;font-size:12px">${esc(r.aid)}</code></td>` +
       `<td>${esc(r.tool)}</td>` +
       `<td class="detail-cell" title="${esc(r.args)}">${esc(r.args || '—')}</td>` +
       `<td><span class="pill ${APPROVAL_PILL[r.status] || ''}">${APPROVAL_TEXT[r.status] || esc(r.status)}</span></td>` +
+      `<td>${resumeCell}</td>` +
       `<td>${esc(r.user_id || '—')}</td>` +
       `<td class="nowrap">${fmtTime(r.created)}</td>` +
       `<td>${esc(r.decided_by || '—')}</td>` +
@@ -2092,6 +2159,16 @@ $('approvalRefresh').onclick = loadApprovals;
 $('approvalRows').addEventListener('click', async e => {
   const btn = e.target.closest('button[data-aid]');
   if (!btn) return;
+  if (btn.dataset.retry === '1') {
+    if (!confirm('重试会重新执行该操作，可能重复产生副作用，仅在确认未生效时使用。确认重试？')) return;
+    const { ok, status } = await api(`/api/approvals/${encodeURIComponent(btn.dataset.aid)}/retry`, { method: 'POST' });
+    if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+    if (status === 403) { toast('无决议权限'); return; }
+    if (!ok) { toast('该审批单不可重试'); loadApprovals(); return; }
+    toast('已重新排队，稍后由后台执行');
+    loadApprovals();
+    return;
+  }
   const { ok, status, data } = await api('/api/approve', {
     method: 'POST',
     body: JSON.stringify({ approval_id: btn.dataset.aid, approve: btn.dataset.approve === '1' })
