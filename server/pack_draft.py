@@ -199,6 +199,13 @@ def _rule_stats(spec: dict) -> tuple[int, int]:
     return len(models), sum(len(m.get("thresholds") or []) for m in models)
 
 
+def _has_legacy_thresholds(spec: dict) -> bool:
+    return any(
+        isinstance(t, dict) and t.get("status") == "legacy"
+        for m in (spec.get("models") or []) if isinstance(m, dict)
+        for t in (m.get("thresholds") or []))
+
+
 def _gate_line(gates: dict) -> str:
     marks = {"pass": "✓", "fail": "✗", "skipped": "-"}
     return "、".join(
@@ -627,6 +634,11 @@ def build_approval_summary(spec: dict, gaps: list[str], gates: dict,
                     lines.append(
                         f"- {label}：由 {t.get('env')} 配置，当前值 "
                         f"{_clip(value, 40) or '（空）'}")
+                elif t.get("status") == "legacy":
+                    value = env.get(str(t.get("env") or ""), "")
+                    lines.append(
+                        f"- {label}：既有配置项，当前值 "
+                        f"{_clip(value, 40) or '（空）'}（迁移未记录判定表达式）")
                 elif t.get("status") == "derived":
                     lines.append(
                         f"- {label}：按表达式 {_clip(t.get('expr'), 60)} 计算")
@@ -770,10 +782,14 @@ def _strip_json_block(output: str) -> str:
     return body.strip()
 
 
-def _postprocess_spec(spec: dict, doc_norm: str) -> tuple[dict, list[str]]:
+def _postprocess_spec(spec: dict, doc_norm: str,
+                      base_spec: dict | None = None) -> tuple[dict, list[str]]:
     """阈值三态硬规则后处理（spec §2.4）。返回 (spec, gaps)。"""
     gaps: list[str] = []
     provided_envs: dict[str, str] = {}
+    legacy_envs: dict[str, str] = {}
+    base_env = (base_spec or {}).get("env") or {}
+    spec_env = spec.get("env") if isinstance(spec.get("env"), dict) else {}
     models = spec.get("models") or []
     if isinstance(models, dict):
         models = [models]
@@ -786,8 +802,26 @@ def _postprocess_spec(spec: dict, doc_norm: str) -> tuple[dict, list[str]]:
             if not isinstance(t, dict):
                 continue
             status = t.get("status")
-            if status == "provided":
-                env = str(t.get("env") or "").strip()
+            if status == "legacy":
+                key = str(t.get("env") or "").strip()
+                raw = spec_env.get(key)
+                if raw is None or not str(raw).strip():
+                    raw = base_env.get(key)
+                number = packs._threshold_number(
+                    t.get("value")) or packs._threshold_number(raw)
+                if not key or (key not in spec_env and key not in base_env):
+                    t["status"] = "missing"
+                    t["env"] = None
+                    gaps.append(f"{m.get('id')}.{t.get('name')}: "
+                                "legacy 缺 env，降级为 missing")
+                else:
+                    t["expr"] = None
+                    t["op"] = None
+                    if number is not None:
+                        t["value"] = number
+                    legacy_envs[key] = str(raw or number or "")
+            elif status == "provided":
+                env_key = str(t.get("env") or "").strip()
                 quote = str(t.get("source_quote") or "")
                 if not t.get("expr") or not t.get("op"):
                     t["status"] = "missing"
@@ -799,7 +833,7 @@ def _postprocess_spec(spec: dict, doc_norm: str) -> tuple[dict, list[str]]:
                     t["env"] = None
                     gaps.append(f"{m.get('id')}.{t.get('name')}: "
                                 "source_quote 未在文档中命中，降级为 missing")
-                elif not env:
+                elif not env_key:
                     # 常量比较阈值误标 provided：按 derived 处理，不产生噪声 gap
                     t["status"] = "derived"
                     t["env"] = None
@@ -812,8 +846,8 @@ def _postprocess_spec(spec: dict, doc_norm: str) -> tuple[dict, list[str]]:
                                     "provided 缺少具体数值，降级为 missing")
                     else:
                         t["value"] = number
-                        t["env"] = env
-                        provided_envs[env] = number
+                        t["env"] = env_key
+                        provided_envs[env_key] = str(number)
             else:
                 # derived/missing：不得携带 env（模型幻觉直接丢弃）
                 t["env"] = None
@@ -825,7 +859,7 @@ def _postprocess_spec(spec: dict, doc_norm: str) -> tuple[dict, list[str]]:
             if isinstance(f, dict) and f.get("status") == "missing":
                 gaps.append(f"{m.get('id')}.公式 {f.get('name')}: 文档未给出")
     # spec.env 键集合 = provided 阈值 env 集合，值为文档给出的实际数值
-    spec["env"] = dict(provided_envs)
+    spec["env"] = {**legacy_envs, **provided_envs}
     return spec, gaps
 
 
@@ -856,11 +890,13 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
     target = str(target_pack or "").strip().lower()
     base_spec = None
     base_json = ""
+    legacy_target = False
     if target:
         try:
             base_spec = packs.read_pack_as_spec(target)
         except ValueError as e:
             return f"生成失败：{e}"
+        legacy_target = packs.is_legacy_pack(target)
         base_json = json.dumps(base_spec, ensure_ascii=False, indent=2)
         if len(base_json) > 200_000:
             return ("生成失败：既有包内容超过 20 万字符，无法注入生成上下文；"
@@ -950,7 +986,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
                 return f"生成失败：领域包「{name}」已存在，请先删除或改名"
         spec["name"] = name
 
-        spec, gaps = _postprocess_spec(spec, doc_norm)
+        spec, gaps = _postprocess_spec(spec, doc_norm, base_spec)
         if base_spec is not None:
             old_version = str(base_spec.get("version") or "").strip()
             if old_version and not str(spec.get("version") or "").strip():
@@ -972,7 +1008,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
                     f"{config.PACK_DRAFT_MAX_TOTAL_BYTES // 1024}KB "
                     "上限，请精简文档")
 
-        gates = run_gates(spec, doc_norm)
+        gates = run_gates(spec, doc_norm, legacy=legacy_target)
         g4 = gates.get("G4") or {}
         g4_failed = g4.get("status") == "fail"
         if attempt == 0 and (g4_failed or lost_rules):
@@ -1034,6 +1070,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
     }
     if target:
         draft["update_of"] = target
+        draft["legacy_target"] = legacy_target
     _refresh_draft_change(draft, base_spec)
     try:
         _save_draft(draft)
@@ -1060,7 +1097,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
 
 # ---------------------------------------------------------------- 五道门
 
-def gate_structure(spec: dict) -> dict:
+def gate_structure(spec: dict, legacy: bool = False) -> dict:
     """G1 结构：包名/计数/体积/env 键合法性。"""
     issues = []
     name = str(spec.get("name") or "")
@@ -1071,19 +1108,22 @@ def gate_structure(spec: dict) -> dict:
     tools = spec.get("tools") or []
     skills_ = spec.get("skills") or []
     env = spec.get("env") or {}
-    if len(tools) > packs.SPEC_MAX_TOOLS:
-        issues.append(f"工具数 {len(tools)} > {packs.SPEC_MAX_TOOLS}")
-    if len(skills_) > packs.SPEC_MAX_SKILLS:
-        issues.append(f"技能数 {len(skills_)} > {packs.SPEC_MAX_SKILLS}")
-    if len(env) > packs.SPEC_MAX_ENV_KEYS:
-        issues.append(f"env 键数 {len(env)} > {packs.SPEC_MAX_ENV_KEYS}")
+    if not legacy:
+        if len(tools) > packs.SPEC_MAX_TOOLS:
+            issues.append(f"工具数 {len(tools)} > {packs.SPEC_MAX_TOOLS}")
+        if len(skills_) > packs.SPEC_MAX_SKILLS:
+            issues.append(f"技能数 {len(skills_)} > {packs.SPEC_MAX_SKILLS}")
+        if len(env) > packs.SPEC_MAX_ENV_KEYS:
+            issues.append(f"env 键数 {len(env)} > {packs.SPEC_MAX_ENV_KEYS}")
     for k in env:
         if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", str(k)):
             issues.append(f"env 变量名非法: {k}")
     for t in tools:
         code = str(t.get("code") or "")
-        if len(code.encode("utf-8")) > 20 * 1024:
-            issues.append(f"工具 {t.get('name')} 超过 20KB")
+        limit = (custom_tools.LEGACY_MAX_CODE_BYTES if legacy
+                 else custom_tools.MAX_CODE_BYTES)
+        if len(code.encode("utf-8")) > limit:
+            issues.append(f"工具 {t.get('name')} 超过 {limit // 1000}KB")
     total = len(json.dumps(spec, ensure_ascii=False).encode("utf-8"))
     if total > config.PACK_DRAFT_MAX_TOTAL_BYTES:
         issues.append(f"草稿 {total}B 超过 {config.PACK_DRAFT_MAX_TOTAL_BYTES}B")
@@ -1111,12 +1151,12 @@ def gate_traceability(spec: dict, doc_norm: str) -> dict:
     return {"status": "pass" if not issues else "fail", "issues": issues}
 
 
-def gate_code(spec: dict) -> dict:
+def gate_code(spec: dict, legacy: bool = False) -> dict:
     """G3 代码：import 白名单 strict。"""
     issues = []
     for t in (spec.get("tools") or []):
         errs = custom_tools.check_tool_imports(str(t.get("code") or ""),
-                                               strict=True)
+                                               strict=not legacy)
         issues.extend(f"{t.get('name')}: {e}" for e in errs)
     return {"status": "pass" if not issues else "fail", "issues": issues}
 
@@ -1172,12 +1212,14 @@ def gate_formula(spec: dict) -> dict:
     return {"status": "pass" if not issues else "fail", "issues": issues}
 
 
-def run_gates(spec: dict, doc_norm: str) -> dict:
+def run_gates(spec: dict, doc_norm: str, legacy: bool = False) -> dict:
     return {
-        "G1": gate_structure(spec),
+        "G1": gate_structure(spec, legacy),
         "G2": gate_traceability(spec, doc_norm),
-        "G3": gate_code(spec),
-        "G4": gate_sandbox(spec),
+        "G3": gate_code(spec, legacy),
+        "G4": ({"status": "skipped",
+                "issues": ["既有包工具需要业务输入，未做空参冒烟"]}
+               if legacy else gate_sandbox(spec)),
         "G5": gate_formula(spec),
     }
 
@@ -1212,6 +1254,8 @@ def preview_text(draft: dict) -> str:
     lines.append("\n### 阈值表")
     lines.append("| 模型 | 参数 | 数值 | 环境变量 | 表达式 | 状态 |")
     lines.append("|---|---|---|---|---|---|")
+    status_label = {"provided": "已提供", "derived": "推导",
+                    "missing": "缺失", "legacy": "既有"}
     for m in models:
         if not isinstance(m, dict):
             continue
@@ -1220,7 +1264,8 @@ def preview_text(draft: dict) -> str:
                 lines.append(
                     f"| {m.get('id')} | {t.get('name')} | "
                     f"{t.get('value') or '—'} | {t.get('env') or '—'} "
-                    f"| `{str(t.get('expr') or '')[:40]}` | {t.get('status')} |")
+                    f"| `{str(t.get('expr') or '')[:40]}` | "
+                    f"{status_label.get(t.get('status'), t.get('status'))} |")
     tools = spec.get("tools") or []
     if tools:
         lines.append("\n### 工具")
@@ -1340,9 +1385,9 @@ def _env_consistency_issues(spec: dict) -> list[str]:
             name = f"{m.get('id')}.{t.get('name')}"
             status = t.get("status")
             key = t.get("env")
-            if status == "provided":
+            if status in ("provided", "legacy"):
                 if not key:
-                    issues.append(f"{name}: provided 缺 env")
+                    issues.append(f"{name}: {status} 缺 env")
                 elif str(key) not in env:
                     issues.append(f"{name}: env `{key}` 未登记在 spec.env")
             elif key:
@@ -1591,15 +1636,18 @@ def _save_edited_spec(draft: dict, spec: dict, username: str, role: str,
         else:
             g2 = {"status": "skipped", "issues": [
                 why or "草稿缺少源文档快照，G2 无法复检；请重新生成草稿"]}
-    g1 = gate_structure(spec)
+    legacy = bool(draft.get("legacy_target")) or _has_legacy_thresholds(spec)
+    g1 = gate_structure(spec, legacy)
     env_issues = _env_consistency_issues(spec)
     if env_issues:
         g1 = {"status": "fail", "issues": (g1.get("issues") or []) + env_issues}
     gates = {
         "G1": g1,
         "G2": g2,
-        "G3": gate_code(spec),
-        "G4": gate_sandbox(spec),
+        "G3": gate_code(spec, legacy),
+        "G4": ({"status": "skipped",
+                "issues": ["既有包工具需要业务输入，未做空参冒烟"]}
+               if legacy else gate_sandbox(spec)),
         "G5": gate_formula(spec),
     }
     draft["spec"] = spec

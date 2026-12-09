@@ -1,0 +1,40 @@
+{
+ "version": 1,
+ "source": "pack.yaml:env",
+ "models": [
+  {
+   "id": "legacy-env",
+   "name": "既有环境变量阈值",
+   "description": "由兼容迁移从 pack.yaml 的 env 默认值登记；只含数值，不含判定表达式，G5 不参与公式复算。",
+   "thresholds": [
+    {
+     "name": "RECEPTION_COMPANION_RATIO",
+     "env": "RECEPTION_COMPANION_RATIO",
+     "value": "1.5",
+     "expr": null,
+     "op": null,
+     "status": "legacy",
+     "source_quote": "pack.yaml: env.RECEPTION_COMPANION_RATIO"
+    },
+    {
+     "name": "RECEPTION_GIFT_LIMIT",
+     "env": "RECEPTION_GIFT_LIMIT",
+     "value": "300",
+     "expr": null,
+     "op": null,
+     "status": "legacy",
+     "source_quote": "pack.yaml: env.RECEPTION_GIFT_LIMIT"
+    },
+    {
+     "name": "RECEPTION_MEAL_LIMIT",
+     "env": "RECEPTION_MEAL_LIMIT",
+     "value": "120",
+     "expr": null,
+     "op": null,
+     "status": "legacy",
+     "source_quote": "pack.yaml: env.RECEPTION_MEAL_LIMIT"
+    }
+   ]
+  }
+ ]
+}

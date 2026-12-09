@@ -4,9 +4,9 @@ description: 按《访客接待费用管理规范》校验单次访客接待是�
 core_version: '>=0.17.7'
 requires_env: []
 env:
-  RECEPTION_MEAL_LIMIT: ''
-  RECEPTION_COMPANION_RATIO: ''
-  RECEPTION_GIFT_LIMIT: ''
+  RECEPTION_MEAL_LIMIT: '120'
+  RECEPTION_COMPANION_RATIO: '1.5'
+  RECEPTION_GIFT_LIMIT: '300'
 permissions:
 - read_data
 tools:

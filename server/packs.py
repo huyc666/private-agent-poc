@@ -1034,6 +1034,33 @@ def _load_pack_models(pack_dir: Path) -> list[dict]:
     return models
 
 
+def _is_legacy_pack_dir(pack_dir: Path) -> bool:
+    """是否为 v0.55.0 从 pack.yaml env 迁移出的旧包。"""
+    rules_file = pack_dir / "rules.json"
+    if not rules_file.is_file():
+        return False
+    try:
+        data = json.loads(rules_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if data.get("source") == "pack.yaml:env":
+        return True
+    return any(
+        isinstance(t, dict) and t.get("status") == "legacy"
+        for m in (data.get("models") or []) if isinstance(m, dict)
+        for t in (m.get("thresholds") or []))
+
+
+def is_legacy_pack(name: str) -> bool:
+    """既有包是否按兼容口径处理（无 rules.json 或由 v0.55.0 迁移）。"""
+    pack_dir = _packs_dir() / str(name or "").strip().lower()
+    if not pack_dir.is_dir():
+        return False
+    if not (pack_dir / "rules.json").is_file():
+        return True
+    return _is_legacy_pack_dir(pack_dir)
+
+
 def _threshold_count(models: list[dict]) -> int:
     return sum(len(m.get("thresholds") or []) for m in models
                if isinstance(m, dict))
@@ -1122,6 +1149,7 @@ def write_pack_from_spec(spec: dict, overwrite: bool = False) -> str:
         return f"落包失败：领域包「{name}」已存在：packs/{name}"
     if overwrite and not pack_dir.exists():
         return f"更新失败：领域包「{name}」不存在或已被删除"
+    legacy_pack = bool(overwrite and is_legacy_pack(name))
     description = str(spec.get("description") or "").strip()
     if not description:
         return "落包失败：description 不能为空（展示给模型判断何时使用）"
@@ -1134,12 +1162,13 @@ def write_pack_from_spec(spec: dict, overwrite: bool = False) -> str:
         return "落包失败：models 必须是列表"
     models_spec = [m for m in models_spec if isinstance(m, dict)]
     _backfill_threshold_values(models_spec, env)
-    if len(tools_spec) > SPEC_MAX_TOOLS:
-        return f"落包失败：工具数 {len(tools_spec)} 超过上限 {SPEC_MAX_TOOLS}"
-    if len(skills_spec) > SPEC_MAX_SKILLS:
-        return f"落包失败：技能数 {len(skills_spec)} 超过上限 {SPEC_MAX_SKILLS}"
-    if len(env) > SPEC_MAX_ENV_KEYS:
-        return f"落包失败：env 键数 {len(env)} 超过上限 {SPEC_MAX_ENV_KEYS}"
+    if not legacy_pack:
+        if len(tools_spec) > SPEC_MAX_TOOLS:
+            return f"落包失败：工具数 {len(tools_spec)} 超过上限 {SPEC_MAX_TOOLS}"
+        if len(skills_spec) > SPEC_MAX_SKILLS:
+            return f"落包失败：技能数 {len(skills_spec)} 超过上限 {SPEC_MAX_SKILLS}"
+        if len(env) > SPEC_MAX_ENV_KEYS:
+            return f"落包失败：env 键数 {len(env)} 超过上限 {SPEC_MAX_ENV_KEYS}"
     bad_keys = [k for k in env if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", str(k))]
     if bad_keys:
         return f"落包失败：env 包含非法变量名 {bad_keys}"
@@ -1168,7 +1197,9 @@ def write_pack_from_spec(spec: dict, overwrite: bool = False) -> str:
         # 用户/文档生成代码走 strict 白名单（v0.48.0 P0）
         err = custom_tools.validate_tool_code(
             tname, str(t.get("code") or ""),
-            strict=config.SANDBOX_TOOL_IMPORT_STRICT)
+            strict=config.SANDBOX_TOOL_IMPORT_STRICT and not legacy_pack,
+            max_code_bytes=(custom_tools.LEGACY_MAX_CODE_BYTES
+                            if legacy_pack else None))
         if err:
             return f"落包失败（工具 {tname} 未通过校验）：{err}"
     skill_names: set[str] = set()
@@ -1222,11 +1253,12 @@ def write_pack_from_spec(spec: dict, overwrite: bool = False) -> str:
                 raise OSError("共享公式求值器源文件缺失")
             (tmp_dir / "tools" / "formula_eval.py").write_text(
                 helper_src.read_text(encoding="utf-8"), encoding="utf-8")
-        if models_spec:
-            (tmp_dir / "rules.json").write_text(
-                json.dumps({"version": 1, "models": models_spec},
-                           ensure_ascii=False, indent=1) + "\n",
-                encoding="utf-8")
+        rules_doc: dict = {"version": 1, "models": models_spec}
+        if legacy_pack and not models_spec:
+            rules_doc["source"] = "pack.yaml:env"
+        (tmp_dir / "rules.json").write_text(
+            json.dumps(rules_doc, ensure_ascii=False, indent=1) + "\n",
+            encoding="utf-8")
         for s in skills_spec:
             sname = str(s["name"]).strip().lower()
             sdir = tmp_dir / "skills" / sname

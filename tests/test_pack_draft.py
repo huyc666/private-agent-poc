@@ -448,7 +448,7 @@ def test_g4_failure_retries_once(drafts_dir, monkeypatch):
             calls["llm"] += 1
             return await super().ainvoke(messages, config=config)
 
-    def fake_gates(spec, doc_norm):
+    def fake_gates(spec, doc_norm, legacy=False):
         calls["gate"] += 1
         gates = orig(spec, doc_norm)
         if calls["gate"] == 1:
@@ -471,7 +471,7 @@ def test_g4_failure_twice_still_saved(drafts_dir, monkeypatch):
     from server.state import STATE
     orig = pack_draft.run_gates
 
-    def fake_gates(spec, doc_norm):
+    def fake_gates(spec, doc_norm, legacy=False):
         gates = orig(spec, doc_norm)
         gates["G4"] = {"status": "fail", "issues": ["仍然失败"]}
         return gates

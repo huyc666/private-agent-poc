@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 NAME_PATTERN = re.compile(r"^[a-z_][a-z0-9_]{0,49}$")
 MAX_CODE_BYTES = 20_000
+LEGACY_MAX_CODE_BYTES = 64_000
 
 # ---- 工具代码 import 管控（v0.48.0 P0）----
 # strict=True 白名单：stdlib 中够写计算与解析、且无进程/网络/解释器级副作用的
@@ -265,13 +266,15 @@ def list_custom_tools() -> list[dict]:
     return result
 
 
-def validate_tool_code(name: str, code: str, strict: bool = False) -> str | None:
+def validate_tool_code(name: str, code: str, strict: bool = False,
+                       max_code_bytes: int | None = None) -> str | None:
     """静态校验工具代码。返回 None 表示通过，否则返回错误原因。
     strict=True 时启用 import 白名单（用户/文档生成代码的硬门，v0.48.0 P0）。"""
+    limit = max_code_bytes or MAX_CODE_BYTES
     if not NAME_PATTERN.match(name):
         return "工具名只允许小写字母、数字、下划线，且以字母/下划线开头（如 dice_roll）"
-    if len(code.encode("utf-8")) > MAX_CODE_BYTES:
-        return f"代码超过 {MAX_CODE_BYTES // 1000}KB 上限"
+    if len(code.encode("utf-8")) > limit:
+        return f"代码超过 {limit // 1000}KB 上限"
     bad_imports = check_tool_imports(code, strict=strict)
     if bad_imports:
         return "import 校验未通过：" + "；".join(bad_imports)
