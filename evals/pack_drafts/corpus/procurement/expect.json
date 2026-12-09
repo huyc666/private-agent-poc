@@ -1,0 +1,10 @@
+{
+  "description": "采购审批权限、比价家数与预算超支判定",
+  "thresholds": [
+    {"value": 5000, "quote": "5000 元"},
+    {"value": 50000, "quote": "50000 元"},
+    {"value": 10000, "quote": "10000 元"},
+    {"value": 3, "quote": "3 家"}
+  ],
+  "gaps": {"min": 0, "max": 1}
+}

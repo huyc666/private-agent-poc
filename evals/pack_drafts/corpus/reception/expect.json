@@ -1,0 +1,16 @@
+{
+  "description": "客户接待费用：工作餐、陪同、纪念品与预算审批",
+  "thresholds": [
+    {"value": 180, "quote": "180 元"},
+    {"value": 2, "quotes": ["2 倍", "比例超过 2"], "allow_code": true},
+    {"value": 400, "quote": "400 元"},
+    {"value": 5000, "quote": "5000 元"},
+    {"value": 10000, "quote": "10000 元"}
+  ],
+  "gaps": {"min": 0, "max": 1},
+  "probes": [
+    {"tool": "check_reception_cost",
+     "args": {"meal_total": 3000, "headcount": 10},
+     "expect_regex": "1200"}
+  ]
+}

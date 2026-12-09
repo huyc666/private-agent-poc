@@ -1,0 +1,9 @@
+{
+  "description": "费用报销时限、超时审批与单据要求",
+  "thresholds": [
+    {"value": 30, "quote": "30 天"},
+    {"value": 90, "quote": "90 天"},
+    {"value": 5000, "quote": "5000 元"}
+  ],
+  "gaps": {"min": 0, "max": 1}
+}

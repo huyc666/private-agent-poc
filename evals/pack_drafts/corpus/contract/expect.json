@@ -1,0 +1,13 @@
+{
+  "description": "合同付款比例、逾期违约金与审批权限",
+  "thresholds": [
+    {"value": 0.3, "values": [0.3, 30], "quote": "30%"},
+    {"value": 0.05, "values": [0.05, 5], "quote": "5%"},
+    {"value": 0.0005, "values": [0.0005, 0.05], "quote": "0.05%"},
+    {"value": 30, "quote": "30 天"},
+    {"value": 1000000, "quote": "1000000 元"},
+    {"value": 500000, "quote": "500000 元"},
+    {"value": 2000000, "quote": "2000000 元"}
+  ],
+  "gaps": {"min": 0, "max": 1}
+}
