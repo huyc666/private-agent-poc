@@ -557,6 +557,15 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 失败的调用也落明细（token/金额为 0）供统计；老计量库启动时自动补列，
 历史行按 0/'ok' 计入。run 端到端等待时长（含工具执行）见 PLAN 6.8。
 
+**文档转领域包草稿（v0.48.0 起）**：对话上传制度文档后可生成可执行的包草稿，
+控制台「包草稿」页支持查看、字段/结构编辑、整份规则定义编辑与第三人代批。
+草稿存放在 `PACK_DRAFTS_DIR`（默认 `data/pack_drafts`），`pending` 草稿默认保留
+`PACK_DRAFT_TTL_DAYS=30` 天；单次生成限制为 `PACK_DRAFT_MAX_MODELS=3`、
+`PACK_DRAFT_MAX_DOC_CHARS=20000`、`PACK_DRAFT_MAX_TOTAL_BYTES=2097152`，
+待确认草稿上限 `PACK_DRAFT_MAX_PENDING=10`。生成工具默认启用严格导入检查
+（`SANDBOX_TOOL_IMPORT_STRICT=true`），公式统一由 `server/formula_eval.py`
+受限求值；沙箱镜像通过 `SANDBOX_HELPER_DIR` 暴露共享辅助模块目录。
+
 ## 五、安全机制说明（评审要点）
 
 | 机制 | 行为 |

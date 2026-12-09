@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.36.0**（2026-12-06）
+**版本：v0.53.0（公开基线）**（2026-12-09）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.53.0（公开基线）**：文档转领域包生成流水线（spec：docs/specs/pack-draft-v0.53.0.md，及 v0.48.1–v0.52.0 系列）——用户在对话里上传一份制度文档，平台即可生成可执行的领域包草稿：提示词、规则阈值（文档给定 / 推导 / 缺失三态，缺失项不编造）、工具与技能一并产出，再经五道门校验（结构、原文溯源、代码导入白名单、沙箱试跑、公式求值）。控制台「包草稿」页支持字段级与结构化编辑、整份规则定义编辑、创建与更新差异对比、自然语言审批摘要，以及审批人第三人代批（禁止发起人自审自批）；确认后原子落包，更新失败可回滚。生成的工具统一使用受限导入检查与沙箱执行，公式由 `server/formula_eval.py` 安全求值（不使用 `eval`），对话侧提供 `calculate_formula`。本次公开基线只同步平台能力，内部业务领域包仍仅在本地开发分支维护。
 
 - **v0.35.0**：审批异步化一期（spec：docs/specs/approval-async-v0.35.0.md）——审批不再把对话挂住等 120 秒。此前 `require_approval` 在 `interrupt` 后由同一协程轮询等决议，`APPROVAL_TIMEOUT=120` 一到即 `expired`；审批人一小时后再看，操作早已作废。根因是 `execute` 是捕获工具实现/作用域/身份的闭包，**脱离图上下文无法重建**，所以只能 resume 不能重放。改造为三段式：**挂起即返回**（Agent 落库 pending 后立刻结束本轮，SSE 发 `approval_pending`，前端提示「可以关闭本页面」）→ **人工决议**（控制台或对话内批准，只改 `status`）→ **后台 worker 续跑**（`claim_for_resume` 原子认领 → `stream_reply(resume_aid=...)` 用 `Command(resume=...)` 恢复同一中断现场 → 结果写回原会话 + 通知）。`status` 与 `resume_state`（`resuming`/`done`/`failed`）正交，**失败绝不自动重试**，超宽限才转 `abandoned`。配套：`APPROVAL_TTL`（pending 保留期，默认 7 天）、`APPROVAL_RESUME_TIMEOUT`（单次续跑 120s）、`APPROVAL_WORKER_INTERVAL`（30s）进 config/.env；**会话互斥**——本会话有未完成审批时拒绝新消息（实测：中断期间再发消息会静默覆盖挂起现场，不报错不排队）；连接器入站同口径；后台续跑按 owner 还原身份（连接器按注册表 inbound 角色/部门，未知用户回退 `user`）。生产需 `CHECKPOINTER=postgres`（memory 下重启即丢中断现场）。新增 22 个用例。
 

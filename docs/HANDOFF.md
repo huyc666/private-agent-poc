@@ -4,161 +4,88 @@
 
 ## 1. 现状
 
-- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，分支 `master`。
-- 当前版本 **v0.36.0「包生命周期补全」**：已提交 **`6fab89c`**，工作区干净。
-- 全量回归：`python -m pytest -q` → **1517 passed, 28 skipped, 4 warnings in 786.62s**（v0.35.0 基线 1497，本期 +20）。
-- 本期人工验收已全部完成（含此前因 Kiri 故障暂缓的二次挂起留痕与 Mock 文案），证据见 `docs/specs/pack-lifecycle-v0.36.0.md` §3.3。
-- 上一提交 `f5a0cba`（HANDOFF pin v0.35.0），再往前 `9e4fe01` v0.35.0 审批异步化一期、`64848dd` HANDOFF、`ba0e399` v0.34.0 控制台四期。
-- `docs/PLAN.md` 全部功能项已交付（P1–P8 无未完成项）；v0.30.0 起均为 PLAN 后的生产化加固项。
+- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，当前分支 **`master`（公开基线）**，跟踪 `origin/master`。
+- 当前版本 **v0.53.0（公开基线）**：把 v0.48–v0.53 的平台能力同步到公开基线，**不含任何内部业务领域包、取数连接器与相关文档**。
+- 全量回归：`python -m pytest -q` → **1618 passed / 28 skipped**（公开基线不含内部业务包测试；定向平台用例 223 passed / 2 skipped）。
+- 内部业务领域包仍只在 **`local/domain-packs`** 分支维护，该分支永不推送；两分支拓扑见仓库根 `AGENTS.md`（公开基线保留旧版，未同步本地分支的敏感路径清单）。
+- 工作区：本轮同步提交后应为干净状态；`uploads/`、`data/`、`logs/` 均为运行态目录，不入库。
 
-### 1.1 本期（v0.36.0）解决什么
+## 2. 公开基线包含什么
 
-v0.35.0 让审批「挂起即返回 + 后台续跑」，但领域包全生命周期在控制台还有断点，且一期刻意留白四项。本期补齐，使「做一个领域包」不再依赖人记命令：
+- **文档转领域包流水线**：`server/pack_draft.py`、`server/packs.py` 的 spec 读写、`server/routes/pack_drafts.py`、控制台「包草稿」页签。
+- **共享公式求值器**：`server/formula_eval.py`；五道门的 G5 与生成包工具共用，禁止 `eval` 与重复解析器。
+- **工具导入检查**：`server/custom_tools.py` 的 `check_tool_imports`（默认严格模式、模块白名单、`os` 仅放行 `environ/getenv`）。
+- **沙箱**：`sandbox/server.py` 支持 `SANDBOX_HELPER_DIR` 共享辅助模块目录；`docker/docker-compose.sandbox.yml` 只读挂载 `formula_eval.py`。
+- **对话工具**：`draft_pack_from_doc`、`list_pack_drafts`、`preview_pack_draft`、`confirm_pack_draft`、`discard_pack_draft`、`edit_pack_draft`、`calculate_formula`。
+- **示例包**：`packs/visit-reception-demo`（访客接待费用校验，业务中性样例）。
+- **规格文档**：`docs/specs/pack-draft-v0.48.1` 至 `v0.53.0`、`docs/specs/formula-eval-v0.50.0.md`。
 
-1. **二次挂起留痕**：`resume_once` 续跑途中再撞 `require_approval` 时，落会话说明 + 审计「审批续跑再次挂起」+ 通知 `approval_resumed_pending:<tool>:<new_aid>`，原单 `resume_state='done'`。
-2. **失败重试**：`approval.requeue_failed(aid)` + `POST /api/approvals/{aid}/retry`（admin/approver），控制台审批页「执行失败」行给「重试」按钮。**必须同时清 `resume_state` 与 `resumed_at`**，否则悬挂收尾按旧时刻立刻判回 failed。
-3. **控制台包写操作**：`POST /api/admin/pack-market/install`、`POST /api/admin/packs/{name}/sign`、`POST /api/admin/packs/{name}/delete`，前端补「安装 / 签名 / 删除」按钮（含 `confirm()` 与平台包保护）。
-4. **Mock 文案**：`MOCK_APPROVAL_WAIT` 机制不变，超时文案改为「演示模式同步等待…（生产为挂起即返回 + 后台续跑）」，避免误读为产品限制。
+## 3. 公开基线不包含什么
 
-### 1.2 人工验收期修掉的三个缺陷（都已进 spec §8 v1.2）
+- 内部业务领域包（`packs/` 下五个业务包）及其测试、取数连接器、取数脚本、演示库生成脚本。
+- `docs/specs/` 下与内部业务包、脱敏、公式审计相关的 spec（含 `pack-from-doc-v0.48.0.md`，该文档引用了内部包规模与样例）。
+- `tools/hooks/pre-push`（本地分支的敏感路径拦截钩子）。
+- `AGENTS.md` 的本地分支拓扑更新（公开基线保留 origin 版本，避免内部路径清单进入远端）。
 
-1. **发布工具打包 `__pycache__`（7.3 遗留，阻塞安装）**：`tools/pack_market_publish.py` 原 `rglob("*")` 无过滤，zip 含 `.pyc`，安装侧扩展名白名单拒绝 → 「自己发布的包自己装不上」。改为 `_collect_files()` 复用 `server.skills._SKILLPACK_TEXT_EXTS` 同源白名单，跳过 `__pycache__`/`.git`/`.pytest_cache` 等目录与 `.pyc`/`.pyo`/`.DS_Store`，白名单外扩展名直接报错退出。两个包已重新发布，zip 已核验干净。
-2. **安装成功文案重复**：`server/pack_market.py` 把审批前与换名前两次验签结论直接拼接 → 改为相同则只保留一份。
-3. **无中断现场时 `Command(resume=...)` 空跑（v0.35.0 遗留，假成功）**：`CHECKPOINTER=memory` 重启丢现场、或对无图上下文的审批点重试时，LangGraph 会在空会话起一轮全新推理，回一句问候却记成 `resume_state='done'`。`server/agent.py` 的 `resume_aid` 分支改为先 `aget_state()` + `_extract_interrupt()` 校验，无现场则 yield `error`（「审批对应的中断现场已不存在…请重新发起该操作」）并 return，不进入推理；worker 据此标 failed + 审计。
+## 4. 包草稿流水线
 
-## 2. 环境与启动
+### 4.1 生成
 
-- Python：`.venv\Scripts\python.exe` 或系统 `python`（两者均已装依赖）；Python 3.12.10 / Windows Proactor（MCP stdio 子进程可用）。
-- 启动：单条 `Start-Process -FilePath "python" -ArgumentList "-m server.main" -WorkingDirectory "E:\codebase\GitHub\private-agent-poc" -WindowStyle Hidden`；服务 `http://127.0.0.1:7100`，冷启动 25–30s。
-- 重启三段式：查 PID → `Stop-Process -Id <pid> -Force` → 单条 `Start-Process`。**带 `-RedirectStandardOutput` 或复合 try/catch 的命令会被策略拒绝。**
-- `.env`：`MOCK_LLM=false`、`MODEL_NAME=deepseek-flash`（DeepSeek 实际模型名是 `deepseek-flash` / `deepseek-v4-pro`，写 `deepseek-v4-flash` 会 400）、`SANDBOX_URL=http://127.0.0.1:9001`、`SANDBOX_TOKEN=<随机串>`、`PACK_SIGNING_KEY`/`CHECKPOINTER`/`STATE_BACKEND` 未设（默认开放模式 + memory + sqlite）。
-- 数据库：`data/state.db`（SQLite）；生产切 PostgreSQL。
-- 日志：`logs/pap-YYYYMMDD.log`（保留 7 天，`logs/` 已 gitignore）；控制台只输出 WARNING 及以上。
-- 下载：优先 Mister Download Manager（MCP `mister_download` / CLI `misterdownloadmanager-cli`）。
-- 删目录：`Remove-Item` 与复合 try-catch 会被策略拒绝，用 `python -c "import shutil; shutil.rmtree(r'...')"`。
-- PowerShell：`;` 分隔的多条命令里不要裸写 `echo`（`Write-Output` 别名）；`Select-String -Pattern` 含 `|` 时整串用单引号；`python -c` 里的 SQL 双引号会被解析破坏，改用单引号或脚本文件。
+- 入口：对话「用这份文档生成领域包草稿」，或控制台管理员「从修订文档生成既有包的更新草稿」。
+- 生成契约：`name/description/prompt/models/tools/skills/env`；阈值三态 `provided/derived/missing`，`provided` 必须带 `source_quote` 原文片段；缺失项只进 `gaps`，不编造数值。
+- 更新既有包：注入旧 `models/env`，要求保留规则模型；首次丢失会带旧模型与 G4 问题回灌重试，二次仍丢失写 gap 并阻止落包。
+- 草稿落盘：`data/pack_drafts/<draft_id>.json`，原子写；`pending` 草稿默认 TTL 30 天（`PACK_DRAFT_TTL_DAYS`）。
 
-### 2.1 容器运行时
+### 4.2 五道门
 
-- 本机运行时是 **Kiri** v0.3.0（不用 Docker Desktop）；`kiri` 与 `docker` 命令等价。
-- 当前正常：`kiri ps` 显示 `poc-sandbox` Up，`curl http://127.0.0.1:9001/health` → `{"status":"ok","timeout":15,"tools_dir":"/tools","packs_dir":"/packs"}`。
-- **引擎起不来时只有一条路有效**：`Start-Process -FilePath "C:\Users\Lenovo\AppData\Local\Kiri\kiri-win.exe" -WindowStyle Hidden`。`kiri start` / `kiri engine start` 只改状态、不创建 `\\.\pipe\kiri`；`wsl -d kiri -e echo ok` 也救不回来。
-- 判据：`kiri ps` 能连上；`custom_tools.exec_mode()` 为 `sandbox` 而非 `sandbox-down`；领域包工具能正常构建。
+- **G1 结构**：包名、描述、工具/技能计数、env 键名、工具名与技能名重复。
+- **G2 溯源**：`source_quote` 必须在源文档快照中命中（`source.doc_norm`）。
+- **G3 代码**：`validate_tool_code(..., strict=True)`，导入白名单与危险调用拒绝。
+- **G4 沙箱**：`custom_tools._sandbox_run_tool` 试跑；沙箱不可达时标 `skipped`。
+- **G5 公式**：`formula_eval.evaluate` 受限求值，拒绝属性访问、下标、推导式、lambda 与非白名单调用。
 
-## 3. 验收账号
+### 4.3 编辑与审批
 
-- 控制台联调：`ui-check-admin`（admin）、`dept_manager`（approver/采购部）、`fde_applicant`（user/采购部）。
-- 其它：`purchaser`（user/行政部）、`finance_auditor`（approver/财务部）、`mem-admin`（admin）、`mem-user`（user/测试部）、`demo`（approver）。
-- 口令不入库：见本地 `tools/_login.json`（gitignored）；重建用 `tools\manage_users.py add|passwd`。
-- 临时工具 `tools/_papcli.py`：`login(username)` / `chat`（SSE）/ `get`，已 gitignore。注意 `_req(path, data, token)` **返回 Request 对象而非响应**，须自己 `urllib.request.urlopen(...)` 并捕获 `HTTPError`。
+- 字段编辑：`POST /api/pack-drafts/{id}/fields`，支持 `set/add/remove`；结构增删限 `models/tools/skills/permissions/requires_env/requires_modules` 与 `models/<i>/thresholds|formulas`。
+- 整份编辑：`POST /api/pack-drafts/{id}/edit`；保存后重跑 G1/G3/G4/G5，`models` 变化时用源文档快照重跑 G2。
+- 审批摘要：服务端确定性生成中文摘要（阈值三态、工具/技能、门禁、gaps、更新差异与删除风险），不调用模型。
+- 对话确认：走 `approval.require_approval("create_pack"/"update_pack", ...)`；控制台确认由审批人/管理员第三人代批（禁止创建人自审自批），写审计「控制台审批落包」。
 
-## 4. 本期实现要点（v0.36.0）
+### 4.4 落包
 
-设计文档：`docs/specs/pack-lifecycle-v0.36.0.md`（v1.2）。
+- `packs.write_pack_from_spec`：临时目录写入 → `os.replace` 原子换名；更新失败回滚旧包。
+- 规则模型写 `<pack>/rules.json`（`{"version":1,"models":[...]}`），不进 `pack.yaml` manifest。
+- 有工具时自动复制 `server/formula_eval.py` 到 `tools/formula_eval.py`；工具名 `formula_eval` 为保留名。
+- 覆盖更新时拒绝清空旧 `models`/阈值；旧 `rules.json` 损坏时拒绝覆盖。
 
-### 4.1 二次挂起（`server/approval_worker.py`）
+## 5. 配置项
 
-`resume_once()` 事件循环里记 `pending_aid` / `pending_tool` 后 break；循环外三路落库顺序为 error → pending → 正常文本。pending 分支：
+- `PACK_DRAFTS_DIR`（默认 `data/pack_drafts`）、`PACK_DRAFT_TTL_DAYS`（30）、`PACK_DRAFT_MAX_MODELS`（3）、`PACK_DRAFT_MAX_DOC_CHARS`（20000）、`PACK_DRAFT_MAX_TOTAL_BYTES`（2MB）、`PACK_DRAFT_MAX_PENDING`（10）。
+- `SANDBOX_TOOL_IMPORT_STRICT`（默认 true）、`SANDBOX_TOOL_ALLOWED_MODULES`、`SANDBOX_LOCAL_PACKS`、`SANDBOX_HELPER_DIR`（沙箱内默认 `/app`）。
+- 其余配置仍走 `.env` / 环境变量；研发与回归用 `deepseek-flash`，正式质量验收按需切 `deepseek-v4-pro`，改后重启生效。
 
-- `sessions.append_fenced(...)` 写「⏸ 上一轮操作已完成，但在下一步又遇到需要审批的动作（`<tool>`），已挂起等待处理。新审批单 `<aid>` 已在「记录 → 审批」中，处理后会继续执行。」
-- `audit.log("system","system","审批续跑再次挂起", aid, f"新审批 {pending_aid}")`
-- `_notify(..., f"approval_resumed_pending:{pending_tool}:{pending_aid}")`
-- 仍 `mark_resume_done(aid)` 并返回 `"done"`（本轮确实执行完，只是结果里带了「还要再批一次」）
+## 6. 运行与验证
 
-要点：`append_fenced` 失败（会话已删）不升级为 failed；新审批单独立于会话存活。
+- 服务：`http://127.0.0.1:7100`；重启三段式：
+  1. `Get-NetTCPConnection -LocalPort 7100 -State Listen` 查 PID；
+  2. `Stop-Process -Id <pid> -Force`；
+  3. `Start-Process -FilePath "python" -ArgumentList "-m server.main" -WorkingDirectory "E:\codebase\GitHub\private-agent-poc" -WindowStyle Hidden`。
+- 冷启动约 45–60s；`/api/health` 需 Bearer；验收账号口令在 `tools/_login.json`（不入库）。
+- 沙箱：Kiri 运行 `poc-sandbox:latest`，映射 `127.0.0.1:9001->9000`；Kiri 异常时 `kiri engine start`，Windows 命名管道未出现则启动 `C:\Users\Lenovo\AppData\Local\Kiri\kiri-win.exe`。
+- 控制台：`http://127.0.0.1:7100/console`，「包草稿」页可列表、查看、字段/结构编辑、整份规则定义编辑、确认/放弃。
 
-### 4.2 失败重试（`server/approval.py` + `server/routes/approvals.py`）
+## 7. 已知问题与限制
 
-```python
-def requeue_failed(aid: str) -> bool:
-    n = _execute(
-        "UPDATE approvals SET resume_state = NULL, resumed_at = NULL"
-        " WHERE aid = ? AND status = 'approved' AND resume_state = 'failed'",
-        (aid,))
-    return n > 0
-```
+- 公开基线没有内部业务领域包，`packs/` 只含平台包、知识库样例、天气样例与 `visit-reception-demo`。
+- 旧包没有 `rules.json` 时，首次更新按「旧模型 0 个」处理，无法逐项对比旧阈值。
+- 只有 v0.50.0 之后落包/更新的包才自动携带 `tools/formula_eval.py`；更早的包需重新落包或手工补齐。
+- 控制台代批不经过 LangGraph 中断现场，采用「审批人/管理员第三人 + 审计」的等价控制；对话内确认仍走审批卡片。
+- 字段编辑不支持任意结构增删；超出受控数组范围时走「整份规则定义」编辑。
+- `local/domain-packs` 上的脱敏改名与内部包能力不会进入公开基线；两条分支不要直接互相 merge。
 
-端点 `POST /api/approvals/{aid}/retry`：非 admin/approver → 403 `forbidden`；`requeue_failed` 假 → 404 `not_retryable`；成功 → 审计「审批执行重试」+ `approval_worker.wake()`。**绝不自动重试**：resume 可能已产生部分副作用。
+## 8. 开工检查
 
-### 4.3 控制台包写操作（`server/routes/admin_users.py`）
-
-三个端点全部 `_admin_guard` 前置，只在成功时 `_audit`：
-
-| 端点 | 执行 | 失败 | 成功 |
-| --- | --- | --- | --- |
-| `POST /api/admin/pack-market/install` | `pack_market.execute_install_sync(name, version)` | 400 `{"ok":false,"message":text}` | 200 + 清扫描缓存 + `agent.maybe_reload_custom_tools()` + 审计「包市场安装」 |
-| `POST /api/admin/packs/{name}/sign` | `packs.sign_pack(name)` | 含「不存在」→404；以「签名失败」开头→400 | 200 + 审计「包签名」 |
-| `POST /api/admin/packs/{name}/delete` | 先查 `platform` 拒平台包，再 `packs.delete_pack(name)` | 含「不存在」→404；含「失败」→400 | 200 + 重绑图 + 审计「删除包」 |
-
-装包成功判据是返回值以 `安装成功` 开头（`execute_install_sync` 以中文文案返回失败，不抛异常）。签名在未配 `PACK_SIGNING_KEY` 时返回开放模式说明文案（非失败），端点按 200 透出且不写「包签名」审计——开放模式既有语义，本期不改。
-
-### 4.4 前端（`web/console.html`）
-
-- 包管理页：非平台包给「启用/停用」+「签名」+「删除」；平台包显示「不可停用或删除」。删除 `confirm()`「会移除整个包目录…无法恢复」。
-- 包市场页：表头「下载」→「操作」，非 mismatch 条目给「下载」+「安装」；安装前 `confirm()`「会把代码写入 packs/ 并立即可被模型调用」。
-- 审批页：新增「执行」列（`RESUME_PILL` / `RESUME_TEXT`：resuming→后台执行中、done→执行完成、failed→执行失败）；`status='approved' && resume_state='failed'` 给「重试」按钮，`confirm()` 提示可能重复副作用。
-
-## 5. 既有能力速查（新会话需要的）
-
-### 5.1 审批异步化（v0.35.0）
-
-- `status`：`pending` → `approved` / `rejected` / `expired`（超 `APPROVAL_TTL` 默认 7 天）/ `abandoned`（执行失败且超宽限）。
-- `resume_state`：`NULL`/`''` → `resuming` → `done` / `failed`，与 `status` 正交。
-- `server/config.py`：`APPROVAL_TTL=604800`、`APPROVAL_RESUME_TIMEOUT=120`、`APPROVAL_WORKER_INTERVAL=30`。
-- **为什么只能 resume 不能重放**：`require_approval(tool, args, action, execute)` 的 `execute` 是捕获调用方作用域的闭包，脱离图上下文无法重建；`approvals.args` 截断 2000 字不能当载荷。
-- **会话互斥（硬前提）**：`server/routes/chat.py` 在 `fence_value` 判空后查 `approval.has_open_approval(session_id)`，命中则拒新消息。实测：挂起期间再 `astream` 不报错、不排队、静默丢弃原挂起工作。连接器入站同口径。
-- `resumed_at REAL` 不能省：悬挂判定按认领时刻，SQLite 中 REAL 与 TEXT 比较恒假。
-- 生产必需 `CHECKPOINTER=postgres`（memory 下重启即丢现场）；Windows 单机仍用 memory。
-
-### 5.2 控制台（v0.31.0–v0.34.0，16 个页签）
-
-```
-用户与 Key 管理 | 审计日志 | 会话记录 | 用量报表 | 包管理 | 上传文件 | 产出文件 | 包市场 |
-流程实例 | 流程草稿 | 连接器 | 沙箱 | 系统日志 | 生产自检 | 审批 | 记忆管理
-```
-
-- `view-approvals` 用 `data-roles="admin,approver"`（不是 `data-admin-only`）；其余通用页签不带角色限制。
-- 通用约定：数据范围一律交服务端 ACL；服务端字符串进 `innerHTML` 前过 `esc()`；写操作前 `confirm()`；401 回登录、403 提示「需要管理员角色」；页面零外部依赖。
-- 下载必须 `fetch` + blob（`<a href>` 带不上 Bearer 头），与 `#afExport` 同款。
-
-### 5.3 其他已交付
-
-- **7.1 企业连接器**：`connectors/<name>.json` 注册表，`http` / `mcp` 两种 transport；出站工具自动生成、RBAC 角色+部门、可选审批；入站 HMAC-SHA256 + 300s 时间窗。示例 `im-notify` / `db-query` 均 `enabled:false`。
-- **7.2 AD/LDAP**：`server/ldap_auth.py` 只做协议与身份解析；本地已设密码的账号只走本地通道（防同名 AD 提权）；`POST /api/admin/ldap/sync` 默认 dry_run。
-- **7.4 沙箱镜像自动构建**：`server/sandbox_build.py` 汇总启用包 `requires_modules` → 写 `sandbox/requirements.pack.txt` → `docker compose build` + `up -d`；`GET /modules` 供口径对齐。
-- **6.9 系统错误日志**：`server/errorlog.py` 按日切文件 + 全局异常处理器 + `GET /api/admin/logs`；CRITICAL 同步写审计。
-- **生产自检**：`server/preflight.py` 34 项检查，CLI `tools/preflight.py`（`--json/--strict/--skip-network/--only`）+ `POST /api/admin/preflight`。
-
-## 6. 剩余待做（按序）
-
-1. **下一步方向（用户未定）**：自然的下一步是做**领域包「过度负债监管模型」**——`pack.yaml` 的 `env` 存可配置阈值（文档脚注明确阈值只是示例、须动态确定）、`tools/*.py` 算指标、`prompt.md` 做路由、skill 沉淀判定口径，连接器取数，`allowed_departments`/`allowed_roles` 做隔离；建议先落「显性负债过高」单模型跑通再铺其余四个。
-2. 其他可选方向：真实企业环境联调（AD/LDAP、IM/数据库连接器、包市场远端索引）；反向代理 + HTTPS 实机验证；日志外送（ELK/Loki）；PostgreSQL checkpointer 实机验证。
-
-## 7. 已知边界（登记备查，非缺陷）
-
-- 审批失败**永不自动重试**；`reset_stale_resuming` 只把悬挂 `resuming` 复位为 `failed`，不重跑。会话互斥是「有未完成审批即拒新消息」，不是排队。
-- 控制台装包/签名/删除走 `_admin_guard` 而非图内 `interrupt`：控制台无会话上下文，审批单会挂到看不见的会话里；管理员身份本身等价于「人工审批已通过」。
-- Mock 仍是同步等待（Mock 剧本不是图，worker 无法 resume），只改文案。
-- 连接器入站遇审批只返回 `approval_pending`，需人回平台处理；注册表无管理 UI，靠改 JSON。
-- MCP 子进程拿不到 `contextvars` 身份，RBAC 只能在主进程侧包装（`connectors.guard_mcp_tool`）。
-- 人工任务存进程内，重启丢失；目录直连不做组→角色映射 / Kerberos / 回写 / 自动销号 / referral。
-- 沙箱镜像构建需本机有 docker/kiri 且能访问 pip 源；`SANDBOX_AUTO_BUILD` 默认关闭。
-- 错误日志不做 ELK/Loki 外送、不做实时 tail、不做脱敏引擎；`audit_log.detail` 只存 traceback 尾部。
-- 控制台不提供上传件 HTTP 下载（设计取向：文件通过对话让模型读取）；产出文件只读不删；global 流程草稿只能看，处置必须经对话审批。
-- 包市场发布必须过扩展名白名单（本期已修），否则装不进去；`requires_modules` 语义不变（7.4 只做沙箱镜像构建）。
-
-## 8. 文档索引
-
-- 计划与进度：`docs/PLAN.md`
-- 规格：`docs/specs/pack-lifecycle-v0.36.0.md`、`docs/specs/approval-async-v0.35.0.md`、`docs/specs/console-ui-v0.34.0.md`、`docs/specs/console-ui-v0.33.0.md`、`docs/specs/console-ui-v0.32.0.md`、`docs/specs/console-ui-v0.31.0.md`、`docs/specs/production-preflight-v0.30.0.md`、`docs/specs/6.9-error-log.md`、`docs/specs/7.1-enterprise-connectors.md`、`docs/specs/7.2-ldap-direct.md`、`docs/specs/7.3-pack-market.md`、`docs/specs/7.4-sandbox-image-autobuild.md`、`docs/specs/4.3-doc-to-workflow.md`
-- 功能/安全/部署/上线/包开发：`docs/FEATURES.md`、`docs/SECURITY.md`、`docs/DEPLOYMENT.md`、`docs/PRODUCTION.md`、`docs/PACK_GUIDE.md`
-- 宣传材料：`docs/PROMO.md`
-- 人工验收：`docs/E2E-ACCEPTANCE.md`；项目约定：`AGENTS.md`
-
-## 9. 新会话启动
-
-先读 `AGENTS.md` 与本文件，核对 `git status`、7100 端口与 `git log -5`。
-
-- 工作区应为干净，HEAD 应为 `6fab89c`（v0.36.0）或其后的纯文档提交。
-- Kiri 若仍不可用，先按第 2.1 节恢复；领域包工具与沙箱相关验收依赖它。
-- 任何涉及生产配置的改动，收尾时跑一遍 `python tools/preflight.py` 并核对失败项是否属预期。
+1. `git status` 确认在 `master` 且工作区干净；需要内部包时切 `local/domain-packs`，不要在 `master` 上开发敏感内容。
+2. 确认服务与沙箱可用：`/api/health`（Bearer）返回 `mode=live`、`custom_tools_exec=sandbox`、`packs` 全部 `ok/enabled`。
+3. 改包草稿相关代码后，先跑 `tests/test_pack_draft.py tests/test_packs_spec.py tests/test_formula_eval.py tests/test_tool_import_guard.py`，再跑全量。
+4. 提交前确认没有把内部包、连接器、取数脚本或相关 spec 带进暂存区；`master` 可推送，`local/domain-packs` 永不推送。
