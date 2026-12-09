@@ -1196,3 +1196,172 @@ def test_console_confirm_route_reloads_graph(monkeypatch):
         req, "pkd-0123456789abcdef"))
     assert resp.status_code == 200
     assert calls == ["reload"]
+
+
+# ---------------------------------------------------------------- v0.57.0 加固
+
+def test_boolean_constant_exprs_downgraded_with_single_gap():
+    spec = _spec()
+    model = spec["models"][0]
+    model["thresholds"].append({
+        "name": "payment_blocked", "env": None,
+        "expr": "payment_allowed == False", "op": "==",
+        "status": "derived", "source_quote": "复核比例由人工确定"})
+    model["formulas"] = [
+        {"name": "payment_allowed", "expr": "True", "status": "derived",
+         "source_quote": "复核比例由人工确定"},
+        {"name": "ratio_value", "expr": "a / b", "status": "derived",
+         "source_quote": "复核比例由人工确定"},
+    ]
+    out, gaps = pack_draft._postprocess_spec(spec, pack_draft._norm_ws(DOC))
+    threshold = out["models"][0]["thresholds"][3]
+    formulas = out["models"][0]["formulas"]
+    assert threshold["expr"] is None and threshold["status"] == "missing"
+    assert threshold["env"] is None
+    assert formulas[0]["expr"] is None and formulas[0]["status"] == "missing"
+    assert formulas[1]["expr"] == "a / b" and formulas[1]["status"] == "derived"
+    assert pack_draft.gate_formula(out)["status"] == "pass"
+    bool_gaps = [g for g in gaps if "布尔常量" in g]
+    assert len(bool_gaps) == 1 and "2 条" in bool_gaps[0]
+    # 布尔降级不再重复报「文档未给出」
+    assert sum("payment_blocked" in g for g in gaps) == 0
+    assert sum("公式 payment_allowed" in g for g in gaps) == 0
+
+
+def test_percent_threshold_backfilled_from_doc_once():
+    doc = "服务费率按合同金额的 0.05% 收取，单笔最低 100 元。"
+    doc_norm = pack_draft._norm_ws(doc)
+    spec = {
+        "name": "fee-demo", "description": "d", "prompt": "p", "env": {},
+        "models": [{
+            "id": "fee", "purpose": "p", "thresholds": [],
+            "formulas": [{
+                "name": "fee_amount", "expr": "amount * 0.0005",
+                "status": "derived",
+                "source_quote": "服务费率按合同金额的 0.05% 收取"}],
+        }],
+        "tools": [], "skills": [],
+    }
+    out, gaps = pack_draft._postprocess_spec(spec, doc_norm)
+    thresholds = out["models"][0]["thresholds"]
+    assert len(thresholds) == 1
+    assert thresholds[0]["value"] == "0.0005"
+    assert thresholds[0]["status"] == "provided"
+    assert thresholds[0]["env"] == "PCT_0_05"
+    assert out["env"] == {"PCT_0_05": "0.0005"}
+    assert "0.05%" in thresholds[0]["source_quote"]
+    assert "0.05%" not in (" ".join(gaps))
+    assert pack_draft.gate_traceability(out, doc_norm)["status"] == "pass"
+    again, _ = pack_draft._postprocess_spec(out, doc_norm)
+    assert len(again["models"][0]["thresholds"]) == 1
+
+
+def test_ensure_import_adds_os_after_docstring_and_future():
+    code = 'def f() -> str:\n    """d"""\n    return os.environ.get("X", "0")\n'
+    fixed = pack_draft._ensure_import(code, "os")
+    assert fixed.startswith("import os\n")
+    assert fixed.count("import os") == 1
+    assert pack_draft._ensure_import(fixed, "os") == fixed
+
+    with_future = ('"""doc"""\nfrom __future__ import annotations\n'
+                   'def g():\n    return os.getenv("X")\n')
+    lines = pack_draft._ensure_import(with_future, "os").splitlines()
+    assert lines[0] == '"""doc"""'
+    assert lines[1].startswith("from __future__")
+    assert lines[2] == "import os"
+
+    imported = "import os\nx = os.environ\n"
+    assert pack_draft._ensure_import(imported, "os") == imported
+    assert pack_draft._ensure_import("x = 1\n", "os").strip() == "x = 1"
+
+
+def test_parse_spec_output_tries_all_code_blocks():
+    payload = {"name": "demo", "models": []}
+    output = ("先说明一下：\n```json\n{\"broken\": \n```\n"
+              "修正版：\n```json\n" + json.dumps(payload) + "\n```")
+    parsed, err = pack_draft._parse_spec_output(output)
+    assert parsed == payload and err == ""
+    assert pack_draft._parse_spec_output("完全不是 JSON")[0] is None
+
+
+def test_generation_bad_json_gets_extra_retry(drafts_dir, monkeypatch):
+    from server.state import STATE
+    llm = _SeqLLM(["这不是 JSON", "还是不是", _gen_payload()])
+    monkeypatch.setattr(STATE, "llm", llm)
+    monkeypatch.setattr(pack_draft.custom_tools, "_sandbox_up", lambda: False)
+    msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
+    assert "已生成包草稿" in msg, msg
+    assert llm.calls == 3
+    draft = pack_draft._load_draft(msg.split("draft_id: ")[1].split("）")[0])
+    assert draft["metrics"]["calls"] == 3
+    assert len(draft["metrics"]["attempts"]) == 3
+
+
+def test_generation_bad_json_three_times_no_draft(drafts_dir, monkeypatch):
+    from server.state import STATE
+    llm = _SeqLLM(["x", "y", "z"])
+    monkeypatch.setattr(STATE, "llm", llm)
+    msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
+    assert "解析失败" in msg
+    assert llm.calls == 3
+    assert list(drafts_dir.glob("*.json")) == []
+
+
+def test_generation_repairs_missing_os_import(drafts_dir, monkeypatch):
+    from server.state import STATE
+    payload = json.loads(_gen_payload())
+    payload["tools"][0]["code"] = (
+        'def check_cov() -> str:\n    """检查"""\n'
+        '    return os.environ.get("COV_MIN", "0")\n')
+    monkeypatch.setattr(
+        STATE, "llm", _FakeLLM(json.dumps(payload, ensure_ascii=False)))
+    monkeypatch.setattr(pack_draft.custom_tools, "_sandbox_up", lambda: False)
+    msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
+    assert "已生成包草稿" in msg, msg
+    draft = pack_draft._load_draft(msg.split("draft_id: ")[1].split("）")[0])
+    code = draft["spec"]["tools"][0]["code"]
+    assert code.startswith("import os\n")
+    assert draft["gates"]["G3"]["status"] == "pass"
+
+
+def _bad_g2_payload():
+    payload = json.loads(_gen_payload())
+    payload["models"][0]["formulas"] = [{
+        "name": "overspend_amount", "expr": "budget - spent",
+        "status": "derived", "source_quote": "预算超支金额的计算方式"}]
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def test_generation_g2_failure_retries_once(drafts_dir, monkeypatch):
+    from server.state import STATE
+    good = json.loads(_gen_payload())
+    good["models"][0]["formulas"] = [{
+        "name": "overspend_amount", "expr": "budget - spent",
+        "status": "derived", "source_quote": "复核比例由人工确定"}]
+    llm = _SeqLLM([_bad_g2_payload(),
+                   json.dumps(good, ensure_ascii=False)])
+    monkeypatch.setattr(STATE, "llm", llm)
+    monkeypatch.setattr(pack_draft.custom_tools, "_sandbox_up", lambda: False)
+    msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
+    assert "已生成包草稿" in msg, msg
+    assert llm.calls == 2
+    draft = pack_draft._load_draft(msg.split("draft_id: ")[1].split("）")[0])
+    assert draft["gates"]["G2"]["status"] == "pass"
+    assert not any("G2" in g for g in draft["gaps"])
+
+
+def test_generation_g2_failure_twice_records_gap_keeps_quote(
+        drafts_dir, monkeypatch):
+    from server.state import STATE
+    bad = _bad_g2_payload()
+    llm = _SeqLLM([bad, bad])
+    monkeypatch.setattr(STATE, "llm", llm)
+    monkeypatch.setattr(pack_draft.custom_tools, "_sandbox_up", lambda: False)
+    msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
+    assert "已生成包草稿" in msg, msg
+    assert llm.calls == 2
+    draft = pack_draft._load_draft(msg.split("draft_id: ")[1].split("）")[0])
+    assert draft["gates"]["G2"]["status"] == "fail"
+    assert any("G2 溯源回灌后仍未通过" in g for g in draft["gaps"])
+    formula = draft["spec"]["models"][0]["formulas"][0]
+    assert formula["source_quote"] == "预算超支金额的计算方式"

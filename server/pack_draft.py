@@ -5,6 +5,7 @@
 渲染 Markdown 预览；confirm_pack_draft 走审批后 packs.write_pack_from_spec
 落包；discard_pack_draft 放弃。控制台「包草稿」页签复用同一组函数。
 """
+import ast
 import difflib
 import hashlib
 import json
@@ -51,19 +52,25 @@ _GEN_SYSTEM = (
     "2. source_quote 必须逐字摘自文档原文。\n"
     "3. 工具代码只能 import 标准库（math/json/re/datetime/os 等），"
     "禁止 subprocess/ctypes/socket/importlib/eval/exec/getattr/__import__；"
-    "os 只能用 os.environ / os.getenv。阈值经 os.environ 读取，"
+    "os 只能用 os.environ / os.getenv，使用 os 前必须先写 import os。"
+    "阈值经 os.environ 读取，"
     "代码里的默认值必须与阈值 value 一致。\n"
     "4. 每个工具函数需要 docstring；参数注解只用 str/int/float/bool。\n"
     f"5. 工具不超过 {packs.SPEC_MAX_TOOLS} 个，技能不超过 {packs.SPEC_MAX_SKILLS} 个。\n"
     "6. prompt 必须自包含关键标准（阈值数值、计算公式、审批要求），"
     "不能只写角色；控制在 800 字以内。\n"
     "7. 公式与比较符只使用 ASCII 数学符号：+ - * / %、< <= > >= == !=；"
-    "不要使用 ×、÷、−、≤、≥、≠ 等 Unicode 符号。\n"
+    "不要使用 ×、÷、−、≤、≥、≠ 等 Unicode 符号。"
+    "formulas[].expr 只写数值表达式（变量、常量、四则、比较），"
+    "禁止写 True/False 等布尔常量；布尔判断（如是否允许付款）"
+    "放到工具代码或阈值 expr 的比较式里。\n"
     "8. 工具内的动态公式统一 `from formula_eval import evaluate`，"
     "调用 `evaluate(表达式, {变量: 数值})`；不要使用 eval/exec，"
     "也不要重复实现公式解析。包会自动携带 formula_eval.py。\n"
     "9. 更新既有包时，现有 spec 的 models 与 env 必须保留，并按新文档调整；"
-    "只有文档明确取消某项规则时才删除。无法判断时保留旧规则，不要清空 models。")
+    "只有文档明确取消某项规则时才删除。无法判断时保留旧规则，不要清空 models。\n"
+    "10. 文档中的百分比标准（费率、比例、折扣等）必须写入 models 的 "
+    "thresholds（value 可为小数或百分数），不能只写在工具代码里。")
 
 
 # ---------------------------------------------------------------- 草稿仓
@@ -782,6 +789,40 @@ def _strip_json_block(output: str) -> str:
     return body.strip()
 
 
+def _json_candidates(output: str) -> list[str]:
+    """收集候选 JSON 文本：所有代码块、全文、首个 { 到末个 }。"""
+    text = output or ""
+    bodies = [m.group(1) for m in
+              re.finditer(r"```(?:json)?\s*(.*?)```", text, re.S)]
+    bodies.append(text)
+    start, end = text.find("{"), text.rfind("}")
+    if 0 <= start < end:
+        bodies.append(text[start:end + 1])
+    seen: set[str] = set()
+    out: list[str] = []
+    for body in bodies:
+        body = body.strip()
+        if body and body not in seen:
+            seen.add(body)
+            out.append(body)
+    return out
+
+
+def _parse_spec_output(output: str) -> tuple[dict | None, str]:
+    """依次尝试多个候选片段；返回 (spec, 最后错误)。"""
+    last_err = "未找到 JSON 对象"
+    for body in _json_candidates(output):
+        try:
+            spec = json.loads(body)
+        except (json.JSONDecodeError, ValueError) as e:
+            last_err = f"{type(e).__name__}"
+            continue
+        if isinstance(spec, dict):
+            return spec, ""
+        last_err = "输出不是 JSON 对象"
+    return None, last_err
+
+
 def _metric_int(value) -> int:
     try:
         return max(0, int(value or 0))
@@ -818,6 +859,184 @@ def _usage_from_response(resp) -> dict:
     }
 
 
+_BOOL_CONST_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:True|False|true|false)(?![A-Za-z0-9_])")
+_PERCENT_RE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*%")
+
+
+def _strip_boolean_exprs(spec: dict) -> tuple[list[str], set[int]]:
+    """布尔常量不能进公式：清空 expr 并降级 missing，返回 gap 与被降级对象。"""
+    gaps: list[str] = []
+    stripped: set[int] = set()
+    for m in (spec.get("models") or []):
+        if not isinstance(m, dict):
+            continue
+        removed = 0
+        for key in ("thresholds", "formulas"):
+            for item in (m.get(key) or []):
+                if not isinstance(item, dict):
+                    continue
+                expr = str(item.get("expr") or "")
+                if not expr or not _BOOL_CONST_RE.search(expr):
+                    continue
+                item["expr"] = None
+                if key == "thresholds":
+                    item["env"] = None
+                    item["op"] = None
+                item["status"] = "missing"
+                stripped.add(id(item))
+                removed += 1
+        if removed:
+            gaps.append(
+                f"{m.get('id') or '模型'}: {removed} 条表达式含布尔常量，"
+                "已降级 missing（布尔判断应移入工具代码或阈值比较式）")
+    return gaps, stripped
+
+
+def _threshold_number(value) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(str(value).strip().replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def _num_close(a: float, b: float) -> bool:
+    return abs(a - b) <= max(1e-9, abs(b) * 1e-6)
+
+
+def _sentence_quote(text: str, start: int, end: int) -> str:
+    """取百分比所在整句（。；分隔），保证 source_quote 逐字摘自文档。"""
+    left = 0
+    right = len(text)
+    for mark in ("。", "；", ";"):
+        idx = text.rfind(mark, 0, start)
+        if idx >= 0:
+            left = max(left, idx + 1)
+        idx = text.find(mark, end)
+        if idx >= 0:
+            right = min(right, idx)
+    return text[left:right].strip(" \t\r\n:：")
+
+
+def _threshold_covered(models: list[dict], pct: float, token: str) -> bool:
+    frac = pct / 100.0
+    for m in models:
+        for t in (m.get("thresholds") or []):
+            if not isinstance(t, dict):
+                continue
+            number = _threshold_number(t.get("value"))
+            if number is None:
+                continue
+            quote = _norm_ws(str(t.get("source_quote") or ""))
+            if token in quote and (_num_close(number, pct)
+                                   or _num_close(number, frac)):
+                return True
+    return False
+
+
+def _pct_env_key(token: str, used: set[str]) -> str:
+    base = "PCT_" + re.sub(r"[^0-9A-Za-z]+", "_", token).strip("_").upper()
+    key = base
+    suffix = 2
+    while key in used:
+        key = f"{base}_{suffix}"
+        suffix += 1
+    return key
+
+
+def _backfill_percent_thresholds(spec: dict, doc_norm: str,
+                                 provided_envs: dict[str, str],
+                                 base_env: dict, spec_env: dict) -> list[str]:
+    """文档中的百分比标准若只出现在工具代码里，回灌到 models.thresholds。"""
+    gaps: list[str] = []
+    models = [m for m in (spec.get("models") or []) if isinstance(m, dict)]
+    if not doc_norm:
+        return gaps
+    if not models:
+        if _PERCENT_RE.search(doc_norm):
+            gaps.append("文档含百分比标准，但草稿没有规则模型可承载")
+        return gaps
+    seen: set[str] = set()
+    for match in _PERCENT_RE.finditer(doc_norm):
+        token = f"{match.group(1)}%"
+        if token in seen:
+            continue
+        seen.add(token)
+        pct = float(match.group(1))
+        if _threshold_covered(models, pct, token):
+            continue
+        quote = _sentence_quote(doc_norm, match.start(), match.end())
+        if not quote:
+            quote = token
+        frac = pct / 100.0
+        number = packs._threshold_number(frac)
+        target = None
+        for m in models:
+            blob = " ".join(
+                str(f.get("expr") or "") for f in (m.get("formulas") or [])
+                if isinstance(f, dict))
+            if token in blob or (number and str(number) in blob):
+                target = m
+                break
+        target = target or models[0]
+        used = set(provided_envs) | set(base_env) | set(spec_env)
+        env_key = _pct_env_key(token, used)
+        provided_envs[env_key] = str(number)
+        target.setdefault("thresholds", []).append({
+            "name": f"费率标准{token}",
+            "env": env_key,
+            "value": number,
+            "expr": number,
+            "op": "==",
+            "status": "provided",
+            "source_quote": quote,
+        })
+    return gaps
+
+
+def _ensure_import(code: str, module: str) -> str:
+    """代码使用 module.* 但未导入时补一行 import；只用于标准库白名单。"""
+    if not code.strip():
+        return code
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code
+    imported: set[str] = set()
+    used = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            imported.add((node.module or "").split(".")[0])
+        elif (isinstance(node, ast.Attribute)
+              and isinstance(node.value, ast.Name)
+              and node.value.id == module):
+            used = True
+    if not used or module in imported:
+        return code
+    insert_at = 0
+    for node in tree.body:
+        if (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)):
+            insert_at = node.end_lineno or insert_at
+        elif isinstance(node, ast.ImportFrom) and node.module == "__future__":
+            insert_at = node.end_lineno or insert_at
+        else:
+            break
+    lines = code.split("\n")
+    lines.insert(insert_at, f"import {module}")
+    return "\n".join(lines)
+
+
+def _ensure_tool_imports(spec: dict) -> None:
+    for tool in (spec.get("tools") or []):
+        if isinstance(tool, dict):
+            tool["code"] = _ensure_import(str(tool.get("code") or ""), "os")
+
+
 def _postprocess_spec(spec: dict, doc_norm: str,
                       base_spec: dict | None = None) -> tuple[dict, list[str]]:
     """阈值三态硬规则后处理（spec §2.4）。返回 (spec, gaps)。"""
@@ -831,6 +1050,9 @@ def _postprocess_spec(spec: dict, doc_norm: str,
         models = [models]
         spec["models"] = models
     _normalize_spec_math(spec)
+    bool_gaps, bool_stripped = _strip_boolean_exprs(spec)
+    gaps.extend(bool_gaps)
+    models = spec.get("models") or []
     for m in models:
         if not isinstance(m, dict):
             continue
@@ -873,6 +1095,9 @@ def _postprocess_spec(spec: dict, doc_norm: str,
                     # 常量比较阈值误标 provided：按 derived 处理，不产生噪声 gap
                     t["status"] = "derived"
                     t["env"] = None
+                    number = packs._infer_threshold_value(t)
+                    if number is not None:
+                        t["value"] = number
                 else:
                     number = packs._infer_threshold_value(t)
                     if number is None:
@@ -889,11 +1114,15 @@ def _postprocess_spec(spec: dict, doc_norm: str,
                 t["env"] = None
                 if status not in ("derived", "missing"):
                     t["status"] = "missing"
-                if t["status"] == "missing":
+                if t["status"] == "missing" and id(t) not in bool_stripped:
                     gaps.append(f"{m.get('id')}.{t.get('name')}: 文档未给出阈值")
         for f in (m.get("formulas") or []):
-            if isinstance(f, dict) and f.get("status") == "missing":
+            if (isinstance(f, dict) and f.get("status") == "missing"
+                    and id(f) not in bool_stripped):
                 gaps.append(f"{m.get('id')}.公式 {f.get('name')}: 文档未给出")
+    # 阈值数值推断完成后再回灌，避免把已给出的百分比重复补一遍
+    gaps.extend(_backfill_percent_thresholds(
+        spec, doc_norm, provided_envs, base_env, spec_env))
     # spec.env 键集合 = provided 阈值 env 集合，值为文档给出的实际数值
     spec["env"] = {**legacy_envs, **provided_envs}
     return spec, gaps
@@ -1019,24 +1248,24 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
     doc_norm = _norm_ws(text)
     last_err = ""
     old_model_count, old_threshold_count = _rule_stats(base_spec or {})
-    for attempt in range(2):
+    max_attempts = 3
+    g4_retried = False
+    g2_retried = False
+    for attempt in range(max_attempts):
         try:
             output = await _invoke_llm(messages, metrics)
         except Exception as e:
             return f"生成失败：模型调用异常（{type(e).__name__}）"
-        try:
-            spec = json.loads(_strip_json_block(output))
-            if not isinstance(spec, dict):
-                raise ValueError("输出不是 JSON 对象")
-        except (json.JSONDecodeError, ValueError) as e:
-            last_err = f"{type(e).__name__}"
-            spec = None
-            if attempt == 0:
+        parsed, parse_err = _parse_spec_output(output)
+        if parsed is None:
+            last_err = parse_err
+            if attempt < max_attempts - 1:
                 messages.append(HumanMessage(content=(
                     "上一次输出不是合法 JSON，请只输出修正后的一个 ```json 代码块。\n"
                     "上一次输出（截断）：\n" + (output or "")[:4000])))
                 continue
             return f"生成失败：模型输出解析失败（{last_err}），未落任何草稿"
+        spec = parsed
 
         if target:
             name = target
@@ -1050,6 +1279,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
                 return f"生成失败：领域包「{name}」已存在，请先删除或改名"
         spec["name"] = name
 
+        _ensure_tool_imports(spec)
         spec, gaps = _postprocess_spec(spec, doc_norm, base_spec)
         if base_spec is not None:
             old_version = str(base_spec.get("version") or "").strip()
@@ -1075,8 +1305,13 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
         gates = run_gates(spec, doc_norm, legacy=legacy_target)
         g4 = gates.get("G4") or {}
         g4_failed = g4.get("status") == "fail"
-        if attempt == 0 and (g4_failed or lost_rules):
-            parts = []
+        g2 = gates.get("G2") or {}
+        g2_failed = g2.get("status") == "fail"
+        parts = []
+        retry = False
+        if not g4_retried and (g4_failed or lost_rules):
+            g4_retried = True
+            retry = True
             if g4_failed:
                 issues = "\n".join(
                     str(x)[:800] for x in (g4.get("issues") or [])[:5])
@@ -1096,6 +1331,17 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
                     "必须在 models 中保留这些阈值，并按新文档更新 expr、env 和 "
                     "source_quote；不要只改工具代码。\n旧 models：\n```json\n"
                     + old_models_json[:6000] + "\n```")
+        if not g2_retried and g2_failed:
+            g2_retried = True
+            retry = True
+            issues = "\n".join(
+                str(x)[:400] for x in (g2.get("issues") or [])[:5])
+            parts.append(
+                "上一次生成的草稿未通过 G2 溯源（source_quote 未在文档中逐字"
+                "命中）。请重新输出完整 JSON：source_quote 必须逐字摘自文档；"
+                "无法逐字引用时把该项标为 missing，不要编造引用。\n"
+                "失败详情：\n" + (issues or "（无详情）"))
+        if retry and attempt < max_attempts - 1:
             messages.append(HumanMessage(content=(
                 "上一次输出需要修正，请重新输出完整 JSON。\n\n"
                 + "\n\n".join(parts))))
@@ -1106,6 +1352,12 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
                 "更新稿未保留既有规则模型（旧包 "
                 f"{old_model_count} 个模型 / {old_threshold_count} 个阈值），"
                 "落包会被阻止；请补齐 models 或放弃")
+        if g2_failed:
+            issues = "；".join(
+                str(x)[:200] for x in (g2.get("issues") or [])[:3])
+            gaps.append(
+                "G2 溯源回灌后仍未通过（source_quote 未逐字命中）："
+                + (issues or "未返回详情"))
         break
     if spec is None:
         return f"生成失败：模型输出解析失败（{last_err}），未落任何草稿"
