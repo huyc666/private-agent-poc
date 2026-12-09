@@ -266,6 +266,57 @@ def test_effective_env(packs_dir, monkeypatch):
     monkeypatch.delenv(key, raising=False)
 
 
+def test_effective_env_omits_empty_defaults(packs_dir, monkeypatch):
+    key = "PA_TEST_EMPTY_ENV_KEY"
+    monkeypatch.delenv(key, raising=False)
+    _mk_pack(packs_dir, "p1", _valid_manifest("p1", env={key: ""}))
+    info = {p["name"]: p for p in packs.scan_packs()}["p1"]
+    assert packs.effective_env(info) == {}
+    monkeypatch.setenv(key, "200")
+    assert packs.effective_env(info) == {key: "200"}
+    monkeypatch.delenv(key, raising=False)
+
+
+def test_pack_env_default_follows_yaml_on_reload(packs_dir, monkeypatch):
+    """改 pack.yaml 的 env 默认值后重新挂载 → 进程 env 跟随新值。
+
+    回归点：早期实现用 os.environ.setdefault 注入，第一次注入的值会在进程内
+    永久生效，改 pack.yaml 后热重载读到旧值（阈值改了不生效）。
+    """
+    key = "PA_TEST_HOT_RELOAD_KEY"
+    monkeypatch.delenv(key, raising=False)
+    _mk_pack(packs_dir, "hot", _valid_manifest("hot", env={key: "70"}))
+    try:
+        packs.load_pack_tools()
+        assert os.environ[key] == "70"
+        (packs_dir / "hot" / "pack.yaml").write_text(
+            yaml.safe_dump(_valid_manifest("hot", env={key: "85"}),
+                           allow_unicode=True, sort_keys=False),
+            encoding="utf-8")
+        packs.invalidate_scan_cache()
+        packs.load_pack_tools()
+        assert os.environ[key] == "85"
+    finally:
+        os.environ.pop(key, None)
+        packs._injected_env.pop(key, None)
+
+
+def test_pack_env_external_wins_over_reinjection(packs_dir, monkeypatch):
+    """外部显式设置（.env/系统）在重复挂载后仍优先于包默认值。"""
+    key = "PA_TEST_HOT_EXTERNAL_KEY"
+    monkeypatch.setenv(key, "external")
+    _mk_pack(packs_dir, "hot2", _valid_manifest("hot2", env={key: "70"}))
+    packs.load_pack_tools()
+    assert os.environ[key] == "external"
+    (packs_dir / "hot2" / "pack.yaml").write_text(
+        yaml.safe_dump(_valid_manifest("hot2", env={key: "85"}),
+                       allow_unicode=True, sort_keys=False),
+        encoding="utf-8")
+    packs.invalidate_scan_cache()
+    packs.load_pack_tools()
+    assert os.environ[key] == "external"
+
+
 def test_prompt_fragments(packs_dir):
     _mk_pack(packs_dir, "p1", _valid_manifest("p1", prompt="prompt.md"),
              {"prompt.md": "领域能力提示词A"})

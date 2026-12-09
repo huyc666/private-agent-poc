@@ -1,0 +1,16 @@
+name: visit-reception-demo
+version: 0.1.0
+description: 按《访客接待费用管理规范》校验单次访客接待是否超标（工作餐人均≤120元、陪同人数≤来访人数1.5倍、礼品费≤300元），计算超标金额并给出复核提示。
+core_version: '>=0.17.7'
+requires_env: []
+env:
+  RECEPTION_MEAL_LIMIT: ''
+  RECEPTION_COMPANION_RATIO: ''
+  RECEPTION_GIFT_LIMIT: ''
+permissions:
+- read_data
+tools:
+- tools/check_reception_cost.py
+skills:
+- skills/reception-guide
+prompt: prompt.md

@@ -103,6 +103,20 @@ def test_run_tool_code_direct(client):
     assert r.json() == {"ok": True, "result": "5"}
 
 
+def test_run_tool_imports_shared_helper(client, tmp_path, monkeypatch):
+    """G4 源码直传试跑可导入镜像内共享辅助模块（如 formula_eval）。"""
+    (tmp_path / "demo_helper.py").write_text("VALUE = 41\n", encoding="utf-8")
+    monkeypatch.setenv("SANDBOX_HELPER_DIR", str(tmp_path))
+    code = ("from demo_helper import VALUE\n"
+            "def add_one(a: int) -> str:\n"
+            "    return str(a + VALUE)\n")
+    r = client.post("/run_tool",
+                    json={"name": "add_one", "code": code, "args": {"a": 1}},
+                    headers={"X-Sandbox-Token": "shared-secret"})
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "result": "42"}
+
+
 def test_run_tool_code_pack_mutex(client):
     r = client.post("/run_tool",
                     json={"name": "add_two", "code": _ADD_TWO,

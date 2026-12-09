@@ -226,6 +226,49 @@
     border: 1px solid var(--border); border-radius: 8px; font-size: 12px;
     line-height: 1.6; max-height: 420px; overflow: auto;
     white-space: pre-wrap; word-break: break-word; }
+  .spec-editor { width: 100%; min-height: 360px; margin-top: 8px;
+    padding: 10px 12px; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; font-size: 12px;
+    line-height: 1.6; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    resize: vertical; }
+  .spec-box { margin-top: 12px; }
+  .spec-box summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+  .approval-summary { margin: 10px 0 12px; padding: 11px 13px;
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-left: 3px solid var(--accent); border-radius: 8px;
+    font-size: 12.5px; line-height: 1.75; white-space: pre-wrap;
+    word-break: break-word; }
+  .approval-summary-title { font-weight: 600; margin-bottom: 5px; }
+  .field-editor { margin-top: 8px; }
+  .field-section { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--panel-2); }
+  .field-section > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; }
+  .field-grid { display: grid; gap: 8px; margin-top: 8px; }
+  .field-row { display: grid; grid-template-columns: 180px minmax(0, 1fr);
+    gap: 10px; align-items: start; }
+  .field-row label { color: var(--dim); font-size: 12px; line-height: 1.5;
+    padding-top: 6px; word-break: break-word; }
+  .field-input { width: 100%; padding: 6px 8px; background: var(--panel);
+    color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    font-size: 12px; line-height: 1.5; }
+  textarea.field-input { min-height: 72px; resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  textarea.field-input.code { min-height: 180px; }
+  .field-check { margin-top: 8px; }
+  .struct-list { display: grid; gap: 6px; margin-top: 8px; }
+  .struct-item { display: flex; align-items: center; gap: 8px;
+    padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--panel); font-size: 12px; }
+  .struct-item .name { min-width: 0; flex: 1; word-break: break-word; }
+  .struct-item .btn { padding: 3px 8px; font-size: 11.5px; }
+  .struct-sub { margin: 4px 0 4px 18px; padding-left: 8px;
+    border-left: 1px dashed var(--border); }
+  .struct-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .struct-empty { color: var(--dim); font-size: 12px; }
+  @media (max-width: 760px) {
+    .field-row { grid-template-columns: 1fr; gap: 3px; }
+    .field-row label { padding-top: 0; }
+  }
   .draft-actions { display: flex; flex-wrap: wrap; align-items: center;
     gap: 10px; margin-top: 14px; }
   /* ---- 会话记录 / 上传文件（v0.33.0）---- */
@@ -302,6 +345,7 @@
       <span class="ctab" data-view="view-market" tabindex="0" role="button" aria-label="包市场">包市场</span>
       <span class="ctab" data-view="view-instances" tabindex="0" role="button" aria-label="流程实例">流程实例</span>
       <span class="ctab" data-view="view-drafts" tabindex="0" role="button" aria-label="流程草稿">流程草稿</span>
+      <span class="ctab" data-view="view-pack-drafts" tabindex="0" role="button" aria-label="包草稿">包草稿</span>
       <span class="ctab" data-view="view-connectors" data-admin-only="1" tabindex="0" role="button" aria-label="连接器">连接器</span>
       <span class="ctab" data-view="view-sandbox" data-admin-only="1" tabindex="0" role="button" aria-label="沙箱">沙箱</span>
       <span class="ctab" data-view="view-logs" data-admin-only="1" tabindex="0" role="button" aria-label="系统日志">系统日志</span>
@@ -636,6 +680,46 @@
       <div id="draftDetail" style="margin-top:16px"></div>
       <div class="foot-note">global 域草稿（审批人/管理员在开放上下文产生）必须经审批确认，控制台只展示不处置；草稿 ID 也可在对话里继续处理。</div>
     </div><!-- /view-drafts -->
+
+    <!-- 包草稿（v0.48.0）：文档转领域包草稿清单 + 预览 + 确认/放弃 -->
+    <div class="view" id="view-pack-drafts">
+      <div class="page-head">
+        <h2>包草稿</h2>
+        <p>由对话「从文档生成领域包」产生的待确认草稿。普通用户只看自己的包草稿；创建人可展开 spec 直接编辑并复检。审批人与管理员可见全部，且可作为第三人代批落包（禁止创建人自审自批）。对话内确认走审批卡片；更新既有包的草稿会在预览中显示新旧差异。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="packDraftRefresh">刷新</button>
+        <span class="audit-count" id="packDraftCount"></span>
+      </div>
+      <div class="card" id="packUpdateCard" style="display:none;padding:12px">
+        <div class="muted" style="margin-bottom:8px">从修订文档生成既有包的更新草稿（管理员）。生成后由创建人核对 diff，再由第三人代批落包。</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+          <label>目标包<br><select id="packUpdateTarget"></select></label>
+          <label style="flex:1;min-width:280px">文档路径（uploads/ 下）<br>
+            <input id="packUpdateDoc" style="width:100%" placeholder="uploads/shared/xxx.md"></label>
+          <button class="btn primary" id="packUpdateGenerate">生成更新草稿</button>
+        </div>
+        <label style="display:block;margin-top:8px">更新要求（可选）<br>
+          <textarea id="packUpdateRequirements" rows="2" style="width:100%"
+            placeholder="例如：仅调整工作餐标准，保留陪同比例与礼品上限"></textarea></label>
+      </div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="包草稿列表，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>草稿</th><th>包名</th><th>创建人</th><th>状态</th>
+                <th>缺口</th><th>创建时间</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="packDraftRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="packDraftEmpty" style="display:none">暂无包草稿<br>在对话里说「根据 docs/xxx.md 生成领域包」后会出现草稿</div>
+      </div>
+      <div id="packDraftDetail" style="margin-top:16px"></div>
+      <div class="foot-note">确认落包会在 packs/ 下写入可执行代码与配置；五道门未全过的草稿也可落包，但预览里会标注未通过原因，请人工判断。</div>
+    </div><!-- /view-pack-drafts -->
 
     <!-- 企业连接器（v0.31.0）：只读注册表视图 -->
     <div class="view" id="view-connectors">
@@ -1129,6 +1213,10 @@ function switchTab(view) {
   if (view === 'view-market' && !$('marketRows').children.length) loadMarket();
   if (view === 'view-instances' && !$('instanceRows').children.length) loadInstances();
   if (view === 'view-drafts' && !$('draftRows').children.length) loadDrafts();
+  if (view === 'view-pack-drafts') {
+    initPackUpdateForm();
+    if (!$('packDraftRows').children.length) loadPackDrafts();
+  }
   if (view === 'view-connectors' && !$('connectorRows').children.length) loadConnectors();
   if (view === 'view-sandbox') renderSandboxMode();
   if (view === 'view-logs' && !$('logRows').children.length) loadLogs();
@@ -2634,6 +2722,607 @@ $('draftRefresh').onclick = () => { $('draftDetail').innerHTML = ''; loadDrafts(
 $('draftRows').addEventListener('click', e => {
   const btn = e.target.closest('button[data-draft-view]');
   if (btn) showDraftDetail(btn.dataset.draftView);
+});
+
+/* ================= 包草稿（v0.48.0）：清单 + 预览 + 确认/放弃 ================= */
+const PACK_DRAFT_STATUS = {
+  pending: ['st-expired', '待确认'],
+  confirmed: ['st-ok', '已落包'],
+  discarded: ['st-revoked', '已放弃']
+};
+function packDraftStatusPill(status) {
+  const s = PACK_DRAFT_STATUS[status] || ['st-expired', status || '未知'];
+  return { cls: s[0], text: s[1] };
+}
+async function loadPackDrafts() {
+  const { ok, status, data } = await api('/api/pack-drafts');
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('加载包草稿列表失败'); return; }
+  renderPackDrafts(data.drafts || []);
+}
+function initPackUpdateForm() {
+  const card = $('packUpdateCard');
+  card.style.display = me && me.role === 'admin' ? '' : 'none';
+  if (card.style.display === 'none' || $('packUpdateTarget').options.length) return;
+  loadPackUpdateTargets();
+}
+async function loadPackUpdateTargets() {
+  const { ok, data } = await api('/api/packs');
+  if (!ok) return;
+  const sel = $('packUpdateTarget');
+  sel.innerHTML = '';
+  for (const p of (data.packs || [])) {
+    if (p.status !== 'ok') continue;
+    const opt = document.createElement('option');
+    opt.value = p.name;
+    opt.textContent = `${p.name}（v${p.version || '?'}）`;
+    sel.appendChild(opt);
+  }
+}
+async function generatePackUpdateDraft() {
+  const target_pack = $('packUpdateTarget').value;
+  const doc_path = $('packUpdateDoc').value.trim();
+  const requirements = $('packUpdateRequirements').value.trim();
+  if (!target_pack) { toast('请选择目标包'); return; }
+  if (!doc_path) { toast('请填写文档路径'); return; }
+  const btn = $('packUpdateGenerate');
+  btn.disabled = true;
+  btn.textContent = '生成中…';
+  try {
+    const { ok, status, data } = await api('/api/pack-drafts/update', {
+      method: 'POST',
+      body: JSON.stringify({ target_pack, doc_path, requirements })
+    });
+    if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+    if (!ok) {
+      toast((data && (data.error || data.message)) || '生成失败');
+      return;
+    }
+    toast('已生成更新草稿');
+    loadPackDrafts();
+    if (data.draft_id) showPackDraftDetail(data.draft_id);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '生成更新草稿';
+  }
+}
+function renderPackDrafts(rows) {
+  const tb = $('packDraftRows');
+  tb.innerHTML = '';
+  for (const d of rows) {
+    const pill = packDraftStatusPill(d.status);
+    const gaps = Array.isArray(d.gaps) ? d.gaps.length : 0;
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td class="mono">${esc(d.draft_id || '—')}</td>` +
+      `<td class="detail-cell" title="${esc(d.description || '')}">${esc(d.name || '—')}</td>` +
+      `<td>${esc(d.created_by || '—')}</td>` +
+      `<td><span class="pill ${pill.cls}">${esc(pill.text)}</span></td>` +
+      `<td>${gaps ? `<span class="muted">${gaps} 项</span>` : '—'}</td>` +
+      `<td class="nowrap">${fmtTime(d.created_ts)}</td>` +
+      `<td><div class="ops">` +
+        `<button class="btn sm ghost" data-pack-draft-view="${esc(d.draft_id)}">查看</button>` +
+      `</div></td>`;
+    tb.appendChild(tr);
+  }
+  $('packDraftEmpty').style.display = rows.length ? 'none' : 'block';
+  $('packDraftCount').textContent = `共 ${rows.length} 个包草稿`;
+}
+async function showPackDraftDetail(draftId) {
+  const { ok, status, data } = await api(
+    '/api/pack-drafts/' + encodeURIComponent(draftId));
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok || !data.draft) { toast('草稿不存在或无权查看'); return; }
+  renderPackDraftDetail(data.draft);
+}
+function renderPackDraftDetail(d) {
+  const box = $('packDraftDetail');
+  box.innerHTML = '';
+  const pill = packDraftStatusPill(d.status);
+
+  const head = document.createElement('div');
+  head.className = 'detail-head';
+  const title = document.createElement('h3');
+  title.textContent = `包草稿「${d.name || '未知'}」 · ${pill.text}`;
+  const close = document.createElement('button');
+  close.className = 'btn sm ghost';
+  close.textContent = '收起';
+  close.onclick = () => { box.innerHTML = ''; };
+  head.append(title, close);
+  box.appendChild(head);
+
+  const meta = document.createElement('div');
+  meta.className = 'draft-meta';
+  const bits = [
+    `草稿 ${d.draft_id || '未知'}`,
+    `创建人 ${d.created_by || '未知'}`,
+    `创建 ${fmtTime(d.created_ts)}`,
+  ];
+  const src = d.source || {};
+  if (src.path) bits.push(`来源 ${src.path}（${src.chars || 0} 字符）`);
+  if (d.update_of) bits.push(`更新目标 packs/${d.update_of}`);
+  if (d.confirmed_by) bits.push(`确认 ${fmtTime(d.confirmed_ts)}（${d.confirmed_by}）`);
+  if (d.edited_by) bits.push(`编辑 ${fmtTime(d.edited_ts)}（${d.edited_by}）`);
+  meta.textContent = bits.join(' · ');
+  box.appendChild(meta);
+
+  if (d.approval_summary) {
+    const summary = document.createElement('div');
+    summary.className = 'approval-summary';
+    const title = document.createElement('div');
+    title.className = 'approval-summary-title';
+    title.textContent = '审批摘要';
+    const body = document.createElement('div');
+    body.textContent = d.approval_summary;
+    summary.append(title, body);
+    box.appendChild(summary);
+  }
+
+  const gates = d.gates || {};
+  if (Object.keys(gates).length) {
+    const row = document.createElement('div');
+    row.className = 'toolbar';
+    row.style.margin = '8px 0';
+    for (const [key, val] of Object.entries(gates)) {
+      const st = (val && val.status) || 'skipped';
+      const stLabel = { pass: '通过', fail: '未通过', skipped: '跳过' }[st] || st;
+      const chip = document.createElement('span');
+      chip.className = 'pill ' + (st === 'pass' ? 'st-ok'
+        : st === 'fail' ? 'st-revoked' : 'st-expired');
+      chip.textContent = `${key} ${stLabel}`;
+      const issues = (val && val.issues) || [];
+      chip.title = issues.length ? issues.join('\n') : `${key}：${stLabel}`;
+      row.appendChild(chip);
+    }
+    box.appendChild(row);
+  }
+
+  const gaps = d.gaps || [];
+  const gapBox = document.createElement('div');
+  gapBox.className = 'draft-meta';
+  gapBox.textContent = gaps.length
+    ? `缺口（${gaps.length}）：${gaps.join('；')}` : '缺口：无';
+  box.appendChild(gapBox);
+
+  const pre = document.createElement('pre');
+  pre.className = 'code-block';
+  pre.style.whiteSpace = 'pre-wrap';
+  pre.textContent = String(d.preview || '（无预览）');
+  box.appendChild(pre);
+
+  if (d.spec && Object.keys(d.spec).length) {
+    renderPackDraftStructEditor(box, d);
+    renderPackDraftFieldEditor(box, d);
+
+    const det = document.createElement('details');
+    det.className = 'spec-box';
+    const sum = document.createElement('summary');
+    sum.textContent = d.can_edit ? '高级：整份规则定义（JSON，保存后复检）'
+      : '高级：查看完整规则定义（JSON，只读）';
+    const ta = document.createElement('textarea');
+    ta.className = 'spec-editor';
+    ta.spellcheck = false;
+    ta.value = JSON.stringify(d.spec, null, 2);
+    if (!d.can_edit) ta.readOnly = true;
+    det.append(sum, ta);
+    if (d.can_edit) {
+      const save = document.createElement('button');
+      save.className = 'btn';
+      save.style.marginTop = '8px';
+      save.textContent = '保存整份 JSON 并复检';
+      save.onclick = () => packDraftSaveSpec(d.draft_id, ta);
+      det.appendChild(save);
+    }
+    box.appendChild(det);
+  }
+
+  const ops = document.createElement('div');
+  ops.className = 'toolbar';
+  ops.style.marginTop = '12px';
+  if (d.can_confirm) {
+    const btn = document.createElement('button');
+    btn.className = 'btn primary';
+    btn.textContent = '确认落包（代批）';
+    btn.onclick = () => packDraftAct(d.draft_id, 'confirm');
+    ops.appendChild(btn);
+  }
+  if (d.can_discard) {
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.textContent = '放弃草稿';
+    btn.onclick = () => packDraftAct(d.draft_id, 'discard');
+    ops.appendChild(btn);
+  }
+  if (!d.can_confirm && d.status === 'pending') {
+    const hint = document.createElement('span');
+    hint.className = 'muted';
+    hint.textContent = '创建人本人在对话中确认（走审批卡片）；控制台仅审批人/管理员可为他人代批。';
+    ops.appendChild(hint);
+  }
+  box.appendChild(ops);
+}
+const PACK_FIELD_LABELS = {
+  description: '描述', version: '版本', prompt: '提示词', env: '环境变量',
+  models: '规则模型', tools: '工具', skills: '技能', permissions: '权限',
+  requires_env: '依赖环境变量', requires_modules: '依赖模块',
+  id: 'ID', purpose: '用途', thresholds: '阈值', formulas: '公式',
+  name: '名称', value: '数值', expr: '表达式', op: '比较符', status: '状态',
+  source_quote: '原文依据', code: '代码', instructions: '操作指令'
+};
+function packFieldLabel(path) {
+  const labels = [];
+  for (const part of String(path || '').split('/')) {
+    if (/^\d+$/.test(part)) {
+      if (labels.length) labels[labels.length - 1] += ` [${Number(part) + 1}]`;
+    } else {
+      labels.push(PACK_FIELD_LABELS[part] || part);
+    }
+  }
+  return labels.join(' / ') || path;
+}
+function collectPackSpecLeaves(value, path, out) {
+  if (value === null || typeof value !== 'object') {
+    out.push({ path, value, kind: value === null ? 'null' : typeof value });
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (!value.length || value.every(v => v === null || typeof v !== 'object')) {
+      out.push({ path, value, kind: 'json' });
+      return;
+    }
+    value.forEach((v, i) => collectPackSpecLeaves(v, path + '/' + i, out));
+    return;
+  }
+  if (!Object.keys(value).length) {
+    out.push({ path, value, kind: 'json' });
+    return;
+  }
+  for (const [key, val] of Object.entries(value)) {
+    collectPackSpecLeaves(val, path ? path + '/' + key : key, out);
+  }
+}
+function packFieldControl(leaf, canEdit) {
+  let el;
+  const isLong = leaf.kind === 'string'
+    && (leaf.value.length > 120 || leaf.value.includes('\n'));
+  if (leaf.kind === 'boolean') {
+    el = document.createElement('input');
+    el.type = 'checkbox';
+    el.checked = !!leaf.value;
+    el.className = 'field-check';
+  } else if (leaf.kind === 'json' || isLong) {
+    el = document.createElement('textarea');
+    el.className = 'field-input'
+      + (leaf.path.endsWith('/code') || leaf.path === 'prompt' ? ' code' : '');
+    el.rows = leaf.path.endsWith('/code') ? 10 : 3;
+    el.value = leaf.kind === 'json'
+      ? JSON.stringify(leaf.value) : String(leaf.value);
+  } else {
+    el = document.createElement('input');
+    el.type = leaf.kind === 'number' ? 'number' : 'text';
+    if (leaf.kind === 'number') el.step = 'any';
+    if (leaf.kind === 'null') el.placeholder = 'null';
+    el.className = 'field-input';
+    el.value = leaf.value === null ? '' : String(leaf.value);
+  }
+  el.dataset.fieldPath = leaf.path;
+  el.dataset.kind = leaf.kind;
+  el.dataset.original = JSON.stringify(leaf.value);
+  if (!canEdit || leaf.path === 'name') el.disabled = true;
+  return el;
+}
+function renderPackDraftFieldEditor(box, d) {
+  const leaves = [];
+  collectPackSpecLeaves(d.spec || {}, '', leaves);
+  const groups = {};
+  for (const leaf of leaves) {
+    const top = leaf.path.split('/')[0];
+    (groups[top] = groups[top] || []).push(leaf);
+  }
+  const order = ['description', 'version', 'prompt', 'env', 'models',
+    'tools', 'skills', 'permissions', 'requires_env', 'requires_modules'];
+  const det = document.createElement('details');
+  det.className = 'spec-box';
+  det.open = true;
+  const sum = document.createElement('summary');
+  sum.textContent = d.can_edit
+    ? '字段编辑（推荐，保存后自动复检）' : '字段内容（只读）';
+  const wrap = document.createElement('div');
+  wrap.className = 'field-editor';
+  for (const top of order) {
+    const rows = groups[top];
+    if (!rows || !rows.length) continue;
+    const sec = document.createElement('details');
+    sec.className = 'field-section';
+    sec.open = ['description', 'version', 'prompt', 'env'].includes(top);
+    const secSum = document.createElement('summary');
+    secSum.textContent = `${PACK_FIELD_LABELS[top] || top}（${rows.length} 项）`;
+    const grid = document.createElement('div');
+    grid.className = 'field-grid';
+    for (const leaf of rows) {
+      const row = document.createElement('div');
+      row.className = 'field-row';
+      const label = document.createElement('label');
+      label.textContent = packFieldLabel(leaf.path);
+      row.append(label, packFieldControl(leaf, d.can_edit));
+      grid.appendChild(row);
+    }
+    sec.append(secSum, grid);
+    wrap.appendChild(sec);
+  }
+  if (d.can_edit) {
+    const save = document.createElement('button');
+    save.className = 'btn primary';
+    save.style.marginTop = '8px';
+    save.textContent = '保存字段修改并复检';
+    save.onclick = () => packDraftSaveFields(d.draft_id, wrap);
+    wrap.appendChild(save);
+  }
+  det.append(sum, wrap);
+  box.appendChild(det);
+}
+function packDraftStructButton(parent, text, handler, cls) {
+  const btn = document.createElement('button');
+  btn.className = cls || 'btn';
+  btn.textContent = text;
+  btn.onclick = handler;
+  parent.appendChild(btn);
+  return btn;
+}
+async function packDraftStructApply(draftId, op, path, value) {
+  const edit = { op, path };
+  if (op !== 'remove') edit.value = value;
+  const { ok, status, data } = await api(
+    '/api/pack-drafts/' + encodeURIComponent(draftId) + '/fields',
+    { method: 'POST', body: JSON.stringify({ edits: [edit] }) });
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) {
+    toast((data && (data.error || data.message)) || '结构调整失败');
+    return;
+  }
+  toast((data.message || '已保存').split('\n')[0]);
+  showPackDraftDetail(draftId);
+  loadPackDrafts();
+}
+function packDraftRemoveItem(draftId, path, label) {
+  if (!confirm(`确定删除「${label}」？`)) return;
+  packDraftStructApply(draftId, 'remove', path);
+}
+function packDraftStructRow(container, text, onRemove) {
+  const row = document.createElement('div');
+  row.className = 'struct-item';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = text;
+  row.appendChild(name);
+  const del = document.createElement('button');
+  del.className = 'btn danger';
+  del.textContent = '删除';
+  del.onclick = onRemove;
+  row.appendChild(del);
+  container.appendChild(row);
+  return row;
+}
+function packDraftModelNested(box, d, model, modelIndex) {
+  for (const key of ['thresholds', 'formulas']) {
+    const items = Array.isArray(model[key]) ? model[key] : [];
+    const sub = document.createElement('div');
+    sub.className = 'struct-sub';
+    const title = document.createElement('div');
+    title.className = 'struct-empty';
+    title.textContent = `${PACK_FIELD_LABELS[key]}（${items.length}）`;
+    sub.appendChild(title);
+    items.forEach((item, index) => {
+      packDraftStructRow(
+        sub, `#${index + 1} ${item.name || key}`,
+        () => packDraftRemoveItem(
+          d.draft_id, `models/${modelIndex}/${key}/${index}`,
+          item.name || key));
+    });
+    const actions = document.createElement('div');
+    actions.className = 'struct-actions';
+    packDraftStructButton(
+      actions, key === 'thresholds' ? '添加阈值' : '添加公式',
+      () => {
+        const n = items.length + 1;
+        const fallback = `${key === 'thresholds' ? 'threshold' : 'formula'}_${n}`;
+        const name = prompt(
+          `${key === 'thresholds' ? '阈值' : '公式'}名称`, fallback);
+        if (!name) return;
+        const value = key === 'thresholds'
+          ? { name, env: null, expr: 'x > 0', op: '>', status: 'missing',
+              source_quote: '' }
+          : { name, expr: 'x > 0', status: 'missing', source_quote: '' };
+        packDraftStructApply(
+          d.draft_id, 'add', `models/${modelIndex}/${key}`, value);
+      });
+    sub.appendChild(actions);
+    box.appendChild(sub);
+  }
+}
+function renderPackDraftStructEditor(box, d) {
+  if (!d.can_edit) return;
+  const spec = d.spec || {};
+  const det = document.createElement('details');
+  det.className = 'spec-box';
+  det.open = true;
+  const sum = document.createElement('summary');
+  sum.textContent = '结构编辑（增删模型 / 阈值 / 公式 / 工具 / 技能）';
+  const wrap = document.createElement('div');
+  wrap.className = 'field-editor';
+
+  const actions = document.createElement('div');
+  actions.className = 'struct-actions';
+  packDraftStructButton(actions, '添加模型', () => {
+    const fallback = `model-${(spec.models || []).length + 1}`;
+    const id = prompt('模型 ID（小写字母、数字、连字符）', fallback);
+    if (!id) return;
+    packDraftStructApply(d.draft_id, 'add', 'models',
+      { id, purpose: '', thresholds: [], formulas: [] });
+  });
+  packDraftStructButton(actions, '添加工具', () => {
+    const fallback = `tool_${(spec.tools || []).length + 1}`;
+    const name = prompt('工具名（小写字母、数字、下划线）', fallback);
+    if (!name) return;
+    const code = `def ${name}(value=0.0) -> str:\n`
+      + `    """新增工具，请补充说明并替换实现。"""\n`
+      + `    return str(value)\n`;
+    packDraftStructApply(d.draft_id, 'add', 'tools', { name, code });
+  });
+  packDraftStructButton(actions, '添加技能', () => {
+    const fallback = `skill-${(spec.skills || []).length + 1}`;
+    const name = prompt('技能名（小写字母、数字、连字符）', fallback);
+    if (!name) return;
+    packDraftStructApply(d.draft_id, 'add', 'skills',
+      { name, description: '', instructions: '' });
+  });
+  wrap.appendChild(actions);
+
+  const models = Array.isArray(spec.models) ? spec.models : [];
+  const modelBox = document.createElement('div');
+  modelBox.className = 'struct-list';
+  if (!models.length) {
+    const empty = document.createElement('div');
+    empty.className = 'struct-empty';
+    empty.textContent = '暂无规则模型';
+    modelBox.appendChild(empty);
+  }
+  models.forEach((model, index) => {
+    const row = packDraftStructRow(
+      modelBox, `模型 #${index + 1}：${model.id || '（无 ID）'}`,
+      () => packDraftRemoveItem(
+        d.draft_id, `models/${index}`, model.id || `模型 #${index + 1}`));
+    const nested = document.createElement('div');
+    nested.style.width = '100%';
+    packDraftModelNested(nested, d, model, index);
+    row.style.flexWrap = 'wrap';
+    row.appendChild(nested);
+  });
+  wrap.appendChild(modelBox);
+
+  for (const key of ['tools', 'skills']) {
+    const items = Array.isArray(spec[key]) ? spec[key] : [];
+    const title = document.createElement('div');
+    title.className = 'struct-empty';
+    title.style.marginTop = '8px';
+    title.textContent = `${PACK_FIELD_LABELS[key]}（${items.length}）`;
+    wrap.appendChild(title);
+    const list = document.createElement('div');
+    list.className = 'struct-list';
+    items.forEach((item, index) => {
+      packDraftStructRow(
+        list, `#${index + 1} ${item.name || '（无名称）'}`,
+        () => packDraftRemoveItem(
+          d.draft_id, `${key}/${index}`, item.name || key));
+    });
+    wrap.appendChild(list);
+  }
+
+  for (const key of ['permissions', 'requires_env', 'requires_modules']) {
+    const items = Array.isArray(spec[key]) ? spec[key] : [];
+    const title = document.createElement('div');
+    title.className = 'struct-empty';
+    title.style.marginTop = '8px';
+    title.textContent = `${PACK_FIELD_LABELS[key]}（${items.length}）`;
+    wrap.appendChild(title);
+    const list = document.createElement('div');
+    list.className = 'struct-list';
+    items.forEach((item, index) => {
+      packDraftStructRow(
+        list, String(item),
+        () => packDraftRemoveItem(d.draft_id, `${key}/${index}`, String(item)));
+    });
+    const scalarActions = document.createElement('div');
+    scalarActions.className = 'struct-actions';
+    packDraftStructButton(
+      scalarActions, `添加${PACK_FIELD_LABELS[key]}`, () => {
+        const value = prompt(`请输入${PACK_FIELD_LABELS[key]}`, '');
+        if (!value) return;
+        packDraftStructApply(d.draft_id, 'add', key, value);
+      });
+    wrap.appendChild(scalarActions);
+  }
+
+  det.append(sum, wrap);
+  box.appendChild(det);
+}
+async function packDraftSaveFields(draftId, container) {
+  const edits = [];
+  for (const el of container.querySelectorAll('[data-field-path]')) {
+    if (el.disabled) continue;
+    const kind = el.dataset.kind;
+    let value;
+    if (kind === 'boolean') {
+      value = el.checked;
+    } else if (kind === 'number') {
+      if (!el.value.trim()) value = null;
+      else {
+        value = Number(el.value);
+        if (!Number.isFinite(value)) { toast('数字字段格式不正确'); return; }
+      }
+    } else if (kind === 'null') {
+      value = el.value.trim() ? el.value : null;
+    } else if (kind === 'json') {
+      try { value = JSON.parse(el.value); }
+      catch (e) { toast('列表字段格式不正确：' + e.message); return; }
+    } else {
+      value = el.value;
+    }
+    const original = JSON.parse(el.dataset.original);
+    if (JSON.stringify(original) !== JSON.stringify(value)) {
+      edits.push({ path: el.dataset.fieldPath, value });
+    }
+  }
+  if (!edits.length) { toast('没有字段变化'); return; }
+  const { ok, status, data } = await api(
+    '/api/pack-drafts/' + encodeURIComponent(draftId) + '/fields',
+    { method: 'POST', body: JSON.stringify({ edits }) });
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) {
+    toast((data && (data.error || data.message)) || '保存字段失败');
+    return;
+  }
+  toast((data.message || '已保存').split('\n')[0]);
+  showPackDraftDetail(draftId);
+  loadPackDrafts();
+}
+async function packDraftSaveSpec(draftId, ta) {
+  let spec;
+  try { spec = JSON.parse(ta.value); }
+  catch (e) { toast('JSON 解析失败：' + e.message); return; }
+  if (!confirm('保存会覆盖当前草稿 spec，并重新执行 G1/G3/G4/G5。继续？')) return;
+  const { ok, status, data } = await api(
+    '/api/pack-drafts/' + encodeURIComponent(draftId) + '/edit',
+    { method: 'POST', body: JSON.stringify({ spec }) });
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) {
+    toast((data && (data.error || data.message)) || '保存失败');
+    return;
+  }
+  toast((data.message || '已保存').split('\n')[0]);
+  showPackDraftDetail(draftId);
+  loadPackDrafts();
+}
+async function packDraftAct(draftId, action) {
+  const verb = action === 'confirm' ? '确认落包' : '放弃';
+  if (!confirm(`确定${verb}草稿 ${draftId}？`)) return;
+  const { ok, status, data } = await api(
+    '/api/pack-drafts/' + encodeURIComponent(draftId) + '/' + action,
+    { method: 'POST' });
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) {
+    toast((data && (data.error || data.message)) || `${verb}失败`);
+    return;
+  }
+  toast(action === 'confirm' ? '已落包，下一轮对话起挂载' : '草稿已放弃');
+  $('packDraftDetail').innerHTML = '';
+  loadPackDrafts();
+}
+$('packDraftRefresh').onclick = () => { $('packDraftDetail').innerHTML = ''; loadPackDrafts(); };
+$('packUpdateGenerate').onclick = generatePackUpdateDraft;
+$('packDraftRows').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-pack-draft-view]');
+  if (btn) showPackDraftDetail(btn.dataset.packDraftView);
 });
 
 /* ================= 记忆管理（v0.20.0，PLAN 8.1） ================= */

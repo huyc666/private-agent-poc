@@ -155,6 +155,7 @@ def isolated_env(tmp_path, monkeypatch):
     # 模块级缓存 / 内存态复位
     packs.invalidate_scan_cache()
     packs._disabled.clear()
+    packs._injected_env.clear()
     skills.reset_extra_dirs()
     custom_tools._up_cache["t"] = 0.0
     # tombstone 进程内缓存（v0.17.38）随 STATE_DB 逐测试切换一并清空，

@@ -63,8 +63,12 @@ def check_token(x_sandbox_token: str = Header(default="")) -> None:
 # 在隔离子进程里加载工具文件并调用同名函数，结果以标记行输出
 # argv: name, 工具文件所在目录, args_json
 _RUNNER = r'''
-import importlib.util, json, sys
+import importlib.util, json, os, sys
 name, tools_dir, args_json = sys.argv[1], sys.argv[2], sys.argv[3]
+sys.path.insert(0, tools_dir)
+helper_dir = os.environ.get("SANDBOX_HELPER_DIR", "/app")
+if helper_dir and helper_dir not in sys.path:
+    sys.path.append(helper_dir)
 spec = importlib.util.spec_from_file_location("ct_" + name, tools_dir + "/" + name + ".py")
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

@@ -126,6 +126,40 @@ SANDBOX_AUTH_TOKEN = os.environ.get("SANDBOX_AUTH_TOKEN", "")
 # 放进主进程执行）。auto 回退 local 会打显著 WARNING（60s 限频）。
 CUSTOM_TOOLS_EXEC = os.environ.get("CUSTOM_TOOLS_EXEC", "").strip().lower()
 
+# ---- 用户生成代码的 import 管控（v0.48.0 P0）----
+# 对话/文档生成的工具代码默认强制 import 白名单（strict=True）：
+# local 模式下工具在主进程 exec_module，import server 可拿到数据库句柄与密钥，
+# 是真提权面。存量包的扫描期体检只查拒绝表（strict=False），不受本开关影响。
+SANDBOX_TOOL_IMPORT_STRICT = os.environ.get(
+    "SANDBOX_TOOL_IMPORT_STRICT", "true").lower() in ("1", "true", "yes")
+# 追加白名单（逗号分隔）：部署方确有需要时放宽，默认空
+SANDBOX_TOOL_ALLOWED_MODULES = {
+    m.strip() for m in os.environ.get("SANDBOX_TOOL_ALLOWED_MODULES", "").split(",")
+    if m.strip()
+}
+# 命中本清单的包在 sandbox 模式下改走主进程本地执行（v0.48.0 P1）：
+# 沙箱镜像无 numpy/fastembed，三个 KB 检索包在 sandbox 模式下必失败；
+# 这些工具只读本地 kb/*/kb.db、无外部输入，隔离收益远小于可用性损失。
+# 置空字符串可关闭该行为（全部走沙箱）。
+SANDBOX_LOCAL_PACKS = {
+    p.strip()
+    for p in os.environ.get(
+        "SANDBOX_LOCAL_PACKS", "core-knowledge,kb-demo,kb-finance-demo"
+    ).split(",")
+    if p.strip()
+}
+
+# ---- 文档转领域包草稿（v0.48.0）----
+_pd = os.environ.get
+PACK_DRAFTS_DIR = Path(_pd("PACK_DRAFTS_DIR",
+                           str(PROJECT_ROOT / "data" / "pack_drafts")))
+PACK_DRAFT_MAX_MODELS = int(_pd("PACK_DRAFT_MAX_MODELS", "3"))
+PACK_DRAFT_MAX_DOC_CHARS = int(_pd("PACK_DRAFT_MAX_DOC_CHARS", "20000"))
+PACK_DRAFT_MAX_TOTAL_BYTES = int(_pd("PACK_DRAFT_MAX_TOTAL_BYTES",
+                                     str(2 * 1024 * 1024)))
+PACK_DRAFT_MAX_PENDING = int(_pd("PACK_DRAFT_MAX_PENDING", "10"))
+PACK_DRAFT_TTL_DAYS = int(_pd("PACK_DRAFT_TTL_DAYS", "30"))
+
 # ---- 沙箱镜像自动构建（PLAN 7.4，v0.28.0）----
 # 领域包在 pack.yaml 声明 requires_modules 后，模块必须存在于**执行环境**：
 # local 模式 = Agent 进程；sandbox 模式 = 沙箱镜像。自动构建按全部已扫描包的

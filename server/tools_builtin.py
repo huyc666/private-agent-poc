@@ -280,6 +280,28 @@ def run_python_code(code: str) -> str:
         return f"沙箱调用失败（{type(e).__name__}），请检查沙箱服务状态"
 
 
+def calculate_formula(expression: str, variables_json: str = "{}") -> str:
+    """安全计算公式或比较表达式，返回数值或 true/false。
+
+    支持 + - * / // % **、括号、abs/min/max/round、比较符
+    （< <= > >= == !=）与 and/or/not。variables_json 是变量 JSON 对象，
+    例如 {"amount": 2000, "limit": 120, "headcount": 10}。不要用
+    run_python_code 做简单算术，也不要把公式交给模型心算。"""
+    try:
+        from .formula_eval import evaluate
+        variables = json.loads(variables_json or "{}")
+        if not isinstance(variables, dict):
+            return "计算失败：variables_json 必须是 JSON 对象"
+        result = evaluate(expression, variables)
+    except Exception as e:
+        return f"计算失败：{e}"
+    if isinstance(result, bool):
+        return "true" if result else "false"
+    if isinstance(result, float) and result.is_integer():
+        return str(int(result))
+    return str(result)
+
+
 def do_delete(path: str) -> str:
     """删除的实际执行逻辑（审批通过后才会走到这里；Mock 演示剧本也复用）。
     v0.17.5 架构评审 P2：与 read_text_file 对称的敏感文件拦截（F1）——

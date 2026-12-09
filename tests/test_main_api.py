@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from server import approval, auth, config, sessions
+from server import approval, auth, config, pack_draft, sessions
 
 
 @pytest.fixture
@@ -77,6 +77,32 @@ def test_health_auth_full(api):
     assert body["mode"] == "mock"
     assert "tools" in body
     assert body["identity"]["username"] == "u1"
+
+
+def test_pack_update_generation_admin_only(api, monkeypatch):
+    seen = {}
+
+    async def fake(**kwargs):
+        seen.update(kwargs)
+        return ("已生成包草稿「visit-reception-demo」（更新既有包）"
+                "（draft_id: pkd-0123456789abcdef）")
+
+    monkeypatch.setattr(pack_draft, "draft_pack_from_doc", fake)
+    body = {"target_pack": "visit-reception-demo",
+            "doc_path": "uploads/shared/update.md",
+            "requirements": "调整工作餐标准"}
+
+    tok_u = _login(api, _mk_user("u-pack-update"))
+    r = api.post("/api/pack-drafts/update", json=body, headers=_hdr(tok_u))
+    assert r.status_code == 403
+
+    tok_ad = _login(api, _mk_user("admin-pack-update", role="admin"))
+    r = api.post("/api/pack-drafts/update", json=body, headers=_hdr(tok_ad))
+    assert r.status_code == 200
+    assert r.json()["draft_id"] == "pkd-0123456789abcdef"
+    assert seen["target_pack"] == "visit-reception-demo"
+    assert seen["doc_path"] == "uploads/shared/update.md"
+    assert seen["requirements"] == "调整工作餐标准"
 
 
 # ---------------------------------------------------------------- 会话 ACL

@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import re
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -36,6 +37,87 @@ logger = logging.getLogger(__name__)
 
 NAME_PATTERN = re.compile(r"^[a-z_][a-z0-9_]{0,49}$")
 MAX_CODE_BYTES = 20_000
+
+# ---- 工具代码 import 管控（v0.48.0 P0）----
+# strict=True 白名单：stdlib 中够写计算与解析、且无进程/网络/解释器级副作用的
+# 子集。注意刻意**不含 os 全量能力**：os.system/os.remove 是完整逃逸面；生成的
+# 阈值工具只需读取环境变量，故按属性白名单放行 os.environ / os.getenv（见
+# _TOOL_OS_ALLOWED_ATTRS），其余 os.* 属性一律拒绝。
+TOOL_ALLOWED_MODULES = {
+    "ast", "base64", "binascii", "calendar", "collections", "csv", "dataclasses",
+    "datetime", "decimal", "difflib", "enum", "fractions", "functools", "hashlib",
+    "hmac", "io", "itertools", "json", "logging", "math", "operator", "os",
+    "pathlib", "random", "re", "statistics", "string", "textwrap", "time",
+    "typing", "unicodedata", "urllib", "uuid", "formula_eval",
+}
+# 两种模式都拒绝：直接命中即违规（提权/逃逸/进程操纵面）
+TOOL_DENIED_MODULES = {
+    "server", "tools", "sandbox", "subprocess", "ctypes", "socket",
+    "multiprocessing", "importlib", "builtins", "shutil", "pty", "resource",
+    "signal",
+}
+# strict 模式下 os 仅放行这些属性（读取环境变量拿阈值，不给文件/进程操作）
+_TOOL_OS_ALLOWED_ATTRS = {"environ", "getenv"}
+# 两种模式都禁止的调用名（动态执行/动态取属性绕静态检查）
+_TOOL_DENIED_CALLS = {"__import__", "eval", "exec", "compile", "getattr"}
+
+
+def check_tool_imports(code: str, strict: bool = False) -> list[str]:
+    """静态检查工具代码的 import 与危险调用。返回违规项列表（空 = 通过）。
+
+    strict=False（存量包扫描期体检）：只查 TOOL_DENIED_MODULES 拒绝表与危险调用；
+    strict=True（用户/文档生成的代码，write_custom_tool / write_pack_from_spec）：
+    白名单制，未列入 TOOL_ALLOWED_MODULES（含 config.SANDBOX_TOOL_ALLOWED_MODULES
+    追加项）的模块一律拒绝；os 模块按属性白名单收窄；额外禁 sys.path 写入。
+    语法错误返回单元素列表（与 validate_tool_code 的错误文案口径一致）。
+    """
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return ["Python 语法错误，无法解析 import"]
+    allowed = TOOL_ALLOWED_MODULES | config.SANDBOX_TOOL_ALLOWED_MODULES
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                if root in TOOL_DENIED_MODULES:
+                    violations.append(
+                        f"第 {node.lineno} 行：导入了禁止模块 {root}")
+                elif strict and root not in allowed:
+                    violations.append(
+                        f"第 {node.lineno} 行：模块 {root} 不在允许清单内")
+        elif isinstance(node, ast.ImportFrom):
+            root = (node.module or "").split(".")[0]
+            if root in TOOL_DENIED_MODULES:
+                violations.append(
+                    f"第 {node.lineno} 行：导入了禁止模块 {root}")
+            elif strict and root not in allowed:
+                violations.append(
+                    f"第 {node.lineno} 行：模块 {root} 不在允许清单内")
+        elif isinstance(node, ast.Call):
+            fn = node.func
+            if isinstance(fn, ast.Name) and fn.id in _TOOL_DENIED_CALLS:
+                violations.append(
+                    f"第 {node.lineno} 行：禁止调用 {fn.id}()")
+            elif (isinstance(fn, ast.Attribute)
+                    and isinstance(fn.value, ast.Name)
+                    and fn.value.id == "importlib"
+                    and fn.attr == "import_module"):
+                violations.append(
+                    f"第 {node.lineno} 行：禁止调用 importlib.import_module()")
+        elif strict and isinstance(node, ast.Attribute):
+            # os 属性收窄：只放行 environ / getenv 两个环境变量读取入口
+            if (isinstance(node.value, ast.Name) and node.value.id == "os"
+                    and node.attr not in _TOOL_OS_ALLOWED_ATTRS):
+                violations.append(
+                    f"第 {node.lineno} 行：os.{node.attr} 不在允许范围"
+                    f"（仅放行 {sorted(_TOOL_OS_ALLOWED_ATTRS)}）")
+            # sys.path 写入（赋值/append/insert 都会污染主进程解析路径）
+            if (isinstance(node.value, ast.Name) and node.value.id == "sys"
+                    and node.attr == "path"):
+                violations.append(f"第 {node.lineno} 行：禁止操作 sys.path")
+    return violations
 
 
 def _dir() -> Path:
@@ -183,12 +265,16 @@ def list_custom_tools() -> list[dict]:
     return result
 
 
-def validate_tool_code(name: str, code: str) -> str | None:
-    """静态校验工具代码。返回 None 表示通过，否则返回错误原因。"""
+def validate_tool_code(name: str, code: str, strict: bool = False) -> str | None:
+    """静态校验工具代码。返回 None 表示通过，否则返回错误原因。
+    strict=True 时启用 import 白名单（用户/文档生成代码的硬门，v0.48.0 P0）。"""
     if not NAME_PATTERN.match(name):
         return "工具名只允许小写字母、数字、下划线，且以字母/下划线开头（如 dice_roll）"
     if len(code.encode("utf-8")) > MAX_CODE_BYTES:
         return f"代码超过 {MAX_CODE_BYTES // 1000}KB 上限"
+    bad_imports = check_tool_imports(code, strict=strict)
+    if bad_imports:
+        return "import 校验未通过：" + "；".join(bad_imports)
     try:
         tree = ast.parse(code)
     except SyntaxError as e:
@@ -210,7 +296,7 @@ def write_custom_tool(name: str, code: str, scope: str | None = None) -> str:
     """通过校验后落盘（调用方负责先走审批；scope 非 None 时为 user 角色本人的
     专属域自助写入，免审批）。专属域与通用层同名会被遮蔽——直接拒绝防混淆
     （与技能层 create_skill 同规则）。"""
-    err = validate_tool_code(name, code)
+    err = validate_tool_code(name, code, strict=config.SANDBOX_TOOL_IMPORT_STRICT)
     if err:
         return f"创建失败：{err}"
     if scope:
@@ -402,7 +488,11 @@ def make_local_tool(path: Path):
     from langchain_core.tools import StructuredTool
 
     name = path.stem
+    tool_dir = str(path.parent)
+    added = tool_dir not in sys.path
     try:
+        if added:
+            sys.path.insert(0, tool_dir)
         spec = importlib.util.spec_from_file_location(f"custom_tool_{name}", path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -417,6 +507,12 @@ def make_local_tool(path: Path):
     except Exception as e:
         logger.warning(f"[custom-tools] 加载 {name} 失败（跳过，不影响其他工具）: {e}")
         return None
+    finally:
+        if added:
+            try:
+                sys.path.remove(tool_dir)
+            except ValueError:
+                pass
 
 
 def pack_role_denied(pack: str, allowed_roles: list | None,
@@ -516,6 +612,12 @@ def build_tool(path: Path, pack: str = "", env: dict | None = None,
     if mode == "sandbox-down":
         return None
     if mode == "sandbox":
+        if pack and pack in config.SANDBOX_LOCAL_PACKS:
+            # v0.48.0 P1：白名单包改走主进程本地执行——沙箱镜像无
+            # numpy/fastembed，KB 检索包在沙箱内必失败；这些工具只读本地
+            # kb/*/kb.db、无外部输入，隔离收益远小于可用性损失。
+            return _guard_pack_tool(make_local_tool(path), pack,
+                                    allowed_roles, allowed_departments)
         meta = _extract_signature(path)
         if meta is None:
             logger.warning(f"[custom-tools] {path.name} 签名提取失败，跳过")

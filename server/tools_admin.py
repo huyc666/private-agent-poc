@@ -13,11 +13,12 @@
 """
 import logging
 
-from . import approval, custom_tools, pack_market, packs, sandbox_build, skills
+from . import (approval, config, custom_tools, pack_market, packs,
+               sandbox_build, skills)
 from .state import STATE
-from .tools_builtin import (delete_workspace_file, list_uploaded_docs,
-                            merge_memory, read_text_file, run_python_code,
-                            save_memory, save_output_file)
+from .tools_builtin import (calculate_formula, delete_workspace_file,
+                            list_uploaded_docs, merge_memory, read_text_file,
+                            run_python_code, save_memory, save_output_file)
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,8 @@ async def create_custom_tool(name: str, code: str) -> str:
     （custom_tools/，全员可用，仍走审批门）。"""
     from . import auth
     scope = custom_tools.current_scope() if auth.current_role() == "user" else None
-    err = custom_tools.validate_tool_code(name, code)
+    err = custom_tools.validate_tool_code(
+        name, code, strict=config.SANDBOX_TOOL_IMPORT_STRICT)
     if err:
         return f"创建失败：{err}"
     if scope is not None:
@@ -271,6 +273,60 @@ async def create_pack(name: str, description: str, prompt: str = "",
          "permissions": permissions or [],
          "code_preview": tool_code[:300] if tool_code else ""},
         "创建", _do)
+
+
+async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
+                              requirements: str = "",
+                              target_pack: str = "") -> str:
+    """从业务文档生成领域包草稿（v0.48.0）。
+    doc_path 为 uploads/ 下的文档路径（相对工作区），或 doc_text 直接粘贴文档全文
+    （二选一）；requirements 为可选补充要求。流程：模型阅读文档产出包 spec →
+    阈值三态后处理（provided/derived/missing）→ 五道门体检（结构/溯源/代码/
+    沙箱/公式）→ 草稿落仓待确认。草稿不会自动生效，需 preview_pack_draft 查看、
+    confirm_pack_draft 审批落包。文档超过 2 万字符或含敏感凭据时会被拒绝/脱敏。
+    target_pack 填既有包名时生成更新草稿（v0.49.0）：读取当前包内容，输出完整
+    新 spec 并附新旧 diff，确认后原子替换该包。"""
+    from . import pack_draft
+    return await pack_draft.draft_pack_from_doc(
+        doc_path, doc_text, requirements, target_pack)
+
+
+def edit_pack_draft(draft_id: str, spec_json: str) -> str:
+    """编辑待确认包草稿的完整 spec JSON（仅创建人，v0.49.0）。
+    spec_json 为 JSON 对象字符串；包名不可修改。保存后重跑 G1/G3/G4/G5，
+    模型部分未变时保留原 G2，变化时 G2 标 skipped。编辑不改变 gaps。"""
+    from . import pack_draft
+    return pack_draft.edit_pack_draft(draft_id, spec_json)
+
+
+def list_pack_drafts() -> str:
+    """列出全部包草稿（draft_id / 包名 / 状态 / 创建人），供确认或丢弃前查看。"""
+    from . import pack_draft
+    return pack_draft.list_pack_drafts()
+
+
+def preview_pack_draft(draft_id: str) -> str:
+    """预览包草稿：阈值表、工具/技能清单、提示词摘要、gaps、五道门结果。
+    仅创建人或审批角色可见。"""
+    from . import pack_draft
+    return pack_draft.preview_pack_draft(draft_id)
+
+
+async def confirm_pack_draft(draft_id: str) -> str:
+    """确认包草稿并落包（危险操作：会在 packs/ 下写入可执行代码与配置，
+    执行前需用户批准）。仅创建人可发起；批准后原子落盘并自动签名
+    （强制信任模式下），下一轮对话起挂载。"""
+    from . import pack_draft
+    result = pack_draft.confirm_pack_draft(draft_id)
+    if "已落包" in result or "已更新" in result:
+        _reload_graph()  # 立即重建图，免重启生效
+    return result
+
+
+def discard_pack_draft(draft_id: str) -> str:
+    """放弃一份待确认的包草稿（仅创建人可操作）。已落包的草稿不可丢弃。"""
+    from . import pack_draft
+    return pack_draft.discard_pack_draft(draft_id)
 
 
 async def install_pack_from_market(name: str, version: str = "") -> str:
@@ -541,7 +597,8 @@ def list_trigger_attempts(schedule_id: str = "", limit: int = 20) -> str:
 # ---------------------------------------------------------------- 工具装配清单
 
 BUILTIN_TOOLS = [read_text_file, list_uploaded_docs, save_output_file,
-                 run_python_code, delete_workspace_file, save_memory,
+                 run_python_code, calculate_formula, delete_workspace_file,
+                 save_memory,
                  merge_memory,
                  list_skills_tool, load_skill, create_skill,
                  list_custom_tools, create_custom_tool, delete_custom_tool,
@@ -554,7 +611,9 @@ BUILTIN_TOOLS = [read_text_file, list_uploaded_docs, save_output_file,
                  create_schedule, list_schedules, delete_schedule,
                  list_trigger_attempts,
                  draft_orchestration_from_doc, list_orchestration_drafts,
-                 confirm_orchestration_draft, discard_orchestration_draft]
+                 confirm_orchestration_draft, discard_orchestration_draft,
+                 draft_pack_from_doc, list_pack_drafts, preview_pack_draft,
+                 edit_pack_draft, confirm_pack_draft, discard_pack_draft]
 
 
 def builtin_langchain_tools() -> list:
@@ -582,6 +641,9 @@ def builtin_langchain_tools() -> list:
         StructuredTool.from_function(
             func=run_python_code, name="run_python_code",
             description=run_python_code.__doc__),
+        StructuredTool.from_function(
+            func=calculate_formula, name="calculate_formula",
+            description=calculate_formula.__doc__),
         StructuredTool.from_function(
             coroutine=delete_workspace_file, name="delete_workspace_file",
             description=delete_workspace_file.__doc__),
@@ -673,4 +735,22 @@ def builtin_langchain_tools() -> list:
             func=discard_orchestration_draft,
             name="discard_orchestration_draft",
             description=discard_orchestration_draft.__doc__),
+        StructuredTool.from_function(
+            coroutine=draft_pack_from_doc, name="draft_pack_from_doc",
+            description=draft_pack_from_doc.__doc__),
+        StructuredTool.from_function(
+            func=list_pack_drafts, name="list_pack_drafts",
+            description=list_pack_drafts.__doc__),
+        StructuredTool.from_function(
+            func=preview_pack_draft, name="preview_pack_draft",
+            description=preview_pack_draft.__doc__),
+        StructuredTool.from_function(
+            func=edit_pack_draft, name="edit_pack_draft",
+            description=edit_pack_draft.__doc__),
+        StructuredTool.from_function(
+            coroutine=confirm_pack_draft, name="confirm_pack_draft",
+            description=confirm_pack_draft.__doc__),
+        StructuredTool.from_function(
+            func=discard_pack_draft, name="discard_pack_draft",
+            description=discard_pack_draft.__doc__),
     ]

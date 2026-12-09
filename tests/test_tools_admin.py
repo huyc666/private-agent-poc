@@ -357,7 +357,8 @@ def test_builtin_langchain_tools_registry():
     tools = tools_admin.builtin_langchain_tools()
     names = {t.name for t in tools}
     expected = {"read_text_file", "list_uploaded_docs", "save_output_file",
-                "run_python_code", "delete_workspace_file",
+                "run_python_code", "calculate_formula",
+                "delete_workspace_file",
                 "list_skills_tool", "load_skill", "create_skill",
                 "list_custom_tools", "create_custom_tool", "delete_custom_tool",
                 "run_custom_tool",

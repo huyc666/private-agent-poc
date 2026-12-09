@@ -16,6 +16,7 @@
 - 工具名不做命名空间（LangChain 工具名不允许点号），重名冲突 → 跳过并告警
 """
 import hashlib
+import json
 import logging
 import os
 import re
@@ -36,6 +37,10 @@ _disabled: set[str] = set()
 # scan_packs 结果缓存（v0.16.1）：包目录的写入口只有 create/delete/sign，
 # 三处都会失效缓存；手工改盘需重启生效（与启动加载语义一致）
 _scan_cache: list[dict] | None = None
+# 挂载时注入进程 env 的「包默认值」快照（键 -> 上次注入值）。
+# 用途：热重载时区分「外部显式设置」（.env/系统）与「上次自己注入的默认值」——
+# 后者必须跟随 pack.yaml 最新值覆盖，否则改阈值后 setdefault 永远命中旧值。
+_injected_env: dict[str, str] = {}
 
 # 内核版本：领域包清单里的 core_version（如 ">=0.8.0"）与此比对，不满足则整包不加载
 CORE_VERSION = "0.17.7"
@@ -283,6 +288,17 @@ def _parse_pack(pack_dir: Path) -> dict:
             info["tools"].append(p)
         else:
             logger.warning(f"[packs] {name}: 工具文件不存在，跳过: {rel}")
+    # 扫描期 import 体检（v0.48.0 P0）：包工具命中拒绝表 → 整包不可用。
+    # strict=False 只查拒绝表（存量包合法使用 numpy 等沙箱外模块属正常）；
+    # 用户/文档生成代码的 strict=True 白名单在写入侧（validate_tool_code）。
+    for p in info["tools"]:
+        bad_imports = custom_tools.check_tool_imports(
+            p.read_text(encoding="utf-8", errors="replace"), strict=False)
+        if bad_imports:
+            info["status"] = "unavailable"
+            info["error"] = (f"工具「{p.stem}」未通过 import 体检："
+                             f"{'；'.join(bad_imports)}")
+            return info
     skill_dirs: set[str] = set()                    # 已挂载技能目录（评审 E1 去重）
     for rel in data.get("skills") or []:
         p = _resolve_in_pack(pack_dir, rel, "技能", name)
@@ -612,21 +628,38 @@ def enable_pack(name: str) -> str:
 
 
 def effective_env(pack: dict) -> dict:
-    """包级环境变量的生效值：外部（.env / 系统环境）显式设置优先，否则用包声明的默认值。"""
-    return {k: os.environ.get(k, v) for k, v in pack.get("env", {}).items()}
+    """包级环境变量的生效值：外部（.env / 系统环境）显式设置优先，否则用包声明的默认值。
+
+    进程 env 里由上次挂载注入的键（值等于 `_injected_env` 快照）不算外部设置——
+    否则改 pack.yaml 后热重载仍会读到旧注入值（阈值改了不生效）。
+
+    空字符串视为「未设置」：文档生成包只登记 env 键名，默认值为空；工具里的
+    `os.environ.get(KEY, fallback)` 只有在该键真正缺失时才会拿到 fallback。
+    若把空串注入进程/沙箱 env，`float("")` 会直接失败。
+    """
+    out = {}
+    for k, v in pack.get("env", {}).items():
+        cur = os.environ.get(k)
+        val = cur if (cur is not None and _injected_env.get(k) != cur) else v
+        if str(val if val is not None else "").strip():
+            out[k] = val
+    return out
 
 
 def load_pack_tools() -> list:
     """加载全部启用包的工具，返回 StructuredTool 列表。重名冲突跳过并告警。
-    包级 env 默认值在挂载时注入进程环境（setdefault，不覆盖外部显式设置），
-    沙箱模式则随 /run_tool 请求显式透传给隔离子进程。
-    v0.17.2：跨包同名 env 键冲突检测——进程 env 只有一份，setdefault 先到先得
-    （平台包先加载，先到者永久生效且热重载不重算），冲突时 WARNING 点名两包与值。
+    包级 env 默认值在挂载时注入进程环境（外部显式设置优先；上次注入过的键跟随
+    pack.yaml 最新值覆盖，故改阈值后热重载即生效），沙箱模式则随 /run_tool 请求
+    显式透传给隔离子进程。
+    v0.17.2：跨包同名 env 键冲突检测——进程 env 只有一份，按加载顺序先到先得
+    （平台包先加载），冲突时 WARNING 点名两包与值。
     检测只告警，不改变运行时语义：工具代码仍按原名读 env。"""
     tools = []
     seen: set[str] = set()
-    external_keys = set(os.environ)  # 加载开始前的键 = 外部（.env/系统）显式设置，
-    # 用于区分「外部覆盖」与「包间先到先得」，避免告警文案误判
+    # 外部（.env/系统）显式设置的键。判据：不在注入快照里，或当前值与上次注入值不同
+    # （后者覆盖「上次注入后又被外部改掉」的情形）。用于区分「外部覆盖」与
+    # 「包间先到先得」，也保证改 pack.yaml 后能覆盖掉上次自己注入的旧值。
+    external_keys = {k for k, v in os.environ.items() if _injected_env.get(k) != v}
     env_owners: dict[str, tuple[str, str]] = {}  # env 键 -> (先声明它的包, 值) = 生效方
     for pack in enabled_packs():
         # 跨包同名 env 键冲突检测（在任何注入发生前点名，先到先得）
@@ -639,13 +672,19 @@ def load_pack_tools() -> list:
                     hint = f"先加载的「{prev[0]}」生效，「{pack['name']}」的注入被忽略"
                 logger.warning(f"[packs] WARNING: env 键「{k}」跨包冲突——包「{prev[0]}」（值 "
                                f"{prev[1]}）与「{pack['name']}」（值 {v}）均声明默认值；"
-                               f"进程 env 只有一份，{hint}（setdefault 先到先得，热重载不重算）。"
+                               f"进程 env 只有一份，{hint}（按加载顺序先到先得）。"
                                "如两包需要不同值请改用不同变量名")
             else:
                 env_owners[k] = (pack["name"], v)
         eff_env = effective_env(pack)
         for k, v in eff_env.items():
-            os.environ.setdefault(k, v)  # local 模式生效路径；进程生命周期内有效
+            if k in external_keys:
+                continue  # 外部显式设置优先，不覆盖
+            owner = env_owners.get(k)
+            if owner is not None and owner[0] != pack["name"]:
+                continue  # 跨包同名键：保留先加载的包（与告警口径一致）
+            os.environ[k] = v  # local 模式生效路径；跟随 pack.yaml 最新值（热改阈值生效）
+            _injected_env[k] = v
         loaded = 0
         for path in pack["tools"]:
             name = path.stem
@@ -819,7 +858,8 @@ def create_pack(name: str, description: str, prompt: str = "",
     if tool_name:
         if "/" in tool_name or "\\" in tool_name:
             return "创建失败：工具名不能包含路径分隔符"
-        err = custom_tools.validate_tool_code(tool_name, tool_code)
+        err = custom_tools.validate_tool_code(
+            tool_name, tool_code, strict=config.SANDBOX_TOOL_IMPORT_STRICT)
         if err:
             return f"创建失败（工具未通过校验）：{err}"
     skill_name = skill_name.strip().lower()
@@ -898,6 +938,345 @@ def create_pack(name: str, description: str, prompt: str = "",
     return (f"领域包「{name}」已创建：packs/{name}\n包含：{caps}{signed_note}\n"
             "（无需重启，下一轮对话起挂载；可用 list_packs 查看，对话中说"
             "「禁用/启用该包」可即时切换能力边界）")
+
+
+# ---- 文档转包落盘（v0.48.0，G1 缺口修复）----
+# write_pack_from_spec 的计数/体积上限与 pack_draft 五道门 G1 同口径；
+# pack_draft 的 G1 直接引用这三个常量，保证生成侧与落盘侧不脱节。
+SPEC_MAX_TOOLS = 3
+SPEC_MAX_SKILLS = 2
+SPEC_MAX_ENV_KEYS = 40
+
+
+def read_pack_as_spec(name: str) -> dict:
+    """把既有领域包还原成生成器同构的 spec（v0.49.0 更新草稿用）。
+
+    只读、不修改包；包不可用（缺依赖/签名失败/清单损坏）时抛 ValueError，
+    避免把不完整内容喂给模型。技能描述与指令从 SKILL.md 反解。
+    """
+    name = str(name or "").strip().lower()
+    if not NAME_PATTERN.match(name):
+        raise ValueError("包名只允许小写字母、数字、连字符")
+    pack_dir = _packs_dir() / name
+    if not (pack_dir / "pack.yaml").is_file():
+        raise ValueError(f"领域包「{name}」不存在")
+    info = _parse_pack(pack_dir)
+    if info["status"] != "ok":
+        raise ValueError(f"领域包「{name}」当前不可用：{info['error']}")
+    try:
+        data = yaml.safe_load(
+            (pack_dir / "pack.yaml").read_text(encoding="utf-8")) or {}
+    except Exception:
+        raise ValueError(f"领域包「{name}」清单解析失败")
+    try:
+        models = _load_pack_models(pack_dir)
+    except ValueError as e:
+        raise ValueError(f"领域包「{name}」{e}")
+
+    prompt = ""
+    if info["prompt"]:
+        prompt = Path(info["prompt"]).read_text(
+            encoding="utf-8", errors="replace")
+    tools = []
+    for p in info["tools"]:
+        tools.append({
+            "name": p.stem,
+            "code": p.read_text(encoding="utf-8", errors="replace"),
+        })
+    skills_spec = []
+    for sdir in info["skills"]:
+        text = info["skill_texts"].get(str(sdir), "")
+        if not text:
+            text = (sdir / "SKILL.md").read_text(
+                encoding="utf-8", errors="replace")
+        meta = skills._parse_skill_md(text)
+        m = re.match(r"^---\s*\n.*?\n---\s*\n?", text, re.DOTALL)
+        instructions = text[m.end():] if m else text
+        skills_spec.append({
+            "name": sdir.name,
+            "description": meta.get("description") or "",
+            "instructions": instructions.strip(),
+        })
+    env = {
+        str(k): str(v if v is not None else "")
+        for k, v in (info.get("env") or {}).items()
+    }
+    _backfill_threshold_values(models, env)
+    return {
+        "name": name,
+        "version": info.get("version") or "0.1.0",
+        "description": info.get("description") or "",
+        "prompt": prompt.strip(),
+        "permissions": list(data.get("permissions") or []),
+        "env": env,
+        "requires_env": [str(v) for v in (data.get("requires_env") or [])],
+        "requires_modules": list(info.get("requires_modules") or []),
+        "models": models,
+        "tools": tools,
+        "skills": skills_spec,
+    }
+
+
+def _load_pack_models(pack_dir: Path) -> list[dict]:
+    """读取 rules.json 侧车；缺失返回空列表，损坏时抛 ValueError。"""
+    path = pack_dir / "rules.json"
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise ValueError("规则模型文件 rules.json 解析失败")
+    models = data.get("models") if isinstance(data, dict) else data
+    if not isinstance(models, list):
+        raise ValueError("规则模型文件 rules.json 格式错误（models 必须是列表）")
+    if any(not isinstance(m, dict) for m in models):
+        raise ValueError("规则模型文件 rules.json 含非法条目")
+    return models
+
+
+def _threshold_count(models: list[dict]) -> int:
+    return sum(len(m.get("thresholds") or []) for m in models
+               if isinstance(m, dict))
+
+
+def _threshold_number(value) -> str | None:
+    """把阈值数值规范成字符串；非纯数值返回 None。"""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            num = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return str(int(num)) if num.is_integer() else str(num)
+    text = str(value).strip().replace(",", "").replace("，", "")
+    if not re.fullmatch(r"[-+]?\d+(?:\.\d+)?", text):
+        return None
+    try:
+        num = float(text)
+    except ValueError:
+        return None
+    return str(int(num)) if num.is_integer() else str(num)
+
+
+def _infer_threshold_value(threshold: dict) -> str | None:
+    """从 value / 纯数值 expr / 唯一数字的原文片段恢复阈值数值。"""
+    for field in ("value", "expr"):
+        number = _threshold_number(threshold.get(field))
+        if number is not None:
+            return number
+    quote = str(threshold.get("source_quote") or "")
+    numbers = list(dict.fromkeys(
+        re.findall(r"[-+]?\d+(?:\.\d+)?", quote)))
+    if len(numbers) == 1:
+        return _threshold_number(numbers[0])
+    return None
+
+
+def _backfill_threshold_values(models: list[dict], env: dict,
+                               fill_env: bool = True) -> None:
+    """只补缺失值：provided 阈值的 value 与 env 值互相对齐。"""
+    for model in models:
+        if not isinstance(model, dict):
+            continue
+        for threshold in (model.get("thresholds") or []):
+            if not isinstance(threshold, dict) or \
+                    threshold.get("status") != "provided":
+                continue
+            key = str(threshold.get("env") or "").strip()
+            number = _threshold_number(threshold.get("value"))
+            if number is None and key:
+                number = _threshold_number(env.get(key))
+            if number is None:
+                number = _infer_threshold_value(threshold)
+            if number is None:
+                continue
+            threshold["value"] = number
+            if fill_env and key and not str(env.get(key) or "").strip():
+                env[key] = number
+
+
+def write_pack_from_spec(spec: dict, overwrite: bool = False) -> str:
+    """按完整 spec 落包：N 工具 / N 技能 / 完整 env，原子换名（v0.48.0）。
+
+    调用方负责先走审批（pack_draft.confirm_pack_draft 经
+    approval.require_approval("create_pack", …)）。spec 结构：
+    {"name","description","prompt","permissions","env","requires_env",
+     "requires_modules","models":[...],"tools":[{"name","code"}],
+     "skills":[{"name","description","instructions"}]}
+    原子性：先写 packs/.tmp-<name>-<hex>/，全部成功再 os.replace 换名；
+    任一步失败清理临时目录，packs/ 不出现半成品（对齐 pack_market
+    _atomic_swap 口径）。overwrite=True 用于既有包更新（v0.49.0）：先把
+    旧目录换成 .bak-<name>-<hex>，再换入新目录，失败回滚旧包。
+    """
+    import secrets
+    import shutil
+
+    from . import audit, usage
+
+    name = str(spec.get("name") or "").strip().lower()
+    if not NAME_PATTERN.match(name):
+        return "落包失败：包名只允许小写字母、数字、连字符（如 weather-ops）"
+    pack_dir = _packs_dir() / name
+    if pack_dir.exists() and not overwrite:
+        return f"落包失败：领域包「{name}」已存在：packs/{name}"
+    if overwrite and not pack_dir.exists():
+        return f"更新失败：领域包「{name}」不存在或已被删除"
+    description = str(spec.get("description") or "").strip()
+    if not description:
+        return "落包失败：description 不能为空（展示给模型判断何时使用）"
+
+    tools_spec = spec.get("tools") or []
+    skills_spec = spec.get("skills") or []
+    env = spec.get("env") or {}
+    models_spec = spec.get("models") or []
+    if not isinstance(models_spec, list):
+        return "落包失败：models 必须是列表"
+    models_spec = [m for m in models_spec if isinstance(m, dict)]
+    _backfill_threshold_values(models_spec, env)
+    if len(tools_spec) > SPEC_MAX_TOOLS:
+        return f"落包失败：工具数 {len(tools_spec)} 超过上限 {SPEC_MAX_TOOLS}"
+    if len(skills_spec) > SPEC_MAX_SKILLS:
+        return f"落包失败：技能数 {len(skills_spec)} 超过上限 {SPEC_MAX_SKILLS}"
+    if len(env) > SPEC_MAX_ENV_KEYS:
+        return f"落包失败：env 键数 {len(env)} 超过上限 {SPEC_MAX_ENV_KEYS}"
+    bad_keys = [k for k in env if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", str(k))]
+    if bad_keys:
+        return f"落包失败：env 包含非法变量名 {bad_keys}"
+    if overwrite:
+        try:
+            old_models = _load_pack_models(pack_dir)
+        except ValueError as e:
+            return f"更新失败：{e}，拒绝覆盖"
+        old_thresholds = _threshold_count(old_models)
+        new_thresholds = _threshold_count(models_spec)
+        if old_models and not models_spec:
+            return (f"更新失败：新 spec 未包含规则模型（旧包 {len(old_models)} 个模型 / "
+                    f"{old_thresholds} 个阈值），拒绝静默删除；请补齐 models 或放弃更新")
+        if old_thresholds and not new_thresholds:
+            return (f"更新失败：新 spec 未包含任何规则阈值（旧包 {old_thresholds} 个），"
+                    "拒绝静默删除；请补齐 models 或放弃更新")
+
+    tool_names: set[str] = set()
+    for t in tools_spec:
+        tname = str(t.get("name") or "").strip()
+        if tname == "formula_eval":
+            return "落包失败：工具名 formula_eval 为保留名（共享公式求值器）"
+        if tname in tool_names:
+            return f"落包失败：工具名重复 {tname}"
+        tool_names.add(tname)
+        # 用户/文档生成代码走 strict 白名单（v0.48.0 P0）
+        err = custom_tools.validate_tool_code(
+            tname, str(t.get("code") or ""),
+            strict=config.SANDBOX_TOOL_IMPORT_STRICT)
+        if err:
+            return f"落包失败（工具 {tname} 未通过校验）：{err}"
+    skill_names: set[str] = set()
+    for s in skills_spec:
+        sname = str(s.get("name") or "").strip().lower()
+        if not skills.NAME_PATTERN.match(sname):
+            return f"落包失败：技能名 {sname} 非法（小写字母/数字/连字符）"
+        if sname in skill_names:
+            return f"落包失败：技能名重复 {sname}"
+        skill_names.add(sname)
+
+    manifest: dict = {
+        "name": name,
+        "version": str(spec.get("version") or "0.1.0"),
+        "description": description,
+        "core_version": f">={CORE_VERSION}",
+        "requires_env": [str(v) for v in (spec.get("requires_env") or [])],
+    }
+    if env:
+        manifest["env"] = {str(k): str(v) for k, v in env.items()}
+    if spec.get("requires_modules"):
+        manifest["requires_modules"] = [str(m) for m in spec["requires_modules"]]
+    if spec.get("permissions"):
+        manifest["permissions"] = [str(p) for p in spec["permissions"]]
+    if tools_spec:
+        manifest["tools"] = [f"tools/{t['name'].strip()}.py" for t in tools_spec]
+    if skills_spec:
+        manifest["skills"] = [f"skills/{str(s['name']).strip().lower()}"
+                              for s in skills_spec]
+    prompt = str(spec.get("prompt") or "").strip()
+    if prompt:
+        manifest["prompt"] = "prompt.md"
+
+    tmp_dir = _packs_dir() / f".tmp-{name}-{secrets.token_hex(4)}"
+    try:
+        tmp_dir.mkdir(parents=True)
+        (tmp_dir / "pack.yaml").write_text(
+            yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
+            encoding="utf-8")
+        if prompt:
+            (tmp_dir / "prompt.md").write_text(prompt + "\n", encoding="utf-8")
+        for t in tools_spec:
+            tdir = tmp_dir / "tools"
+            tdir.mkdir(exist_ok=True)
+            code = str(t.get("code") or "")
+            (tdir / f"{t['name'].strip()}.py").write_text(
+                code if code.endswith("\n") else code + "\n", encoding="utf-8")
+        if tools_spec:
+            helper_src = Path(__file__).with_name("formula_eval.py")
+            if not helper_src.is_file():
+                raise OSError("共享公式求值器源文件缺失")
+            (tmp_dir / "tools" / "formula_eval.py").write_text(
+                helper_src.read_text(encoding="utf-8"), encoding="utf-8")
+        if models_spec:
+            (tmp_dir / "rules.json").write_text(
+                json.dumps({"version": 1, "models": models_spec},
+                           ensure_ascii=False, indent=1) + "\n",
+                encoding="utf-8")
+        for s in skills_spec:
+            sname = str(s["name"]).strip().lower()
+            sdir = tmp_dir / "skills" / sname
+            sdir.mkdir(parents=True, exist_ok=True)
+            sdesc = str(s.get("description") or sname).strip()
+            sins = str(s.get("instructions") or "（待补充指令）").strip()
+            (sdir / "SKILL.md").write_text(
+                f"---\nname: {sname}\ndescription: {sdesc}\n---\n\n{sins}\n",
+                encoding="utf-8")
+        if overwrite:
+            backup_dir = _packs_dir() / f".bak-{name}-{secrets.token_hex(4)}"
+            os.replace(pack_dir, backup_dir)
+            try:
+                os.replace(tmp_dir, pack_dir)
+            except Exception:
+                os.replace(backup_dir, pack_dir)
+                backup_dir = None
+                raise
+            shutil.rmtree(backup_dir, ignore_errors=True)
+        else:
+            if pack_dir.exists():  # 写入期间被并发创建 → 拒绝覆盖
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                return f"落包失败：领域包「{name}」已存在：packs/{name}"
+            os.replace(tmp_dir, pack_dir)
+    except Exception as e:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        logger.warning(f"[packs] {name}: write_pack_from_spec 落盘失败: {e}")
+        return f"落包失败：写入异常（{type(e).__name__}），未产生半成品包"
+
+    invalidate_scan_cache()
+    signed_note = ""
+    if packsign.is_enforced():
+        # 强制信任模式：内容已过审批，落盘即签名（与 create_pack 同口径）
+        try:
+            sig = packsign.sign_pack_files(pack_dir)
+        except (OSError, UnicodeEncodeError) as e:
+            logger.warning(f"[packs] {name}: 自动签名失败（{type(e).__name__}）")
+            sig = ""
+        signed_note = ("\n已自动签名（可信路径：内容经审批后落盘）。" if sig else
+                       "\n⚠️ 自动签名失败：包将不可用，请用 sign_pack 重新签名。")
+    ident = usage.current_identity.get()
+    actor = getattr(ident, "username", "") or "anonymous"
+    role = getattr(ident, "role", "") or ""
+    audit.log(actor, role, "包草稿更新落包" if overwrite else "包草稿落包",
+              target=name,
+              detail=str(spec.get("draft_id") or "")[:200])
+    caps = f"{len(tools_spec)} 工具 / {len(skills_spec)} 技能 / {len(env)} 阈值键"
+    verb = "已更新" if overwrite else "已落包"
+    return (f"领域包「{name}」{verb}：packs/{name}（{caps}）{signed_note}\n"
+            "（无需重启，下一轮对话起挂载；可用 list_packs 查看）")
 
 
 def sign_pack(name: str) -> str:
