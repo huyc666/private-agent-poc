@@ -6,6 +6,7 @@
 
 - 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，当前分支 **`master`（公开基线）**，跟踪 `origin/master`。
 - 当前版本 **v0.53.0（公开基线）**：把 v0.48–v0.53 的平台能力同步到公开基线，**不含任何内部业务领域包、取数连接器与相关文档**。
+- 已推送到 `origin/master`（同步提交 `42847ef`，文档提交 `71884fd`，2026-12-09）。
 - 全量回归：`python -m pytest -q` → **1618 passed / 28 skipped**（公开基线不含内部业务包测试；定向平台用例 223 passed / 2 skipped）。
 - 内部业务领域包仍只在 **`local/domain-packs`** 分支维护，该分支永不推送；两分支拓扑见仓库根 `AGENTS.md`（公开基线保留旧版，未同步本地分支的敏感路径清单）。
 - 工作区：本轮同步提交后应为干净状态；`uploads/`、`data/`、`logs/` 均为运行态目录，不入库。
