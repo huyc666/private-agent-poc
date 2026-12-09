@@ -709,7 +709,7 @@
             <thead>
               <tr>
                 <th>草稿</th><th>包名</th><th>创建人</th><th>状态</th>
-                <th>缺口</th><th>创建时间</th><th>操作</th>
+                <th>生成耗时</th><th>缺口</th><th>创建时间</th><th>操作</th>
               </tr>
             </thead>
             <tbody id="packDraftRows"></tbody>
@@ -2734,6 +2734,15 @@ function packDraftStatusPill(status) {
   const s = PACK_DRAFT_STATUS[status] || ['st-expired', status || '未知'];
   return { cls: s[0], text: s[1] };
 }
+function packDraftDuration(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  return n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(1)} s`;
+}
+function packDraftTokenText(n) {
+  const v = Number(n) || 0;
+  return v >= 1000 ? `${(v / 1000).toFixed(1)}k` : String(v);
+}
 async function loadPackDrafts() {
   const { ok, status, data } = await api('/api/pack-drafts');
   if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
@@ -2792,12 +2801,14 @@ function renderPackDrafts(rows) {
   for (const d of rows) {
     const pill = packDraftStatusPill(d.status);
     const gaps = Array.isArray(d.gaps) ? d.gaps.length : 0;
+    const metrics = d.metrics || {};
     const tr = document.createElement('tr');
     tr.innerHTML =
       `<td class="mono">${esc(d.draft_id || '—')}</td>` +
       `<td class="detail-cell" title="${esc(d.description || '')}">${esc(d.name || '—')}</td>` +
       `<td>${esc(d.created_by || '—')}</td>` +
       `<td><span class="pill ${pill.cls}">${esc(pill.text)}</span></td>` +
+      `<td class="nowrap">${packDraftDuration(metrics.elapsed_ms)}</td>` +
       `<td>${gaps ? `<span class="muted">${gaps} 项</span>` : '—'}</td>` +
       `<td class="nowrap">${fmtTime(d.created_ts)}</td>` +
       `<td><div class="ops">` +
@@ -2845,6 +2856,25 @@ function renderPackDraftDetail(d) {
   if (d.edited_by) bits.push(`编辑 ${fmtTime(d.edited_ts)}（${d.edited_by}）`);
   meta.textContent = bits.join(' · ');
   box.appendChild(meta);
+
+  const metrics = d.metrics || {};
+  if (metrics.calls) {
+    const meter = document.createElement('div');
+    meter.className = 'draft-meta';
+    const parts = [
+      `模型调用 ${metrics.calls} 次`,
+      `总耗时 ${packDraftDuration(metrics.elapsed_ms)}`,
+    ];
+    if (metrics.llm_ms) parts.push(`LLM ${packDraftDuration(metrics.llm_ms)}`);
+    if (metrics.total_tokens) {
+      parts.push(`tokens ${packDraftTokenText(metrics.total_tokens)}`
+        + `（入 ${packDraftTokenText(metrics.input_tokens)}`
+        + ` / 出 ${packDraftTokenText(metrics.output_tokens)}）`);
+    }
+    if (metrics.model) parts.push(metrics.model);
+    meter.textContent = '生成指标：' + parts.join(' · ');
+    box.appendChild(meter);
+  }
 
   if (d.approval_summary) {
     const summary = document.createElement('div');

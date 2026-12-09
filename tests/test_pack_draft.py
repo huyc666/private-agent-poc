@@ -307,6 +307,62 @@ def test_generate_and_lifecycle(drafts_dir, monkeypatch):
     assert "不可丢弃" in pack_draft.discard_pack_draft(draft_id)
 
 
+def test_usage_from_response_variants():
+    class R:
+        pass
+
+    r = R()
+    r.usage_metadata = {"input_tokens": 100, "output_tokens": 20,
+                        "total_tokens": 120}
+    r.response_metadata = {"model_name": "metered-model"}
+    assert pack_draft._usage_from_response(r) == {
+        "input_tokens": 100, "output_tokens": 20, "total_tokens": 120,
+        "model": "metered-model"}
+
+    r2 = R()
+    r2.usage_metadata = None
+    r2.response_metadata = {
+        "token_usage": {"prompt_tokens": 7, "completion_tokens": 3}}
+    assert pack_draft._usage_from_response(r2) == {
+        "input_tokens": 7, "output_tokens": 3, "total_tokens": 10,
+        "model": ""}
+
+
+def test_draft_records_generation_metrics(drafts_dir, monkeypatch):
+    from server.state import STATE
+
+    class _MeteredLLM(_FakeLLM):
+        async def ainvoke(self, messages, config=None):
+            resp = await super().ainvoke(messages, config=config)
+            resp.usage_metadata = {
+                "input_tokens": 321, "output_tokens": 45,
+                "total_tokens": 366}
+            resp.response_metadata = {"model_name": "metered-model"}
+            return resp
+
+    monkeypatch.setattr(STATE, "llm", _MeteredLLM(_gen_payload()))
+    monkeypatch.setattr(pack_draft.custom_tools, "_sandbox_up", lambda: False)
+    msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
+    assert "生成指标：模型调用 1 次" in msg, msg
+    draft_id = msg.split("draft_id: ")[1].split("）")[0]
+    draft = pack_draft._load_draft(draft_id)
+    metrics = draft["metrics"]
+    assert metrics["calls"] == 1
+    assert metrics["input_tokens"] == 321
+    assert metrics["output_tokens"] == 45
+    assert metrics["total_tokens"] == 366
+    assert metrics["model"] == "metered-model"
+    assert metrics["elapsed_ms"] >= 0 and metrics["llm_ms"] >= 0
+    assert len(metrics["attempts"]) == 1
+    assert "生成指标" in pack_draft.preview_pack_draft(draft_id)
+    detail = pack_draft.draft_detail(draft_id, usage.Identity(
+        username="alice", role="admin", department="it", auth_source="open"))
+    assert detail["draft"]["metrics"]["total_tokens"] == 366
+    rows = pack_draft.list_drafts_for(usage.Identity(
+        username="alice", role="admin", department="it", auth_source="open"))
+    assert rows[0]["metrics"]["total_tokens"] == 366
+
+
 def test_discard_flow(drafts_dir, monkeypatch):
     from server.state import STATE
     monkeypatch.setattr(STATE, "llm", _FakeLLM(_gen_payload()))
@@ -1095,6 +1151,9 @@ def test_console_renders_field_editor_and_approval_summary():
     assert "renderPackDraftStructEditor" in html
     assert "packDraftStructApply" in html
     assert "结构编辑（增删模型 / 阈值 / 公式 / 工具 / 技能）" in html
+    assert "生成耗时" in html
+    assert "packDraftDuration" in html
+    assert "生成指标：" in html
 
 
 def test_fields_route_maps_edit_failure(monkeypatch):

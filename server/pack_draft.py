@@ -155,7 +155,7 @@ def list_drafts() -> list[dict]:
             continue
         out.append({k: d.get(k) for k in (
             "draft_id", "name", "description", "status", "created_ts",
-            "created_by", "gaps", "update_of")})
+            "created_by", "gaps", "update_of", "metrics")})
     out.sort(key=lambda d: d.get("created_ts") or 0, reverse=True)
     return out
 
@@ -782,6 +782,42 @@ def _strip_json_block(output: str) -> str:
     return body.strip()
 
 
+def _metric_int(value) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _usage_from_response(resp) -> dict:
+    """从 LangChain 响应提取 token 与模型名；不同供应商字段不统一。"""
+    usage_meta = getattr(resp, "usage_metadata", None)
+    usage = usage_meta if isinstance(usage_meta, dict) else {}
+    response_meta = getattr(resp, "response_metadata", None)
+    response_meta = response_meta if isinstance(response_meta, dict) else {}
+    if not usage:
+        for key in ("token_usage", "usage"):
+            candidate = response_meta.get(key)
+            if isinstance(candidate, dict):
+                usage = candidate
+                break
+    input_tokens = _metric_int(
+        usage.get("input_tokens", usage.get("prompt_tokens")))
+    output_tokens = _metric_int(
+        usage.get("output_tokens", usage.get("completion_tokens")))
+    total_tokens = _metric_int(usage.get("total_tokens"))
+    if not total_tokens:
+        total_tokens = input_tokens + output_tokens
+    model = str(response_meta.get("model_name")
+                or response_meta.get("model") or "")
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": total_tokens,
+        "model": model,
+    }
+
+
 def _postprocess_spec(spec: dict, doc_norm: str,
                       base_spec: dict | None = None) -> tuple[dict, list[str]]:
     """阈值三态硬规则后处理（spec §2.4）。返回 (spec, gaps)。"""
@@ -863,12 +899,29 @@ def _postprocess_spec(spec: dict, doc_norm: str,
     return spec, gaps
 
 
-async def _invoke_llm(messages: list) -> str:
+async def _invoke_llm(messages: list, metrics: dict | None = None) -> str:
     llm = STATE.llm
     if llm is None:
         raise RuntimeError("mock")
+    started = time.perf_counter()
     resp = await llm.ainvoke(messages, config={"tags": ["pack_draft"]})
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
     content = getattr(resp, "content", resp)
+    if metrics is not None:
+        usage_info = _usage_from_response(resp)
+        metrics["calls"] += 1
+        metrics["llm_ms"] += elapsed_ms
+        metrics["input_tokens"] += usage_info["input_tokens"]
+        metrics["output_tokens"] += usage_info["output_tokens"]
+        metrics["total_tokens"] += usage_info["total_tokens"]
+        if usage_info["model"]:
+            metrics["model"] = usage_info["model"]
+        metrics["attempts"].append({
+            "elapsed_ms": elapsed_ms,
+            "input_tokens": usage_info["input_tokens"],
+            "output_tokens": usage_info["output_tokens"],
+            "total_tokens": usage_info["total_tokens"],
+        })
     return content if isinstance(content, str) else str(content or "")
 
 
@@ -886,6 +939,17 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
     if STATE.llm is None:
         return ("生成失败：文档转包需要真实模型支持"
                 "（当前为 Mock 模式，不产生草稿）")
+    gen_started = time.perf_counter()
+    metrics = {
+        "model": str(getattr(STATE.llm, "model_name", "")
+                     or getattr(STATE.llm, "model", "") or ""),
+        "calls": 0,
+        "llm_ms": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "attempts": [],
+    }
 
     target = str(target_pack or "").strip().lower()
     base_spec = None
@@ -957,7 +1021,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
     old_model_count, old_threshold_count = _rule_stats(base_spec or {})
     for attempt in range(2):
         try:
-            output = await _invoke_llm(messages)
+            output = await _invoke_llm(messages, metrics)
         except Exception as e:
             return f"生成失败：模型调用异常（{type(e).__name__}）"
         try:
@@ -1049,6 +1113,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
     draft_id = "pkd-" + hashlib.sha256(
         f"{name}|{spec_bytes.decode('utf-8', 'replace')}|{time.time()}".encode(
             "utf-8")).hexdigest()[:16]
+    metrics["elapsed_ms"] = int((time.perf_counter() - gen_started) * 1000)
     draft = {
         "draft_id": draft_id,
         "name": name,
@@ -1067,6 +1132,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
         "spec": spec,
         "gaps": gaps,
         "gates": gates,
+        "metrics": metrics,
     }
     if target:
         draft["update_of"] = target
@@ -1077,7 +1143,9 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
     except OSError:
         return "生成失败：草稿写入失败"
     audit.log(username, role, "生成包草稿", draft_id,
-              f"name={name} source={rel} chars={len(text)}")
+              f"name={name} source={rel} chars={len(text)} "
+              f"calls={metrics['calls']} elapsed_ms={metrics['elapsed_ms']} "
+              f"tokens={metrics['total_tokens']}")
     failed = [g for g, r in gates.items() if r.get("status") == "fail"]
     gate_line = _gate_line(gates)
     msg = (f"已生成包草稿「{name}」{'（更新既有包）' if target else ''}"
@@ -1087,6 +1155,10 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
            f"{len(spec.get('skills') or [])} 个 / 阈值键 {len(spec.get('env') or {})} 个")
     if gaps:
         msg += f"\ngaps（{len(gaps)}）：" + "；".join(gaps[:5])
+    if metrics["calls"]:
+        msg += (f"\n生成指标：模型调用 {metrics['calls']} 次 / "
+                f"耗时 {metrics['elapsed_ms'] / 1000:.1f}s / "
+                f"tokens {metrics['total_tokens']}")
     if failed:
         msg += f"\n⚠️ 未通过的门：{'、'.join(failed)}（预览可看详情，仍可确认落包）"
     if target:
@@ -1236,6 +1308,15 @@ def preview_text(draft: dict) -> str:
              f"（{draft.get('source', {}).get('chars')} 字符，"
              f"sha256 {str(draft.get('source', {}).get('sha256'))[:16]}…）",
              f"- 状态: {draft.get('status')}"]
+    metrics = draft.get("metrics") or {}
+    if metrics.get("calls"):
+        lines.append(
+            f"- 生成指标: 模型调用 {metrics.get('calls')} 次 / "
+            f"耗时 {_metric_int(metrics.get('elapsed_ms')) / 1000:.1f}s / "
+            f"LLM {_metric_int(metrics.get('llm_ms')) / 1000:.1f}s / "
+            f"tokens {_metric_int(metrics.get('total_tokens'))}"
+            f"（入 {_metric_int(metrics.get('input_tokens'))} / "
+            f"出 {_metric_int(metrics.get('output_tokens'))}）")
     if draft.get("update_of"):
         lines.append(f"- 更新目标: packs/{draft.get('update_of')}")
     summary = str(draft.get("approval_summary") or "").strip()
@@ -1828,7 +1909,7 @@ def draft_detail(draft_id: str, identity) -> dict:
         "draft_id", "name", "description", "status", "created_ts",
         "created_by", "gaps", "gates", "confirmed_by", "confirmed_ts",
         "confirmed_via", "update_of", "diff", "approval_summary",
-        "edited_ts", "edited_by")}
+        "edited_ts", "edited_by", "metrics")}
     payload["source"] = {k: src.get(k) for k in ("path", "sha256", "chars")}
     payload["spec"] = draft.get("spec") or {}
     if not str(payload.get("approval_summary") or "").strip():
