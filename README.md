@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.57.0**（2026-12-10）
+**版本：v0.57.1**（2026-12-10）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.57.1**：草稿生成遗留问题修复（spec：docs/specs/pack-draft-v0.57.1.md）——针对 v0.57.0 基线暴露的两类不稳定问题做确定性兜底：①文档中「由各单位自行确定」「另行规定」「不作统一规定」等未量化标准，即使模型整段省略也会补一条 gap，要求审批人补充；只有 `missing`/`legacy` 阈值的逐字引用可视为已覆盖，`provided` 阈值抄整段原文不能掩盖。②工具代码出现 `SyntaxError` 时，G3 与 G4/规则模型共用一次回灌，修复提示带工具名、错误与行号；沙箱不可达时也能重试，二次仍失败保留 G3 `fail` 并记 gap。flash travel 复跑 2/2 通过、阈值 2/2、两轮均 1 个 gap，不再出现 `gaps=0`。新增 5 个用例，全量 **1659 passed / 28 skipped**。
 
 - **v0.57.0**：包草稿生成加固（spec：docs/specs/pack-draft-v0.57.0.md）——针对 v0.54.0 评测暴露的五项问题做约束与后处理加固：①公式表达式中的布尔常量（`True/False`）降级为 missing 并记 gap，提示词要求布尔判断移入工具代码或阈值比较式；②工具代码使用 `os` 时自动补齐 `import os`，提示词同步明确；③JSON 解析改为多代码块候选 + 一次额外重试（最多 3 次调用），`attempts` 如实记录；④文档中的百分比标准未进入 `models.thresholds` 时回灌为 provided 阈值并写入 env；⑤G2 溯源失败回灌一次，仍失败记 gap，不伪造引用。基线：flash **8/10、阈值 100%**（v0.54.0 7/10、90%），pro **8/10（去重 4/5）、阈值 100%**（v0.54.0 3/5、97.1%）；`expense-deadline` 两例 G5、`travel#1` G4、`contract` 7/7 均达标，20 轮无 JSON error。新增 9 个用例，全量 **1654 passed / 28 skipped**。
 

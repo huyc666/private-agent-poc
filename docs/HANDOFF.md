@@ -5,10 +5,10 @@
 ## 1. 现状
 
 - 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，当前分支 **`master`**（公开基线），跟踪 `origin/master`。
-- 当前版本 **v0.57.0**：包草稿质量评测、旧包兼容迁移、生成可观测与生成加固。
-- 本地已提交，**尚未推送**；`git log origin/master..master --oneline` 可列出待推送提交。
-- 全量回归：`python -m pytest -q` → **1654 passed / 28 skipped**（2026-12-10）。
-- 定向用例：草稿+规格+迁移 86 passed；评测 13 passed。
+- 当前版本 **v0.57.1**：包草稿质量评测、旧包兼容迁移、生成可观测、生成加固与遗留问题修复。
+- 已提交并推送 `origin/master`。
+- 全量回归：`python -m pytest -q` → **1659 passed / 28 skipped**（2026-12-10）。
+- 定向用例：草稿+规格 90 passed。
 - 工作区：干净；`uploads/`、`data/`、`logs/` 均为运行态目录，不入库。
 
 ## 2. 能力范围
@@ -22,7 +22,7 @@
 - **沙箱**：`sandbox/server.py` 支持 `SANDBOX_HELPER_DIR` 共享辅助模块目录；`docker/docker-compose.sandbox.yml` 只读挂载 `formula_eval.py`。
 - **对话工具**：`draft_pack_from_doc`、`list_pack_drafts`、`preview_pack_draft`、`confirm_pack_draft`、`discard_pack_draft`、`edit_pack_draft` 等。
 - **示例包**（6 个）：`core-knowledge`、`core-utils`、`kb-demo`、`kb-finance-demo`、`visit-reception-demo`、`weather-ops`。
-- **规格文档**：`docs/specs/pack-draft-v0.48.1.md` 至 `pack-draft-v0.57.0.md`、`docs/specs/pack-migration-v0.55.0.md`、`docs/specs/pack-observability-v0.56.0.md`、`docs/specs/formula-eval-v0.50.0.md`。
+- **规格文档**：`docs/specs/pack-draft-v0.48.1.md` 至 `pack-draft-v0.57.1.md`、`docs/specs/pack-migration-v0.55.0.md`、`docs/specs/pack-observability-v0.56.0.md`、`docs/specs/formula-eval-v0.50.0.md`。
 
 ## 3. 包草稿流水线
 
@@ -34,13 +34,15 @@
 - 生成指标：`model_calls`、`elapsed_ms`、`llm_elapsed_ms`、输入/输出/总 token，逐轮 `calls[]` 记录耗时与 token；JSON 修复、G4 回灌与规则模型回灌等重试都计入。
 - JSON 解析：多代码块候选 + 一次额外重试（最多 3 次调用），`attempts` 如实记录。
 - 生成加固：布尔常量不得写入公式（降级为 missing 并记 gap）；工具代码使用 `os` 时自动补 `import os`；文档百分比标准未进入 `models.thresholds` 时回灌为 `provided` 阈值并写入 env；G2 溯源失败回灌一次，仍失败记 gap，不伪造引用。
+- 未量化标准兜底：文档出现「由各单位自行确定」「另行规定」「不作统一规定」等表述时，按句补 gap；只有 `missing`/`legacy` 阈值的逐字引用可覆盖，`provided` 阈值抄整段原文不能掩盖。
+- G3 语法回灌：工具代码 `SyntaxError` 与 G4/规则模型共用一次回灌，提示带工具名、错误与行号；二次仍失败保留 G3 `fail` 并记 gap。
 - 草稿落盘：`data/pack_drafts/<draft_id>.json`，原子写；`pending` 草稿默认 TTL 30 天（`PACK_DRAFT_TTL_DAYS`）。
 
 ### 3.2 五道门
 
 - **G1 结构**：包名、描述、工具/技能计数、env 键名、工具名与技能名重复。
 - **G2 溯源**：`source_quote` 必须在源文档快照中命中（`source.doc_norm`）。
-- **G3 代码**：`validate_tool_code(..., strict=True)`，导入白名单与危险调用拒绝。
+- **G3 代码**：`validate_tool_code(..., strict=True)`，导入白名单与危险调用拒绝；语法错误进入一次回灌，二次失败保留 `fail`。
 - **G4 沙箱**：`custom_tools._sandbox_run_tool` 试跑；沙箱不可达时标 `skipped`。
 - **G5 公式**：`formula_eval.evaluate` 受限求值，拒绝属性访问、下标、推导式、lambda 与非白名单调用。
 
@@ -86,6 +88,10 @@
 - 字段编辑不支持任意结构增删；超出受控数组范围时走「整份规则定义」编辑。
 - JSON 解析最多 3 次调用，仍失败时草稿报错、不落盘。
 - 评测为离线基线，固定 5 份语料；新增业务场景需补充语料与期望阈值。
+- 未量化标准兜底基于中文正则，新增同义措辞（如「授权下级确定」）需扩充规则。
+- 未量化标准只进入 gaps，不阻止确认落包；与现有 missing 阈值语义一致。
+- G3 语法回灌只做一次；二次失败仍允许确认，由审批人根据 failed 门判断。
+- flash procurement 的语法错误为偶发，本期通过单元用例覆盖回灌路径，未在真实评测中稳定复现同一错误。
 
 ## 7. 开工检查
 
