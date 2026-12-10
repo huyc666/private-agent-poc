@@ -1001,6 +1001,86 @@ def test_edit_pack_draft_fields_rechecks_g2(drafts_dir, monkeypatch):
     assert saved["gates"]["G2"]["status"] == "pass"
 
 
+def test_edit_pack_draft_recomputes_gaps_after_quote_fix(
+        drafts_dir, monkeypatch):
+    draft_id = _make_draft(monkeypatch)
+    bad = pack_draft.edit_pack_draft_fields(
+        draft_id, [{"path": "models/0/thresholds/0/source_quote",
+                    "value": "文档里没有这句话"}])
+    assert "缺口已重算" in bad, bad
+    saved = pack_draft._load_draft(draft_id)
+    assert any("source_quote 未在文档中命中" in g for g in saved["gaps"])
+    assert any("G2 溯源未通过" in g for g in saved["gaps"])
+    assert "source_quote" in saved["approval_summary"]
+
+    good = pack_draft.edit_pack_draft_fields(
+        draft_id, [{"path": "models/0/thresholds/0/source_quote",
+                    "value": "余额覆盖率低于 120% 触发预警"}])
+    assert "已保存" in good, good
+    saved = pack_draft._load_draft(draft_id)
+    assert not any("source_quote 未在文档中命中" in g for g in saved["gaps"])
+    assert not any("G2 溯源未通过" in g for g in saved["gaps"])
+    assert "source_quote 未在文档中命中" not in saved["approval_summary"]
+    assert "G2 溯源未通过" not in saved["approval_summary"]
+    assert saved["gates"]["G2"]["status"] == "pass"
+
+
+def test_edit_pack_draft_recomputes_missing_threshold_gap(
+        drafts_dir, monkeypatch):
+    draft_id = _make_draft(monkeypatch)
+    before = pack_draft._load_draft(draft_id)["spec"]["models"][0]["thresholds"]
+    out = pack_draft.edit_pack_draft_fields(draft_id, [{
+        "op": "add", "path": "models/0/thresholds",
+        "value": {"name": "manual_standard", "env": None,
+                  "expr": None, "op": None, "status": "missing",
+                  "source_quote": ""},
+    }])
+    assert "已保存" in out, out
+    saved = pack_draft._load_draft(draft_id)
+    assert any("manual_standard: 文档未给出阈值" in g
+               for g in saved["gaps"])
+
+    out = pack_draft.edit_pack_draft_fields(draft_id, [{
+        "op": "remove", "path": f"models/0/thresholds/{len(before)}"}])
+    assert "已保存" in out, out
+    saved = pack_draft._load_draft(draft_id)
+    assert not any("manual_standard" in g for g in saved["gaps"])
+
+
+def test_edit_pack_draft_recomputes_deferred_standard_gap(
+        drafts_dir, monkeypatch):
+    draft_id = _make_draft(monkeypatch)
+    initial = pack_draft._load_draft(draft_id)
+    assert any("文档存在未量化标准" in g for g in initial["gaps"])
+
+    out = pack_draft.edit_pack_draft_fields(draft_id, [{
+        "op": "add", "path": "models/0/thresholds",
+        "value": {"name": "manual_ratio", "env": None,
+                  "expr": None, "op": None, "status": "missing",
+                  "source_quote": "复核比例由人工确定"},
+    }])
+    assert "已保存" in out, out
+    saved = pack_draft._load_draft(draft_id)
+    assert not any("文档存在未量化标准" in g for g in saved["gaps"])
+    assert any("manual_ratio: 文档未给出阈值" in g for g in saved["gaps"])
+
+
+def test_edit_pack_draft_without_snapshot_keeps_gaps(
+        drafts_dir, monkeypatch):
+    draft_id = _make_draft(monkeypatch)
+    draft = pack_draft._load_draft(draft_id)
+    old_gaps = list(draft["gaps"])
+    draft["source"].pop("doc_norm", None)
+    draft["source"]["path"] = "（对话粘贴）"
+    pack_draft._save_draft(draft)
+
+    out = pack_draft.edit_pack_draft_fields(
+        draft_id, [{"path": "prompt", "value": "新提示词"}])
+    assert "缺口未重算" in out, out
+    saved = pack_draft._load_draft(draft_id)
+    assert saved["gaps"] == old_gaps
+
+
 def test_edit_pack_draft_fields_g2_skipped_without_snapshot(
         drafts_dir, monkeypatch):
     draft_id = _make_draft(monkeypatch)
@@ -1085,6 +1165,7 @@ def test_update_draft_struct_remove_model_blocks_confirm(
     assert "已保存：1 项结构调整" in out, out
     saved = pack_draft._load_draft(draft_id)
     assert saved["spec"]["models"] == []
+    assert any("未保留既有规则模型" in g for g in saved["gaps"])
     # 结构编辑允许先删，但落包层拒绝静默清空旧规则模型
     monkeypatch.setattr(pack_draft.approval, "require_approval",
                         lambda tool, args, action, execute: execute())

@@ -1088,7 +1088,8 @@ def _deferred_standard_gaps(spec: dict, doc_norm: str) -> list[str]:
 
 
 def _postprocess_spec(spec: dict, doc_norm: str,
-                      base_spec: dict | None = None) -> tuple[dict, list[str]]:
+                      base_spec: dict | None = None,
+                      backfill_percent: bool = True) -> tuple[dict, list[str]]:
     """阈值三态硬规则后处理（spec §2.4）。返回 (spec, gaps)。"""
     gaps: list[str] = []
     provided_envs: dict[str, str] = {}
@@ -1171,8 +1172,9 @@ def _postprocess_spec(spec: dict, doc_norm: str,
                     and id(f) not in bool_stripped):
                 gaps.append(f"{m.get('id')}.公式 {f.get('name')}: 文档未给出")
     # 阈值数值推断完成后再回灌，避免把已给出的百分比重复补一遍
-    gaps.extend(_backfill_percent_thresholds(
-        spec, doc_norm, provided_envs, base_env, spec_env))
+    if backfill_percent:
+        gaps.extend(_backfill_percent_thresholds(
+            spec, doc_norm, provided_envs, base_env, spec_env))
     gaps.extend(_deferred_standard_gaps(spec, doc_norm))
     # spec.env 键集合 = provided 阈值 env 集合，值为文档给出的实际数值
     spec["env"] = {**legacy_envs, **provided_envs}
@@ -1992,6 +1994,40 @@ def _remove_spec_item(spec: dict, path: str) -> str:
     return ""
 
 
+def _edit_gaps(spec: dict, draft: dict, gates: dict,
+               base_spec: dict | None, doc_norm: str,
+               doc_why: str) -> tuple[list[str], str]:
+    """按编辑后的 spec 重算文档缺口，不修改 spec 本身。
+
+    在副本上重跑三态后处理，避免把手工 env 修改/删除又回填回去；同时把
+    当前门禁里可归为缺口的 G2/G3/规则模型丢失重新拼进来。
+    """
+    if not doc_norm:
+        return list(draft.get("gaps") or []), doc_why or "缺少源文档快照"
+    _, gaps = _postprocess_spec(
+        json.loads(json.dumps(spec, ensure_ascii=False)),
+        doc_norm, base_spec, backfill_percent=False)
+    g2 = gates.get("G2") or {}
+    if g2.get("status") == "fail":
+        issues = "；".join(
+            str(x)[:200] for x in (g2.get("issues") or [])[:3])
+        gaps.append("G2 溯源未通过（source_quote 未逐字命中）："
+                    + (issues or "未返回详情"))
+    syntax = _tool_syntax_issues(spec)
+    if syntax:
+        gaps.append("工具代码语法错误（G3）：" + "；".join(syntax[:3]))
+    if base_spec is not None:
+        old_models, old_thresholds = _rule_stats(base_spec)
+        new_models, new_thresholds = _rule_stats(spec)
+        if old_models and ((not new_models)
+                           or (old_thresholds and not new_thresholds)):
+            gaps.append(
+                "更新稿未保留既有规则模型（旧包 "
+                f"{old_models} 个模型 / {old_thresholds} 个阈值），"
+                "落包会被阻止；请补齐 models 或放弃")
+    return gaps, ""
+
+
 def _save_edited_spec(draft: dict, spec: dict, username: str, role: str,
                       note: str = "") -> str:
     """复检并保存编辑后的 spec，同时刷新 diff 与审批摘要。"""
@@ -2021,15 +2057,15 @@ def _save_edited_spec(draft: dict, spec: dict, username: str, role: str,
     new_models = json.dumps(spec.get("models") or [],
                             ensure_ascii=False, sort_keys=True)
     old_g2 = (draft.get("gates") or {}).get("G2")
+    doc_norm, doc_why = _draft_doc_norm(draft)
+    base_spec = _base_spec_for(draft)
     if old_models == new_models and old_g2 is not None:
         g2 = old_g2
+    elif doc_norm:
+        g2 = gate_traceability(spec, doc_norm)
     else:
-        doc_norm, why = _draft_doc_norm(draft)
-        if doc_norm:
-            g2 = gate_traceability(spec, doc_norm)
-        else:
-            g2 = {"status": "skipped", "issues": [
-                why or "草稿缺少源文档快照，G2 无法复检；请重新生成草稿"]}
+        g2 = {"status": "skipped", "issues": [
+            doc_why or "草稿缺少源文档快照，G2 无法复检；请重新生成草稿"]}
     legacy = bool(draft.get("legacy_target")) or _has_legacy_thresholds(spec)
     g1 = gate_structure(spec, legacy)
     env_issues = _env_consistency_issues(spec)
@@ -2046,6 +2082,9 @@ def _save_edited_spec(draft: dict, spec: dict, username: str, role: str,
     }
     draft["spec"] = spec
     draft["gates"] = gates
+    gaps, gap_why = _edit_gaps(spec, draft, gates, base_spec, doc_norm,
+                               doc_why)
+    draft["gaps"] = gaps
     draft["edited_ts"] = time.time()
     draft["edited_by"] = username
     _refresh_draft_change(draft)
@@ -2061,6 +2100,10 @@ def _save_edited_spec(draft: dict, spec: dict, username: str, role: str,
     msg = (f"草稿 {draft_id} 已保存{'：' + note if note else ''}"
            f"（编辑人 {username}）\n"
            f"五道门：{gate_line}")
+    if gap_why:
+        msg += f"\n缺口未重算：{gap_why}"
+    else:
+        msg += f"\n缺口已重算：{len(gaps)} 项"
     if failed:
         msg += f"\n⚠️ 未通过的门：{'、'.join(failed)}（预览可看详情）"
     return msg
