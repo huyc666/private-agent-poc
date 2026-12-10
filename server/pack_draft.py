@@ -70,7 +70,9 @@ _GEN_SYSTEM = (
     "9. 更新既有包时，现有 spec 的 models 与 env 必须保留，并按新文档调整；"
     "只有文档明确取消某项规则时才删除。无法判断时保留旧规则，不要清空 models。\n"
     "10. 文档中的百分比标准（费率、比例、折扣等）必须写入 models 的 "
-    "thresholds（value 可为小数或百分数），不能只写在工具代码里。")
+    "thresholds（value 可为小数或百分数），不能只写在工具代码里。\n"
+    "11. 文档明确写「由各单位自行确定」「另行规定」「不作统一规定」的标准，"
+    "必须建一条 missing 阈值并进入 gaps，不能省略。")
 
 
 # ---------------------------------------------------------------- 草稿仓
@@ -1037,6 +1039,54 @@ def _ensure_tool_imports(spec: dict) -> None:
             tool["code"] = _ensure_import(str(tool.get("code") or ""), "os")
 
 
+_DEFERRED_STANDARD_RE = re.compile(
+    r"自行(?:确定|制定|规定)|不作统一规定|另行(?:规定|确定|制定)"
+    r"|由[^。；;！？!?\n]{0,24}(?:确定|制定|规定)")
+
+
+def _tool_syntax_issues(spec: dict) -> list[str]:
+    """只收集 SyntaxError，供 G3 语法修复回灌；导入白名单问题不在此列。"""
+    issues = []
+    for tool in (spec.get("tools") or []):
+        if not isinstance(tool, dict):
+            continue
+        code = str(tool.get("code") or "")
+        try:
+            ast.parse(code)
+        except SyntaxError as e:
+            issues.append(
+                f"{tool.get('name')}: SyntaxError: {e.msg}"
+                f" (line {e.lineno})")
+    return issues
+
+
+def _deferred_standard_gaps(spec: dict, doc_norm: str) -> list[str]:
+    """文档声明「自行确定/另行规定」的标准，若草稿未建阈值则补 gap。"""
+    gaps: list[str] = []
+    if not doc_norm:
+        return gaps
+    quotes = []
+    for model in (spec.get("models") or []):
+        if not isinstance(model, dict):
+            continue
+        for threshold in (model.get("thresholds") or []):
+            if not isinstance(threshold, dict):
+                continue
+            if threshold.get("status") not in ("missing", "legacy"):
+                continue
+            quote = _norm_ws(str(threshold.get("source_quote") or ""))
+            if quote:
+                quotes.append(quote)
+    for sentence in re.split(r"(?<=[。；;！？!?])", doc_norm):
+        if not sentence or not _DEFERRED_STANDARD_RE.search(sentence):
+            continue
+        if any(q in sentence or sentence in q for q in quotes):
+            continue
+        gaps.append(
+            "文档存在未量化标准（需人工补充）：" + sentence[:160])
+    return gaps
+
+
 def _postprocess_spec(spec: dict, doc_norm: str,
                       base_spec: dict | None = None) -> tuple[dict, list[str]]:
     """阈值三态硬规则后处理（spec §2.4）。返回 (spec, gaps)。"""
@@ -1123,6 +1173,7 @@ def _postprocess_spec(spec: dict, doc_norm: str,
     # 阈值数值推断完成后再回灌，避免把已给出的百分比重复补一遍
     gaps.extend(_backfill_percent_thresholds(
         spec, doc_norm, provided_envs, base_env, spec_env))
+    gaps.extend(_deferred_standard_gaps(spec, doc_norm))
     # spec.env 键集合 = provided 阈值 env 集合，值为文档给出的实际数值
     spec["env"] = {**legacy_envs, **provided_envs}
     return spec, gaps
@@ -1249,7 +1300,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
     last_err = ""
     old_model_count, old_threshold_count = _rule_stats(base_spec or {})
     max_attempts = 3
-    g4_retried = False
+    gate_retried = False
     g2_retried = False
     for attempt in range(max_attempts):
         try:
@@ -1305,13 +1356,19 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
         gates = run_gates(spec, doc_norm, legacy=legacy_target)
         g4 = gates.get("G4") or {}
         g4_failed = g4.get("status") == "fail"
+        g3_syntax = _tool_syntax_issues(spec)
         g2 = gates.get("G2") or {}
         g2_failed = g2.get("status") == "fail"
         parts = []
         retry = False
-        if not g4_retried and (g4_failed or lost_rules):
-            g4_retried = True
+        if not gate_retried and (g4_failed or g3_syntax or lost_rules):
+            gate_retried = True
             retry = True
+            if g3_syntax:
+                parts.append(
+                    "上一次生成的工具代码存在 Python 语法错误（G3），"
+                    "请修正后重新输出完整 JSON。\n失败详情：\n"
+                    + "\n".join(str(x)[:400] for x in g3_syntax[:5]))
             if g4_failed:
                 issues = "\n".join(
                     str(x)[:800] for x in (g4.get("issues") or [])[:5])
@@ -1358,6 +1415,10 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
             gaps.append(
                 "G2 溯源回灌后仍未通过（source_quote 未逐字命中）："
                 + (issues or "未返回详情"))
+        if g3_syntax:
+            gaps.append(
+                "工具代码语法错误在回灌后仍未修复（G3）："
+                + "；".join(g3_syntax[:3]))
         break
     if spec is None:
         return f"生成失败：模型输出解析失败（{last_err}），未落任何草稿"

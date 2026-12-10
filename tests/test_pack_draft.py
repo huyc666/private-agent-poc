@@ -1275,6 +1275,85 @@ def test_ensure_import_adds_os_after_docstring_and_future():
     assert pack_draft._ensure_import("x = 1\n", "os").strip() == "x = 1"
 
 
+def test_postprocess_deferred_standard_adds_gap():
+    doc = ("一线城市住宿费标准为每人每晚不超过 600 元。"
+           "二线城市住宿标准由各单位根据当地情况自行确定，本规范不作统一规定。")
+    spec = {
+        "name": "travel-demo", "description": "d", "prompt": "p",
+        "env": {}, "tools": [], "skills": [],
+        "models": [{"id": "travel", "purpose": "p", "thresholds": [
+            {"name": "tier1_hotel", "env": "TIER1", "value": "600",
+             "expr": "600", "op": "<=", "status": "provided",
+             "source_quote": "一线城市住宿费标准为每人每晚不超过 600 元"},
+        ], "formulas": []}],
+    }
+    _, gaps = pack_draft._postprocess_spec(spec, pack_draft._norm_ws(doc))
+    deferred = [g for g in gaps if "文档存在未量化标准" in g]
+    assert len(deferred) == 1 and "二线城市" in deferred[0]
+
+
+def test_postprocess_deferred_standard_not_duplicated_by_missing_threshold():
+    quote = "二线城市住宿标准由各单位根据当地情况自行确定，本规范不作统一规定"
+    doc = "一线城市 600 元。" + quote + "。"
+    spec = {
+        "name": "travel-demo", "description": "d", "prompt": "p",
+        "env": {}, "tools": [], "skills": [],
+        "models": [{"id": "travel", "purpose": "p", "thresholds": [
+            {"name": "tier2_hotel", "env": None, "expr": None, "op": None,
+             "status": "missing", "source_quote": quote},
+        ], "formulas": []}],
+    }
+    _, gaps = pack_draft._postprocess_spec(spec, pack_draft._norm_ws(doc))
+    assert any("文档未给出阈值" in g for g in gaps)
+    assert not any("文档存在未量化标准" in g for g in gaps)
+
+
+def test_postprocess_deferred_standard_survives_broad_provided_quote():
+    doc = ("一线城市住宿费标准为每人每晚不超过 600 元。"
+           "二线城市住宿标准由各单位根据当地情况自行确定，本规范不作统一规定。")
+    spec = {
+        "name": "travel-demo", "description": "d", "prompt": "p",
+        "env": {}, "tools": [], "skills": [],
+        "models": [{"id": "travel", "purpose": "p", "thresholds": [
+            {"name": "tier1_hotel", "env": "TIER1", "value": "600",
+             "expr": "600", "op": "<=", "status": "provided",
+             "source_quote": doc},
+        ], "formulas": []}],
+    }
+    _, gaps = pack_draft._postprocess_spec(spec, pack_draft._norm_ws(doc))
+    assert any("文档存在未量化标准" in g for g in gaps)
+
+
+def test_generation_retries_code_syntax_error(drafts_dir, monkeypatch):
+    from server.state import STATE
+    bad = json.loads(_gen_payload())
+    bad["tools"][0]["code"] = 'def check_cov(:\n    """检查"""\n'
+    llm = _SeqLLM([json.dumps(bad, ensure_ascii=False), _gen_payload()])
+    monkeypatch.setattr(STATE, "llm", llm)
+    monkeypatch.setattr(pack_draft.custom_tools, "_sandbox_up", lambda: False)
+    msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
+    assert "已生成包草稿" in msg, msg
+    assert llm.calls == 2
+    draft = pack_draft._load_draft(msg.split("draft_id: ")[1].split("）")[0])
+    assert draft["gates"]["G3"]["status"] == "pass"
+    assert not any("语法错误" in g for g in draft["gaps"])
+
+
+def test_generation_code_syntax_error_twice_records_gap(drafts_dir, monkeypatch):
+    from server.state import STATE
+    bad = json.loads(_gen_payload())
+    bad["tools"][0]["code"] = 'def check_cov(:\n    """检查"""\n'
+    llm = _SeqLLM([json.dumps(bad, ensure_ascii=False)])
+    monkeypatch.setattr(STATE, "llm", llm)
+    monkeypatch.setattr(pack_draft.custom_tools, "_sandbox_up", lambda: False)
+    msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
+    assert "已生成包草稿" in msg, msg
+    assert llm.calls == 2
+    draft = pack_draft._load_draft(msg.split("draft_id: ")[1].split("）")[0])
+    assert draft["gates"]["G3"]["status"] == "fail"
+    assert any("工具代码语法错误" in g for g in draft["gaps"])
+
+
 def test_parse_spec_output_tries_all_code_blocks():
     payload = {"name": "demo", "models": []}
     output = ("先说明一下：\n```json\n{\"broken\": \n```\n"
