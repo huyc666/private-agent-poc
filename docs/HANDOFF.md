@@ -5,10 +5,10 @@
 ## 1. 现状
 
 - 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，当前分支 **`master`**（公开基线），跟踪 `origin/master`。
-- 当前版本 **v0.57.1**：包草稿质量评测、旧包兼容迁移、生成可观测、生成加固与遗留问题修复。
-- 已提交并推送 `origin/master`。
-- 全量回归：`python -m pytest -q` → **1659 passed / 28 skipped**（2026-12-10）。
-- 定向用例：草稿+规格 90 passed。
+- 当前版本 **v0.57.2**：在 v0.57.1 基础上修复字段/结构编辑后的缺口重算。
+- 实现提交 `b8d3ddc`；文档随本提交发布，已推送 `origin/master`。
+- 全量回归：`python -m pytest -q` → **1663 passed / 28 skipped**（2026-12-10）。
+- 定向用例：草稿+规格 94 passed。
 - 工作区：干净；`uploads/`、`data/`、`logs/` 均为运行态目录，不入库。
 
 ## 2. 能力范围
@@ -22,7 +22,7 @@
 - **沙箱**：`sandbox/server.py` 支持 `SANDBOX_HELPER_DIR` 共享辅助模块目录；`docker/docker-compose.sandbox.yml` 只读挂载 `formula_eval.py`。
 - **对话工具**：`draft_pack_from_doc`、`list_pack_drafts`、`preview_pack_draft`、`confirm_pack_draft`、`discard_pack_draft`、`edit_pack_draft` 等。
 - **示例包**（6 个）：`core-knowledge`、`core-utils`、`kb-demo`、`kb-finance-demo`、`visit-reception-demo`、`weather-ops`。
-- **规格文档**：`docs/specs/pack-draft-v0.48.1.md` 至 `pack-draft-v0.57.1.md`、`docs/specs/pack-migration-v0.55.0.md`、`docs/specs/pack-observability-v0.56.0.md`、`docs/specs/formula-eval-v0.50.0.md`。
+- **规格文档**：`docs/specs/pack-draft-v0.48.1.md` 至 `pack-draft-v0.57.2.md`、`docs/specs/pack-migration-v0.55.0.md`、`docs/specs/pack-observability-v0.56.0.md`、`docs/specs/formula-eval-v0.50.0.md`。
 
 ## 3. 包草稿流水线
 
@@ -48,8 +48,9 @@
 
 ### 3.3 编辑与审批
 
-- 字段编辑：`POST /api/pack-drafts/{id}/fields`，支持 `set/add/remove`；结构增删限 `models/tools/skills/permissions/requires_env/required_env` 等受控数组。
+- 字段编辑：`POST /api/pack-drafts/{id}/fields`，支持 `set/add/remove`；结构增删限 `models/tools/skills/permissions/requires_env/requires_modules` 等受控数组。
 - 整份编辑：`POST /api/pack-drafts/{id}/edit`；保存后重跑 G1/G3/G4/G5，`models` 变化时用源文档快照重跑 G2。
+- 缺口重算：v0.57.2 起保存时在 spec 副本上重跑三态后处理、未量化标准与百分比规则，但不回填手工删除的 env；G2 失败、G3 语法错误和更新稿丢失规则模型会重新进入 gaps。无源文档快照时保留原缺口并提示「缺口未重算」。
 - 审批摘要：服务端确定性生成中文摘要（阈值三态、工具/技能、门禁、gaps、更新差异与删除风险），不调用模型。
 - 对话确认：走 `approval.require_approval("create_pack"/"update_pack", ...)`；控制台确认由审批人/管理员第三人代批（禁止创建人自审自批），写审计「控制台审批落包」。
 
@@ -73,11 +74,11 @@
   1. `Get-NetTCPConnection -LocalPort 7100 -State Listen` 查 PID；
   2. `Stop-Process -Id <pid> -Force`；
   3. `Start-Process -FilePath "python" -ArgumentList "-m server.main" -WorkingDirectory "E:\codebase\GitHub\private-agent-poc"`。
-- 冷启动约 45–60s；`/api/health` 需 Bearer；验收账号口令在 `tools/_login.json`（不入库）。
+- 冷启动约 45–85s；`/api/health` 需 Bearer；验收账号口令在 `tools/_login.json`（不入库）。
 - 沙箱：Kiri 运行 `poc-sandbox:latest`，映射 `127.0.0.1:9001->9000`；Kiri 异常时先 `kiri engine start`。
 - 控制台：`http://127.0.0.1:7100/console`，「包草稿」页可列表、查看、字段/结构编辑、整份规则定义编辑、确认/放弃。
 - 定向测试：`python -m pytest tests/test_pack_draft.py tests/test_packs_spec.py tests/test_pack_migration.py tests/test_pack_eval.py -q`。
-- 全量回归：`python -m pytest -q`（约 20 分钟）。
+- 全量回归：`python -m pytest -q`（约 15–20 分钟）。
 - 质量评测：`python tools/eval_pack_drafts.py --repeat 1 --model <模型名>`；迁移复检：`python tools/migrate_legacy_packs.py --strict`。
 
 ## 6. 已知问题与限制
@@ -92,6 +93,8 @@
 - 未量化标准只进入 gaps，不阻止确认落包；与现有 missing 阈值语义一致。
 - G3 语法回灌只做一次；二次失败仍允许确认，由审批人根据 failed 门判断。
 - flash procurement 的语法错误为偶发，本期通过单元用例覆盖回灌路径，未在真实评测中稳定复现同一错误。
+- 没有源文档快照的旧草稿编辑后无法重算缺口，只能保留原缺口。
+- 编辑后缺口只覆盖文档规则、G2/G3 与规则模型丢失；G1/G4/G5 仍以门禁状态呈现，不重复写入 gaps。
 
 ## 7. 开工检查
 
