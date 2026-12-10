@@ -4,29 +4,36 @@
 
 ## 1. 现状
 
-- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，当前分支 **`master`**，跟踪 `origin/master`。
-- 当前版本 **v0.53.0**：文档转领域包生成流水线。
-- 已推送到 `origin/master`（平台能力提交 `42847ef`，文档提交 `71884fd`，2026-12-09）。
-- 全量回归：`python -m pytest -q` → **1618 passed / 28 skipped**；定向平台用例 223 passed / 2 skipped。
+- 项目：Private Agent Platform（PAP），仓库 `E:\codebase\GitHub\private-agent-poc`，当前分支 **`master`**（公开基线），跟踪 `origin/master`。
+- 当前版本 **v0.57.0**：包草稿质量评测、旧包兼容迁移、生成可观测与生成加固。
+- 本地已提交，**尚未推送**；`git log origin/master..master --oneline` 可列出待推送提交。
+- 全量回归：`python -m pytest -q` → **1654 passed / 28 skipped**（2026-12-10）。
+- 定向用例：草稿+规格+迁移 86 passed；评测 13 passed。
 - 工作区：干净；`uploads/`、`data/`、`logs/` 均为运行态目录，不入库。
 
 ## 2. 能力范围
 
 - **文档转领域包流水线**：`server/pack_draft.py`、`server/packs.py` 的 spec 读写、`server/routes/pack_drafts.py`、控制台「包草稿」页签。
+- **质量评测**：`server/pack_eval.py`、`tools/eval_pack_drafts.py`、`evals/pack_drafts/corpus/`（接待、差旅、合同、采购、报销 5 份语料）；输出 JSON + Markdown 报告，支持 `--repeat`、`--model`、`--timeout`。
+- **旧包迁移**：`server/pack_migration.py`、`tools/migrate_legacy_packs.py`（扫描、按包迁移、`--strict` 复检）。
+- **生成可观测**：草稿 JSON 记录调用次数、总耗时、LLM 耗时与 token（含逐轮分项）；对话回执、预览、列表/详情 API 与控制台同步展示。
 - **共享公式求值器**：`server/formula_eval.py`；五道门的 G5 与生成包工具共用，禁止 `eval` 与重复解析器。
 - **工具导入检查**：`server/custom_tools.py` 的 `check_tool_imports`（默认严格模式、模块白名单、`os` 仅放行 `environ/getenv`）。
 - **沙箱**：`sandbox/server.py` 支持 `SANDBOX_HELPER_DIR` 共享辅助模块目录；`docker/docker-compose.sandbox.yml` 只读挂载 `formula_eval.py`。
-- **对话工具**：`draft_pack_from_doc`、`list_pack_drafts`、`preview_pack_draft`、`confirm_pack_draft`、`discard_pack_draft`、`edit_pack_draft`、`calculate_formula`。
-- **示例包**：`packs/visit-reception-demo`（访客接待费用校验，业务中性样例）。
-- **规格文档**：`docs/specs/pack-draft-v0.48.1` 至 `v0.53.0`、`docs/specs/formula-eval-v0.50.0.md`。
+- **对话工具**：`draft_pack_from_doc`、`list_pack_drafts`、`preview_pack_draft`、`confirm_pack_draft`、`discard_pack_draft`、`edit_pack_draft` 等。
+- **示例包**（6 个）：`core-knowledge`、`core-utils`、`kb-demo`、`kb-finance-demo`、`visit-reception-demo`、`weather-ops`。
+- **规格文档**：`docs/specs/pack-draft-v0.48.1.md` 至 `pack-draft-v0.57.0.md`、`docs/specs/pack-migration-v0.55.0.md`、`docs/specs/pack-observability-v0.56.0.md`、`docs/specs/formula-eval-v0.50.0.md`。
 
 ## 3. 包草稿流水线
 
 ### 3.1 生成
 
 - 入口：对话「用这份文档生成领域包草稿」，或控制台管理员「从修订文档生成既有包的更新草稿」。
-- 生成契约：`name/description/prompt/models/tools/skills/env`；阈值三态 `provided/derived/missing`，`provided` 必须带 `source_quote` 原文片段；缺失项只进 `gaps`，不编造数值。
+- 生成契约：`name/description/prompt/models/tools/skills/env`；阈值三态 `provided/derived/missing`，`provided` 必须带 `source_quote` 原文片段。
 - 更新既有包：注入旧 `models/env`，要求保留规则模型；首次丢失会带旧模型与 G4 问题回灌重试，二次仍丢失写 gap 并阻止落包。
+- 生成指标：`model_calls`、`elapsed_ms`、`llm_elapsed_ms`、输入/输出/总 token，逐轮 `calls[]` 记录耗时与 token；JSON 修复、G4 回灌与规则模型回灌等重试都计入。
+- JSON 解析：多代码块候选 + 一次额外重试（最多 3 次调用），`attempts` 如实记录。
+- 生成加固：布尔常量不得写入公式（降级为 missing 并记 gap）；工具代码使用 `os` 时自动补 `import os`；文档百分比标准未进入 `models.thresholds` 时回灌为 `provided` 阈值并写入 env；G2 溯源失败回灌一次，仍失败记 gap，不伪造引用。
 - 草稿落盘：`data/pack_drafts/<draft_id>.json`，原子写；`pending` 草稿默认 TTL 30 天（`PACK_DRAFT_TTL_DAYS`）。
 
 ### 3.2 五道门
@@ -39,43 +46,49 @@
 
 ### 3.3 编辑与审批
 
-- 字段编辑：`POST /api/pack-drafts/{id}/fields`，支持 `set/add/remove`；结构增删限 `models/tools/skills/permissions/requires_env/requires_modules` 与 `models/<i>/thresholds|formulas`。
+- 字段编辑：`POST /api/pack-drafts/{id}/fields`，支持 `set/add/remove`；结构增删限 `models/tools/skills/permissions/requires_env/required_env` 等受控数组。
 - 整份编辑：`POST /api/pack-drafts/{id}/edit`；保存后重跑 G1/G3/G4/G5，`models` 变化时用源文档快照重跑 G2。
 - 审批摘要：服务端确定性生成中文摘要（阈值三态、工具/技能、门禁、gaps、更新差异与删除风险），不调用模型。
 - 对话确认：走 `approval.require_approval("create_pack"/"update_pack", ...)`；控制台确认由审批人/管理员第三人代批（禁止创建人自审自批），写审计「控制台审批落包」。
 
-### 3.4 落包
+### 3.4 落包与迁移
 
 - `packs.write_pack_from_spec`：临时目录写入 → `os.replace` 原子换名；更新失败回滚旧包。
 - 规则模型写 `<pack>/rules.json`（`{"version":1,"models":[...]}`），不进 `pack.yaml` manifest。
 - 有工具时自动复制 `server/formula_eval.py` 到 `tools/formula_eval.py`；工具名 `formula_eval` 为保留名。
 - 覆盖更新时拒绝清空旧 `models`/阈值；旧 `rules.json` 损坏时拒绝覆盖。
+- 旧包迁移：`python tools/migrate_legacy_packs.py --strict`；只从 `pack.yaml` 数值 `env` 生成 `status="legacy"` 的既有阈值，不猜测判定表达式，并补齐共享 `tools/formula_eval.py`。旧包更新放宽工具数、技能数、代码体积（64KB）与新包 import 白名单，只保留 import 拒绝表；G1 使用旧包上限、G3 只查拒绝表、G4 跳过，G2 仍检查新文档新增/修改的阈值。
 
 ## 4. 配置项
 
-- `PACK_DRAFTS_DIR`（默认 `data/pack_drafts`）、`PACK_DRAFT_TTL_DAYS`（30）、`PACK_DRAFT_MAX_MODELS`（3）、`PACK_DRAFT_MAX_DOC_CHARS`（20000）、`PACK_DRAFT_MAX_TOTAL_BYTES`（2MB）、`PACK_DRAFT_MAX_PENDING`（10）。
-- `SANDBOX_TOOL_IMPORT_STRICT`（默认 true）、`SANDBOX_TOOL_ALLOWED_MODULES`、`SANDBOX_LOCAL_PACKS`、`SANDBOX_HELPER_DIR`（沙箱内默认 `/app`）。
-- 其余配置仍走 `.env` / 环境变量；研发与回归用 `deepseek-flash`，正式质量验收按需切 `deepseek-v4-pro`，改后重启生效。
+- `PACK_DRAFTS_DIR`（默认 `data/pack_drafts`）、`PACK_DRAFT_TTL_DAYS`（30）、`PACK_DRAFT_MAX_MODELS`（3）。
+- `SANDBOX_TOOL_IMPORT_STRICT`（默认 true）、`SANDBOX_TOOL_ALLOWED_MODULES`、`SANDBOX_LOCAL_PACKS`、`SANDBOX_HELPER_DIR`。
+- 其余配置走 `.env` / 环境变量；研发与回归用 flash 模型，正式质量验收按需切 pro，改后重启生效。
 
 ## 5. 运行与验证
 
 - 服务：`http://127.0.0.1:7100`；重启三段式：
   1. `Get-NetTCPConnection -LocalPort 7100 -State Listen` 查 PID；
   2. `Stop-Process -Id <pid> -Force`；
-  3. `Start-Process -FilePath "python" -ArgumentList "-m server.main" -WorkingDirectory "E:\codebase\GitHub\private-agent-poc" -WindowStyle Hidden`。
+  3. `Start-Process -FilePath "python" -ArgumentList "-m server.main" -WorkingDirectory "E:\codebase\GitHub\private-agent-poc"`。
 - 冷启动约 45–60s；`/api/health` 需 Bearer；验收账号口令在 `tools/_login.json`（不入库）。
-- 沙箱：Kiri 运行 `poc-sandbox:latest`，映射 `127.0.0.1:9001->9000`；Kiri 异常时 `kiri engine start`，Windows 命名管道未出现则启动 `C:\Users\Lenovo\AppData\Local\Kiri\kiri-win.exe`。
+- 沙箱：Kiri 运行 `poc-sandbox:latest`，映射 `127.0.0.1:9001->9000`；Kiri 异常时先 `kiri engine start`。
 - 控制台：`http://127.0.0.1:7100/console`，「包草稿」页可列表、查看、字段/结构编辑、整份规则定义编辑、确认/放弃。
+- 定向测试：`python -m pytest tests/test_pack_draft.py tests/test_packs_spec.py tests/test_pack_migration.py tests/test_pack_eval.py -q`。
+- 全量回归：`python -m pytest -q`（约 20 分钟）。
+- 质量评测：`python tools/eval_pack_drafts.py --repeat 1 --model <模型名>`；迁移复检：`python tools/migrate_legacy_packs.py --strict`。
 
 ## 6. 已知问题与限制
 
-- 旧包没有 `rules.json` 时，首次更新按「旧模型 0 个」处理，无法逐项对比旧阈值。
-- 只有 v0.50.0 之后落包/更新的包才自动携带 `tools/formula_eval.py`；更早的包需重新落包或手工补齐。
-- 控制台代批不经过 LangGraph 中断现场，采用「审批人/管理员第三人 + 审计」的等价控制；对话内确认仍走审批卡片。
+- 迁移只生成数值阈值，不推断判定表达式；G2/G4 因缺少新文档或沙箱不可达时按原因跳过，需人工复核。
+- 只有 v0.50.0 之后落包/更新的包才自动携带 `tools/formula_eval.py`；更早的包用迁移工具补齐或重新落包。
+- 控制台代批不经过中断现场，采用「审批人/管理员第三人 + 审计」的等价控制；对话内确认仍走审批卡片。
 - 字段编辑不支持任意结构增删；超出受控数组范围时走「整份规则定义」编辑。
+- JSON 解析最多 3 次调用，仍失败时草稿报错、不落盘。
+- 评测为离线基线，固定 5 份语料；新增业务场景需补充语料与期望阈值。
 
 ## 7. 开工检查
 
 1. `git status` 确认在 `master` 且工作区干净。
 2. 确认服务与沙箱可用：`/api/health`（Bearer）返回 `mode=live`、`custom_tools_exec=sandbox`、`packs` 全部 `ok/enabled`。
-3. 改包草稿相关代码后，先跑 `tests/test_pack_draft.py tests/test_packs_spec.py tests/test_formula_eval.py tests/test_tool_import_guard.py`，再跑全量。
+3. 改包草稿相关代码后，先跑定向测试（见第 5 节），再跑全量回归。

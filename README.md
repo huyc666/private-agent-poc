@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.53.0**（2026-12-09）
+**版本：v0.57.0**（2026-12-10）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,14 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.57.0**：包草稿生成加固（spec：docs/specs/pack-draft-v0.57.0.md）——针对 v0.54.0 评测暴露的五项问题做约束与后处理加固：①公式表达式中的布尔常量（`True/False`）降级为 missing 并记 gap，提示词要求布尔判断移入工具代码或阈值比较式；②工具代码使用 `os` 时自动补齐 `import os`，提示词同步明确；③JSON 解析改为多代码块候选 + 一次额外重试（最多 3 次调用），`attempts` 如实记录；④文档中的百分比标准未进入 `models.thresholds` 时回灌为 provided 阈值并写入 env；⑤G2 溯源失败回灌一次，仍失败记 gap，不伪造引用。基线：flash **8/10、阈值 100%**（v0.54.0 7/10、90%），pro **8/10（去重 4/5）、阈值 100%**（v0.54.0 3/5、97.1%）；`expense-deadline` 两例 G5、`travel#1` G4、`contract` 7/7 均达标，20 轮无 JSON error。新增 9 个用例，全量 **1654 passed / 28 skipped**。
+
+- **v0.56.0**：包草稿生成可观测（spec：docs/specs/pack-observability-v0.56.0.md）——每份草稿记录生成指标：模型调用次数、总耗时、LLM 耗时、输入/输出/总 token、模型名，以及每一轮调用的耗时与 token；JSON 修复、G4 回灌和规则模型回灌等重试都计入。指标写入草稿 JSON，并出现在对话回执、Markdown 预览、列表/详情 API、控制台「生成耗时」列与详情指标行；审计 detail 同步记录 `calls`、`elapsed_ms`、`tokens`。usage 兼容 LangChain `usage_metadata` 与 `token_usage`/`usage` 两种返回，缺失时 token 记 0，调用次数与耗时仍有效。真实冒烟：访客接待文档经 G4 回灌共 2 次调用，总耗时 34.5s、LLM 34.0s、13,112 tokens，两轮分项 13.7s/5,315 与 20.3s/7,797；草稿验收后已放弃。新增 2 个用例，全量 **1645 passed / 28 skipped**。
+
+- **v0.55.0**：既有领域包兼容迁移（spec：docs/specs/pack-migration-v0.55.0.md）——对 v0.51.2 之前没有 `rules.json` 的包做兼容迁移：只从 `pack.yaml` 的数值 `env` 生成 `status="legacy"` 的既有阈值，不猜测判定表达式；补齐共享 `tools/formula_eval.py`。新增 `tools/migrate_legacy_packs.py`，支持扫描、按包迁移与 `--strict` 复检；6 个包全部补齐求值器，`visit-reception-demo` 登记 3 个既有阈值。旧包更新放宽工具数、技能数、代码体积（64KB）与新包 import 白名单，只保留 import 拒绝表；G1 使用旧包上限、G3 只查拒绝表、G4 跳过，G2 仍检查新文档新增/修改的阈值。legacy 阈值在 diff、审批摘要与控制台预览中按实际数值对比，更新草稿不会把「调数值」误判成「删规则」。迁移后 6 包复检 G1/G3/G5 通过、G2/G4 按原因跳过；新增 12 个迁移用例，全量 **1643 passed / 28 skipped**。
+
+- **v0.54.0**：包草稿质量评测基线（spec：docs/specs/pack-draft-v0.54.0.md）——把手工 pro 验收固化成可重复的评测流水线：固定 5 份语料（接待、差旅、合同、采购、报销），每例配置期望阈值、缺口区间与可选工具探针；`tools/eval_pack_drafts.py` 在临时 `PACKS_DIR`/`PACK_DRAFTS_DIR`/数据库内跑「生成 → 五道门 → 阈值比对 → 可选落包/探针」，输出 JSON + Markdown 报告，记录通过率、阈值命中、耗时、模型调用次数与 token，支持 `--repeat`、`--model`、`--timeout` 与 flash/pro 对比。阈值按「数值 + 原文片段」一对一匹配，不依赖模型自拟 env 名；支持百分数等价、同义原文、代码常量兜底，并用数字边界避免 `5%` 误命中 `0.05%`。基线样本：flash `--repeat 2` 通过 7/10、平均阈值 90%、378s/133.6k tokens；pro 通过 3/5、平均阈值 97%、1049s/110.4k tokens。评测暴露四类问题：布尔常量写进公式导致 G5 拒绝、生成工具漏 `import os` 导致 G4 失败、flash 偶发 JSON 解析失败、pro 偶尔不把 0.05% 费率写进规则模型。新增 13 个离线用例，全量回归见 HANDOFF。
 
 - **v0.53.0**：文档转领域包生成流水线（spec：docs/specs/pack-draft-v0.53.0.md，及 v0.48.1–v0.52.0 系列）——用户在对话里上传一份制度文档，平台即可生成可执行的领域包草稿：提示词、规则阈值（文档给定 / 推导 / 缺失三态，缺失项不编造）、工具与技能一并产出，再经五道门校验（结构、原文溯源、代码导入白名单、沙箱试跑、公式求值）。控制台「包草稿」页支持字段级与结构化编辑、整份规则定义编辑、创建与更新差异对比、自然语言审批摘要，以及审批人第三人代批（禁止发起人自审自批）；确认后原子落包，更新失败可回滚。生成的工具统一使用受限导入检查与沙箱执行，公式由 `server/formula_eval.py` 安全求值（不使用 `eval`），对话侧提供 `calculate_formula`。
 
