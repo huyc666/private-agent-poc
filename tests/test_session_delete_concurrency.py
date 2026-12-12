@@ -424,6 +424,33 @@ def test_ac5_append_fenced_and_generation():
     assert sessions.append_fenced("never-seen", 0, "u", "user", "x") is True
 
 
+def test_ac5_pg_mark_deleted_sql_binds_all_placeholders(monkeypatch):
+    """AC5（PG 分支）：mark_deleted 的 INSERT 有 4 个占位符，必须绑定 4 个
+    参数——多传参数会让 psycopg 抛 ProgrammingError，删除在真实 PG 上 500。"""
+    class _Conn:
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, sql, params):
+            self.calls.append((sql, params))
+
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+
+    conn = _Conn()
+    monkeypatch.setattr(sessions, "_connect", lambda: conn)
+    monkeypatch.setattr(sessions, "_ensure_schema", lambda _conn: None)
+    monkeypatch.setattr(sessions.db, "is_postgres", lambda _conn: True)
+    sessions.mark_deleted("s-pg-bind")
+    sql, params = conn.calls[0]
+    assert sql.count("?") == len(params) == 4
+    assert "VALUES (?,?,?,?,0)" in sql
+    assert params[3] == params[2]          # deleted = now，事务插入即 tombstone
+
+
 def test_ac5_create_approval_fenced():
     """AC5：create_approval_fenced——活跃代际允许并落 pending（含归属列）；
     删除后拒（无新 pending）；无 meta 行的新会话按代际 0 允许。"""

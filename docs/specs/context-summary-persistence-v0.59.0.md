@@ -98,3 +98,52 @@ PostgreSQL 同步加入 `db.PG_TABLES` 与 `db.PG_DDL`。
 - PostgreSQL 启动时由幂等 `PG_DDL` 建表；
 - 不改变现有 API、SSE 事件与前端行为；
 - `version` 预留摘要格式升级：升级后旧行自动失效，由新版本重新生成。
+
+## 6. 两副本实测（v0.59.1）
+
+### 6.1 环境
+
+- 两个应用副本：A `127.0.0.1:7201`、B `127.0.0.1:7202`，
+  均运行 `MOCK_LLM=false`、`CHECKPOINTER=postgres`；
+- 共享 PostgreSQL 16：`127.0.0.1:55432/agent_poc`；
+- 各副本内置确定性 OpenAI 兼容假模型，记录每次实际模型输入；
+- 上下文参数：`CONTEXT_MAX_TOKENS=200`、`CONTEXT_COMPACT_RATIO=0.6`、
+  `CONTEXT_RECENT_TOKENS=30`、`CONTEXT_SUMMARY_HYSTERESIS_TOKENS=10`。
+
+临时验收 harness 位于本地 `.replica_acceptance/`（不入库，仅使用本地演示凭据）。
+
+### 6.2 请求漂移与摘要续接
+
+- 在副本 A 连续发送 4 轮长消息，触发压缩；共享数据库中
+  `context_summaries` 写入 `count=7`、`generation=0` 的摘要；
+- 第 5 轮直接发往副本 B；B 的进程内缓存为空，但模型输入包含
+  `[会话早期工作摘要（原始消息已归档；以下摘要用于延续上下文）]`
+  及摘要正文，证明首次请求即完成跨副本恢复；
+- 第 5 轮正常返回，无错误事件。
+
+### 6.3 流中途删除竞态
+
+- 副本 A 开始慢速流式回复，副本 B 在流中途删除同一会话；
+- DELETE 返回成功，流内收到「会话已被删除，本轮回复已中止」与
+  「会话已被删除，本轮回复已丢弃」两个错误事件；
+- 删除后 `messages` 为 0、`context_summaries` 为 0，
+  `session_meta.deleted` 非空（tombstone 生效）。
+
+### 6.4 摘要存储故障降级
+
+- 将 `context_summaries` 临时改名模拟摘要存储不可用；
+- 副本 B 的 `get`/`save` 分别记录
+  `relation "context_summaries" does not exist` 告警；
+- 对话 5 轮全部正常返回；第 5 轮模型输入仍包含进程内缓存摘要，
+  证明写穿失败不影响本副本后续压缩；
+- 恢复表名后数据库回到正常状态。
+
+### 6.5 实测发现并修复
+
+真实 PG 删除暴露 `sessions.mark_deleted` 的 PG INSERT 只有 3 个占位符、
+却绑定 4 个参数，`psycopg` 抛
+`the query has 3 placeholders but 4 parameters were passed`，删除端点
+返回 500。修复为 `VALUES (?,?,?,?,0)` 并复用同一 `now` 写入
+`deleted`，使「无 meta 行的首次删除」也直接生成 tombstone。
+新增 `test_ac5_pg_mark_deleted_sql_binds_all_placeholders` 锁定
+占位符与参数数量。

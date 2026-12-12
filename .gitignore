@@ -30,6 +30,7 @@ custom_tools_personal/
 .screenshots/
 # 独立运行数据库与本地验证密钥
 .runtime/
+.replica_acceptance/
 cookies.txt
 # 根目录遗留空库与误重定向产物（现役库在 data/state.db）
 /state.db

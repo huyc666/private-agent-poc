@@ -5,9 +5,9 @@
 ## 1. 现状
 
 - 项目：Private Agent Platform（PAP），当前分支 **`master`**（公开基线），跟踪 `origin/master`。
-- 当前版本 **v0.59.0**（2026-12-12）：草稿缺口闭环、缺口类型中文化与多副本上下文一致性。
+- 当前版本 **v0.59.1**（2026-12-12）：多副本实测、摘要续接与 PostgreSQL 删除修复。
 - 实现与文档随 git 顶部提交发布。
-- 全量回归：`python -m pytest -q` → **1675 passed / 28 skipped**。
+- 全量回归：`python -m pytest -q` → **1676 passed / 28 skipped**。
 - 工作区：干净；`uploads/`、`data/`、`logs/` 均为运行态目录，不入库。
 
 ## 2. 能力范围
@@ -16,6 +16,7 @@
 - **缺口闭环**：缺口分为阻断/提示两级；阻断项禁止落包，提示项必须逐项确认并填写理由；确认记录写入草稿与审计。
 - **缺口类型中文化**：`kind` 在代码、草稿 JSON 与 API 中保持英文机器码；控制台与对话预览只显示中文同义名称，未知类型显示「其他」。
 - **多副本上下文一致性**：滚动压缩摘要持久化到 STATE_DB，绑定会话代际并过滤 tombstone；请求漂移到另一副本后仍可续接「摘要 + 近期窗口」。
+- **两副本实测**：在共享 PostgreSQL 与 Postgres checkpointer 上验证摘要续接、流中途删除竞态与摘要存储故障降级；修复 PG 删除分支的占位符/参数数量不一致。
 - **控制台页面减法**：草稿详情拆为概览、规则与阈值、工具与技能、环境变量、高级 JSON 五页签。
 - **质量评测**：`server/pack_eval.py`、`tools/eval_pack_drafts.py`、`evals/pack_drafts/corpus/`（接待、差旅、合同、采购、报销 5 份语料）。
 - **旧包迁移**：`server/pack_migration.py`、`tools/migrate_legacy_packs.py`（扫描、按包迁移、`--strict` 复检）。

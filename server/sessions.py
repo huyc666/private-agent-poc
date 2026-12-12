@@ -339,7 +339,7 @@ def mark_deleted(session_id: str) -> None:
                 conn.execute(
                     "INSERT INTO session_meta"
                     " (session_id, owner_id, created, deleted, generation)"
-                    " VALUES (?,?,?,NULL,0)"
+                    " VALUES (?,?,?,?,0)"
                     " ON CONFLICT (session_id) DO UPDATE SET"
                     " deleted = EXCLUDED.deleted,"
                     " generation = session_meta.generation + 1"
