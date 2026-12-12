@@ -260,8 +260,14 @@ def _make_gap_item(text: str) -> dict:
         "kind": kind,
         "severity": severity,
         "source": source,
-        "label": _GAP_KIND_LABEL.get(kind, kind),
+        "label": _GAP_KIND_LABEL.get(kind, "其他"),
     }
+
+
+def _gap_kind_label(item: dict) -> str:
+    """缺口类型的用户可见名称；内部 kind 保持英文，界面只显示中文。"""
+    kind = str((item or {}).get("kind") or "")
+    return _GAP_KIND_LABEL.get(kind, "其他")
 
 
 def _gap_items_from_texts(gaps) -> list[dict]:
@@ -1876,8 +1882,8 @@ def preview_text(draft: dict) -> str:
         lines.append("\n### 缺口（阻断项必须先处理，提示项需审批人知悉）")
         for item in gap_items:
             lines.append(
-                f"- [{_GAP_SEVERITY_LABEL.get(item['severity'], item['severity'])}] "
-                f"{item['id']} {item['text']}")
+                f"- [{_GAP_SEVERITY_LABEL.get(item['severity'], item['severity'])}"
+                f" · {_gap_kind_label(item)}] {item['id']} {item['text']}")
     state = confirmation_state(draft)
     lines.append("\n### 确认条件")
     if state["blockers"]:

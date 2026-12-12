@@ -654,6 +654,13 @@ def test_gap_items_classification_and_confirmation_state(
     assert "必须填写理由" in pack_draft._confirmation_error(state, ack, "")
 
 
+def test_preview_gap_type_uses_chinese_label(drafts_dir, monkeypatch):
+    draft_id = _make_draft(monkeypatch)
+    text = pack_draft.preview_pack_draft(draft_id)
+    assert "· 未量化标准]" in text
+    assert "deferred_standard" not in text
+
+
 def test_confirm_blocked_by_gate_failure(drafts_dir, monkeypatch):
     draft_id = _make_draft(monkeypatch)
     draft = pack_draft._load_draft(draft_id)
@@ -714,7 +721,8 @@ def test_console_renders_gap_tabs_and_confirm_dialog():
         "draft-tabs", "renderPackDraftGapList", "openPackDraftConfirmDialog",
         "acknowledged_gaps", "renderPackDraftThresholdTable",
         "renderPackDraftEnvTable", "confirm_blockers",
-        "提示级缺口（", "确认理由",
+        "提示级缺口（", "确认理由", "PACK_GAP_KIND_LABELS",
+        "packDraftGapKindLabel", "gap-type", "未量化标准",
     ):
         assert marker in html, marker
 

@@ -281,6 +281,7 @@
     color: var(--dim); }
   .gap-badge.blocking { background: var(--danger-bg); color: var(--danger); }
   .gap-badge.advisory { background: var(--warning-bg); color: var(--warning); }
+  .gap-type { flex: none; color: var(--dim); font-size: 11.5px; }
   .gap-choice { display: flex; gap: 8px; align-items: flex-start;
     padding: 7px 0; border-bottom: 1px dashed var(--border); font-size: 12.5px;
     line-height: 1.6; }
@@ -2864,10 +2865,25 @@ function packDraftGapItems(d) {
     severity: 'advisory', source: '', label: '其他'
   }));
 }
+const PACK_GAP_KIND_LABELS = {
+  rules_lost: '规则模型丢失',
+  g3_syntax: '工具代码语法错误',
+  g2_traceability: '溯源未通过',
+  source_quote: '原文依据未命中',
+  deferred_standard: '未量化标准',
+  percent_standard: '百分比标准',
+  missing_threshold: '阈值缺失',
+  other: '其他'
+};
+function packDraftGapKindLabel(item) {
+  const kind = item && item.kind ? String(item.kind) : '';
+  return PACK_GAP_KIND_LABELS[kind] || '其他';
+}
 function packDraftGapBadge(item) {
   const blocking = item.severity === 'blocking';
   return `<span class="gap-badge ${blocking ? 'blocking' : 'advisory'}">`
-    + `${blocking ? '阻断' : '提示'}</span>`;
+    + `${blocking ? '阻断' : '提示'}</span>`
+    + `<span class="gap-type">${esc(packDraftGapKindLabel(item))}</span>`;
 }
 function renderPackDraftApprovalSummary(box, d) {
   if (!d.approval_summary) return;
@@ -3243,7 +3259,7 @@ function openPackDraftConfirmDialog(d) {
       cb.type = 'checkbox';
       cb.dataset.gapId = item.id;
       const text = document.createElement('span');
-      text.textContent = item.text;
+      text.textContent = `【${packDraftGapKindLabel(item)}】${item.text}`;
       choice.append(cb, text);
       modal.appendChild(choice);
     }
