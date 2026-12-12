@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from server import (agent, approval, approval_worker, audit, auth, config,
+from server import (agent, approval, approval_worker, audit, auth, config, db,
                     connectors, custom_tools, errorlog, memories, packs,
                     telemetry)
 from server.webdeps import _bearer_token
@@ -258,14 +258,30 @@ async def tokens_css() -> FileResponse:
 async def health(request: Request) -> dict:
     # 认证模式未携带有效 Key：只回最小信息（不泄露模型/工具/包等内部状态）
     if auth.enabled() and request.state.user is None:
-        return {"status": "ok", "auth_enabled": True}
-    pack_list, pending = await asyncio.gather(
-        asyncio.to_thread(packs.list_packs),
-        asyncio.to_thread(approval.pending_count),
+        ok = await asyncio.to_thread(db.probe, "state")
+        return {"status": "ok" if ok else "degraded", "auth_enabled": True}
+    state_ok, usage_ok = await asyncio.gather(
+        asyncio.to_thread(db.probe, "state"),
+        asyncio.to_thread(db.probe, "usage"),
     )
+    status = "ok" if state_ok else "degraded"
+    pack_list: list = []
+    pending = None
+    try:
+        pack_list = await asyncio.to_thread(packs.list_packs)
+    except Exception as e:
+        logger.warning(f"[health] 能力包列表读取失败: {e}")
+    if state_ok:
+        try:
+            pending = await asyncio.to_thread(approval.pending_count)
+        except Exception as e:
+            logger.warning(f"[health] 待审批数量读取失败: {e}")
+            status = "degraded"
     info = {
-        "status": "ok",
+        "status": status,
         "auth_enabled": auth.enabled(),
+        "state_db": "ok" if state_ok else "unavailable",
+        "usage_db": "ok" if usage_ok else "unavailable",
         "mode": "mock" if config.MOCK_LLM else "live",
         "model": config.MODEL_NAME,
         "llm_base_url": config.LLM_BASE_URL,

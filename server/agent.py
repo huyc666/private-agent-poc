@@ -19,11 +19,12 @@ import re
 import sys
 import threading
 import time
+from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable
 
 import anyio
 
-from . import (approval, config, connectors, context_summary, custom_tools,
+from . import (approval, config, connectors, context_summary, custom_tools, db,
                packs, sessions, skills, telemetry, usage, tools_admin)
 from .state import STATE
 # FencedCheckpointer 继承基类以满足 langgraph 图编译期的 isinstance 校验
@@ -284,18 +285,35 @@ async def build_agent() -> None:
     logger.info(f"[agent] 已连接模型 {config.MODEL_NAME} @ {config.LLM_BASE_URL}，工具: {STATE.tool_names}")
 
 
+@asynccontextmanager
+async def _open_postgres_checkpointer(url: str):
+    """用连接池承载 checkpointer：数据库重启后由池自动换掉坏连接。"""
+    from psycopg.rows import dict_row
+    from psycopg_pool import AsyncConnectionPool
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+    pool = AsyncConnectionPool(
+        url, min_size=1, max_size=8, open=False,
+        kwargs={"autocommit": True, "prepare_threshold": 0,
+                "row_factory": dict_row},
+        check=AsyncConnectionPool.check_connection)
+    try:
+        await pool.open(wait=True, timeout=10.0)
+        saver = AsyncPostgresSaver(conn=pool)
+        await saver.setup()  # 幂等建表
+        yield saver
+    finally:
+        await pool.close()
+
+
 async def _make_checkpointer() -> None:
     """按 CHECKPOINTER 配置创建 checkpointer（会话与审批中断现场的持久化层）。
     postgres 模式首次连接自动建表；连接失败时给出明确指引（fail-fast）。"""
     if config.CHECKPOINTER == "postgres":
-        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
-        cm = AsyncPostgresSaver.from_conn_string(config.DATABASE_URL)
+        cm = _open_postgres_checkpointer(config.DATABASE_URL)
         try:
             STATE.checkpointer = await cm.__aenter__()
-            await STATE.checkpointer.setup()  # 幂等建表
         except Exception as e:
-            await cm.__aexit__(None, None, None)
             hint = ""
             if sys.platform == "win32":
                 hint = ("（Windows 开发机不支持 postgres 模式：psycopg 异步与 "
@@ -518,7 +536,7 @@ def _find_cut(msgs: list, budget_tokens: int) -> int:
 async def prepare_compaction(session_id: str, generation: int = 0) -> None:
     """轮前压缩：历史估算超阈值时，把窗口外新增消息滚动摘要进缓存。
     独立 LLM 调用（在主图事件流之外，不会向 SSE 漏事件/不产生假消息）；
-    失败只回退纯窗口模式，不影响本轮对话。摘要写穿 STATE_DB，供多副本
+    失败只回退纯窗口模式，不影响本轮对话。摘要写穿 STATE_DB，供多节点
     恢复同一模型视野（v0.59.0）。"""
     if not config.CONTEXT_COMPACT_ENABLED or STATE.agent is None or STATE.llm is None:
         return
@@ -798,6 +816,14 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                 await _record_run(usage._mono(), "error")
                 yield {"type": "error", "content": "会话已被删除，本轮回复已中止"}
                 return
+            except db.DatabaseUnavailable as e:
+                # 运行期整库断连：与普通模型失败区分，前端可展示可重试文案；
+                # 本轮终态记为 error（run 计量本身 best-effort）。
+                logger.warning(f"[agent] 对话执行时数据库不可用: {e}")
+                await _record_run(usage._mono(), "error")
+                yield {"type": "error", "code": "database_unavailable",
+                       "content": ("数据库暂不可用，本轮回复已中止，请稍后重试。")}
+                return
             except Exception as e:
                 # resume 轮抛错：executed_at 不标记，记录保持「已批准但未执行」
                 # （审计可见，绝不让失败被误报为已执行）
@@ -821,7 +847,13 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
             if resume_aid:
                 # 后台恢复轮跑完（未抛错）：标记 executed_at（审计区分「已批准已执行」
                 # 与「已批准但执行丢失」）；worker 随后置 resume_state='done'
-                await asyncio.to_thread(approval.mark_executed, resume_aid)
+                try:
+                    await asyncio.to_thread(approval.mark_executed, resume_aid)
+                except db.DatabaseUnavailable as e:
+                    # 执行已经发生，不能因审计标记写失败把结果改判为失败；
+                    # 交由 worker/运维在恢复后核对。
+                    logger.warning(
+                        f"[agent] 审批 {resume_aid} 执行完成但标记失败: {e}")
                 resume_aid = ""
 
             # 检查是否因危险操作审批而中断
@@ -860,9 +892,13 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
         await _record_run(usage._mono(), "ok")
         # P2-1（评审 2026-11-10）：done 前的两次同步查库合并到一次 to_thread，
         # 不在事件循环线程执行；顺序仍是「先落账、后查询」，AC1 不受影响。
-        run_usage, session_usage = await asyncio.to_thread(
-            lambda: (usage.run_usage(run_id) if run_id else {},
-                     usage.session_usage(session_id)))
+        try:
+            run_usage, session_usage = await asyncio.to_thread(
+                lambda: (usage.run_usage(run_id) if run_id else {},
+                         usage.session_usage(session_id)))
+        except db.DatabaseUnavailable as e:
+            logger.warning(f"[agent] done 前用量查询失败（降级为空）: {e}")
+            run_usage, session_usage = {}, {}
         yield {"type": "done", "usage": {
             "run": run_usage, "session": session_usage}}
     except (GeneratorExit, asyncio.CancelledError):

@@ -1,7 +1,7 @@
 """跨进程会话锁（租约 + 心跳，STATE_DB 后端）。
 
 背景（v0.16.4 → v0.17.1 加固）：同会话串行化原先只有进程内 asyncio.Lock，
-多副本共享 checkpointer / STATE_DB 时互斥失效（两个 worker 各持各的锁，
+多节点共享 checkpointer / STATE_DB 时互斥失效（两个 worker 各持各的锁，
 同一 session 的并发请求可能同时推进，导致对话记录交错、checkpointer 状态写冲突）。
 本模块以 STATE_DB 为后端提供**跨进程互斥**：
 
@@ -9,8 +9,8 @@
 - 同一进程内由调用方持有的进程内 asyncio.Lock 承担快速路径，避免频繁写库；
 - 数据库写入全部走 WAL + busy_timeout，跨进程原子性由 SQLite 自身保证。
 
-前提：跨进程互斥要求各副本指向同一 STATE_DB（与 checkpointer 共享存储、
-会话/审批/用量协作是同一前提）。MemorySaver 模式本就不支持多副本共享上下文。
+前提：跨进程互斥要求各节点指向同一 STATE_DB（与 checkpointer 共享存储、
+会话/审批/用量协作是同一前提）。MemorySaver 模式本就不支持多节点共享上下文。
 """
 import asyncio
 import logging
@@ -149,7 +149,16 @@ class SessionLease:
         try:
             while True:
                 await asyncio.sleep(HEARTBEAT_INTERVAL)
-                ok = await asyncio.to_thread(renew, self.session_id, self.owner)
+                try:
+                    ok = await asyncio.to_thread(
+                        renew, self.session_id, self.owner)
+                except Exception as e:
+                    # 数据库瞬时不可用不等于租约丢失：继续心跳，恢复后续租。
+                    # 只有 renew 明确返回 False（行已被他人接管）才中止。
+                    logger.warning(
+                        f"[session_lock] 心跳续租失败（稍后重试）: "
+                        f"{self.session_id}: {e}")
+                    continue
                 if not ok:
                     # 租约已被他人接管（本进程持有的身份丢失，心跳再发无意义）。
                     # 置 lost 标志供调用方中止对话：继续跑意味着两个进程同时
@@ -165,5 +174,12 @@ class SessionLease:
         if self._hb is not None:
             self._hb.cancel()
         if self.acquired:
-            await asyncio.to_thread(release, self.session_id, self.owner)
+            try:
+                await asyncio.to_thread(
+                    release, self.session_id, self.owner)
+            except Exception as e:
+                # 断库时释放失败不再反向破坏本轮收尾；租约按 TTL 自然过期。
+                logger.warning(
+                    f"[session_lock] 租约释放失败（等待过期）: "
+                    f"{self.session_id}: {e}")
             self.acquired = False

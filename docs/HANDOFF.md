@@ -5,9 +5,9 @@
 ## 1. 现状
 
 - 项目：Private Agent Platform（PAP），当前分支 **`master`**（公开基线），跟踪 `origin/master`。
-- 当前版本 **v0.59.2**（2026-12-12）：PG 迁移与门控收口。
+- 当前版本 **v0.60.0**（2026-12-12）：整库宕机降级与恢复。
 - 实现与文档随 git 顶部提交发布。
-- 全量回归：`python -m pytest -q` → **1679 passed / 29 skipped**。
+- 全量回归：`EMBED_BACKEND=openai python -m pytest -q` → **1691 passed / 29 skipped**。
 - 工作区：干净；`uploads/`、`data/`、`logs/` 均为运行态目录，不入库。
 
 ## 2. 能力范围
@@ -17,6 +17,7 @@
 - **缺口类型中文化**：`kind` 在代码、草稿 JSON 与 API 中保持英文机器码；控制台与对话预览只显示中文同义名称，未知类型显示「其他」。
 - **多副本上下文一致性**：滚动压缩摘要持久化到 STATE_DB，绑定会话代际并过滤 tombstone；请求漂移到另一副本后仍可续接「摘要 + 近期窗口」。
 - **两副本实测**：在共享 PostgreSQL 与 Postgres checkpointer 上验证摘要续接、流中途删除竞态与摘要存储故障降级；修复 PG 删除分支的占位符/参数数量不一致。
+- **整库宕机降级**：PostgreSQL 运行期不可用时统一抛 `DatabaseUnavailable`；健康检查始终 200 并返回 `degraded`，对话开流前返回 503、开流后以 `code=database_unavailable` 的 SSE error 收尾；租约心跳跨断库存活，恢复后无需重启应用。
 - **PG 迁移与门控**：一次性迁移工具覆盖 17 张 STATE_DB 表；后加的记忆、通知、摘要表按可选表处理，旧 SQLite 缺失时跳过；表来源映射漂移时 fail-closed。
 - **产品文案与首页引导**：`docs/PROMO.md` 按企业原生数智化生态定位重写；首页欢迎卡与六个示例覆盖知识、记忆、协同、流程、能力包与企业连接器。
 - **控制台页面减法**：草稿详情拆为概览、规则与阈值、工具与技能、环境变量、高级 JSON 五页签。
@@ -110,6 +111,7 @@
 - 冷启动约 45–85s；`/api/health` 需 Bearer。
 - 沙箱：Kiri 运行 `poc-sandbox:latest`，映射 `127.0.0.1:9001->9000`。
 - 全量测试：`python -m pytest -q`。
+- 整库断库演练：停止共享 PostgreSQL 后 `/api/health` 返回 `status=degraded`，对话返回可重试错误；恢复 PG 后健康检查与下一轮对话自动恢复。
 - 草稿定向：`python -m pytest tests/test_pack_draft.py tests/test_console_ui.py -q`。
 - 本机 fastembed 缓存异常时，可用 `EMBED_BACKEND=openai` 跑全量，回退 BM25。
 

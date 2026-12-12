@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import re
 import sqlite3
 from collections.abc import Iterable, Sequence
@@ -16,6 +17,16 @@ import psycopg
 from psycopg_pool import ConnectionPool
 
 from . import config
+
+
+class DatabaseUnavailable(RuntimeError):
+    """数据库暂不可用；消息仅用于服务端日志，不携带连接串。"""
+
+
+UNAVAILABLE_USER_MESSAGE = "数据库暂不可用，请稍后重试。"
+
+_DB_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
+_log = logging.getLogger("server.db")
 
 
 PG_TABLES = (
@@ -264,7 +275,7 @@ def _database_url(database: str) -> str:
     else:
         raise RuntimeError("未知业务数据库")
     if not url:
-        raise RuntimeError("PostgreSQL 连接失败")
+        raise DatabaseUnavailable("PostgreSQL 连接失败")
     return url
 
 
@@ -292,6 +303,10 @@ def ensure_postgres_schema(connection: psycopg.Connection) -> None:
 
 def _mark_schema_initialized(connection: psycopg.Connection, url: str) -> None:
     if url not in _INITIALIZED_URLS:
+        # 多副本同时启动时串行化 DDL，避免 CREATE TABLE IF NOT EXISTS
+        # 并发撞上 pg_type 唯一约束导致启动失败。
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(7412060)")
         ensure_postgres_schema(connection)
         connection.commit()
         _INITIALIZED_URLS.add(url)
@@ -301,9 +316,21 @@ def _pool(url: str) -> ConnectionPool:
     pool = _POOLS.get(url)
     if pool is None:
         pool = ConnectionPool(
-            url, min_size=1, max_size=8, timeout=5, open=True)
+            url, min_size=1, max_size=8, timeout=5, open=True,
+            check=ConnectionPool.check_connection)
         _POOLS[url] = pool
     return pool
+
+
+def _return_connection(pool: ConnectionPool, raw: Any, broken: bool = False) -> None:
+    """归还连接；坏连接先关闭，让连接池丢弃并补建，避免池被逐步耗尽。"""
+    if broken:
+        with contextlib.suppress(Exception):
+            raw.close()
+    try:
+        pool.putconn(raw)
+    except Exception as exc:
+        _log.warning("[db] putconn failed: %r", exc)
 
 
 def connect(database: str) -> sqlite3.Connection | _PostgresConnection:
@@ -313,14 +340,54 @@ def connect(database: str) -> sqlite3.Connection | _PostgresConnection:
         connection.execute("PRAGMA busy_timeout=3000")
         return connection
     url = _database_url(database)
+    pool = _pool(url)
     try:
-        raw = _pool(url).getconn()
+        raw = pool.getconn()
+    except Exception as exc:
+        _log.debug("[db] getconn failed: %r", exc)
+        raise DatabaseUnavailable("PostgreSQL 连接失败") from exc
+    try:
         _mark_schema_initialized(raw, url)
-        return _PostgresConnection(raw, url)
-    except RuntimeError:
+    except DatabaseUnavailable:
+        _log.debug("[db] schema init unavailable")
+        _return_connection(pool, raw, broken=True)
         raise
-    except Exception:
-        raise RuntimeError("PostgreSQL 连接失败") from None
+    except Exception as exc:
+        _log.debug("[db] schema init failed: %r", exc)
+        _return_connection(pool, raw, broken=True)
+        raise DatabaseUnavailable("PostgreSQL 连接失败") from exc
+    return _PostgresConnection(raw, url)
+
+
+def probe(database: str) -> bool:
+    """健康探测：短超时执行 SELECT 1。任何失败返回 False，不缓存状态。"""
+    try:
+        if _backend(database) == "sqlite":
+            connection = connect(database)
+            try:
+                connection.execute("SELECT 1")
+            finally:
+                connection.close()
+            return True
+        url = _database_url(database)
+        pool = _pool(url)
+        raw = pool.getconn(timeout=2.0)
+        broken = False
+        try:
+            with raw.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+            raw.rollback()
+            return True
+        except Exception as exc:
+            _log.debug("[db] probe query failed: %r", exc)
+            broken = True
+            return False
+        finally:
+            _return_connection(pool, raw, broken=broken)
+    except Exception as exc:
+        _log.debug("[db] probe failed: %r", exc)
+        return False
 
 
 def close_pools() -> None:
@@ -468,6 +535,7 @@ class _PostgresConnection:
         self._url = url
         self._row_factory = _row_factory
         self._total_changes = 0
+        self._broken = False
 
     @property
     def row_factory(self):
@@ -501,6 +569,11 @@ class _PostgresConnection:
             wrapper.execute(sql, params)
             self._total_changes += max(wrapper.rowcount, 0)
             return wrapper
+        except _DB_ERRORS as exc:
+            self._broken = True
+            with contextlib.suppress(Exception):
+                cursor.close()
+            raise DatabaseUnavailable("PostgreSQL 查询失败") from exc
         except Exception:
             cursor.close()
             raise
@@ -513,6 +586,11 @@ class _PostgresConnection:
             wrapper.executemany(sql, params)
             self._total_changes += max(wrapper.rowcount, 0)
             return wrapper
+        except _DB_ERRORS as exc:
+            self._broken = True
+            with contextlib.suppress(Exception):
+                raw.close()
+            raise DatabaseUnavailable("PostgreSQL 批量写入失败") from exc
         except Exception:
             raw.close()
             raise
@@ -521,30 +599,43 @@ class _PostgresConnection:
         return _PostgresCursor(self._cursor())
 
     def commit(self) -> None:
-        self._connection.commit()
+        try:
+            self._connection.commit()
+        except _DB_ERRORS as exc:
+            self._broken = True
+            raise DatabaseUnavailable("PostgreSQL 提交失败") from exc
 
     def rollback(self) -> None:
-        self._connection.rollback()
+        try:
+            self._connection.rollback()
+        except _DB_ERRORS as exc:
+            self._broken = True
+            raise DatabaseUnavailable("PostgreSQL 回滚失败") from exc
 
     def close(self) -> None:
         try:
             self._connection.rollback()
+        except Exception:
+            self._broken = True
         finally:
             pool = _POOLS.get(self._url)
             if pool is not None:
-                pool.putconn(self._connection)
+                _return_connection(pool, self._connection, broken=self._broken)
             else:
-                self._connection.close()
+                with contextlib.suppress(Exception):
+                    self._connection.close()
 
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        if exc_type is None:
-            self.commit()
-        else:
-            self.rollback()
-        self.close()
+        try:
+            if exc_type is None:
+                self.commit()
+            else:
+                self.rollback()
+        finally:
+            self.close()
 
 
 def execute(connection: sqlite3.Connection | _PostgresConnection,

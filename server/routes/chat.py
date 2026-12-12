@@ -12,12 +12,23 @@ from typing import Any, AsyncIterator
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from server import agent, approval, auth, session_lock, sessions, usage
+from server import agent, approval, auth, db, session_lock, sessions, usage
 from server.webdeps import ChatRequest
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+DB_STREAM_ERROR = "数据库暂不可用，本轮回复已中止，请稍后重试。"
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _db_error_event() -> str:
+    return _sse({"type": "error", "code": "database_unavailable",
+                 "content": DB_STREAM_ERROR})
 
 
 def _chat_session_denied(identity: dict, session_id: str) -> bool:
@@ -79,7 +90,15 @@ async def chat(req: ChatRequest, request: Request) -> Any:
         # SEC-1（v0.17.32）：会话归属校验——防止登录用户拿他人 session_id
         # 向其会话写入并接续 LangGraph thread_id 的模型上下文（跨用户上下文
         # 泄露 + 会话状态污染）。校验先于任何写库/进流完成。
-        if _chat_session_denied(request.state.user, session_id):
+        try:
+            denied = _chat_session_denied(request.state.user, session_id)
+        except db.DatabaseUnavailable as e:
+            logger.warning(f"[chat] 开流前数据库不可用: {e}")
+            return JSONResponse(
+                {"error": "database_unavailable",
+                 "message": db.UNAVAILABLE_USER_MESSAGE},
+                status_code=503, headers={"Retry-After": "5"})
+        if denied:
             return JSONResponse({"error": "forbidden"}, status_code=403)
         # v0.17.39（spec 3.2）：请求级不可变身份快照——中间件解析一次，
         # 执行层经 stream_reply 注入后只读（HTTP 层与执行层同源；SSO 部门
@@ -110,7 +129,7 @@ async def chat(req: ChatRequest, request: Request) -> Any:
         # 同会话串行化（v0.16.4 + v0.17.1 加固）：
         # 1) 进程内 asyncio.Lock（agent.session_lock）承担同进程快速互斥；
         # 2) STATE_DB 分布式租约（SessionLease）承担跨进程互斥——
-        #    多副本指向同一 STATE_DB 时，同一 session 的并发请求在此排队，
+        #    多节点指向同一 STATE_DB 时，同一 session 的并发请求在此排队，
         #    避免 checkpointer 状态写冲突与对话记录交错；不同会话互不干扰。
         async with agent.session_lock(session_id):
             lease = session_lock.SessionLease(session_id, owner)
@@ -120,7 +139,11 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                 # 租约等待超时（架构评审 P3）：此前无界等待——同会话另一请求
                 # 长时间持有租约（如审批 resume 挂起）时新请求无限挂起且用户
                 # 无任何反馈。现在返回可理解的错误事件，用户稍后重试即可。
-                yield f"data: {json.dumps({'type': 'error', 'content': str(e)}, ensure_ascii=False)}\n\n"
+                yield _sse({"type": "error", "content": str(e)})
+                return
+            except db.DatabaseUnavailable as e:
+                logger.warning(f"[chat] 租约获取时数据库不可用: {e}")
+                yield _db_error_event()
                 return
             try:
                 # SEC-1（v0.17.33 复验 R1 → v0.17.37 P0-1 升级）：锁外首查
@@ -154,6 +177,8 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                     yield f"data: {json.dumps({'type': 'error', 'content': '会话已删除，本轮写入被拒'}, ensure_ascii=False)}\n\n"
                     return
                 discarded = False   # 本轮回复是否因会话删除被拒绝落库
+                db_failed = False   # 流内是否已因数据库不可用中止
+                persist_failed = False
                 # 人工任务闭环（结构化关键词，不走模型）：待办用户在对话中
                 # 回复「同意/驳回/已完成」即完结任务，不进入模型生成。
                 handled = None
@@ -194,6 +219,9 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                                 # 出处卡片数据（v0.17.25）：随 assistant 消息持久化，
                                 # 历史回放可重渲染；同轮多次工具调用由前端去重
                                 citations.extend(ev.get("citations") or [])
+                            elif (ev["type"] == "error"
+                                  and ev.get("code") == "database_unavailable"):
+                                db_failed = True
                             yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
                         else:
                             finished = True
@@ -202,19 +230,32 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                     # 保证对话记录成对（user 消息已先于流写入），并标注不完整供审计识别
                     if collected:
                         text = "".join(collected)
-                        if not finished:
+                        if db_failed:
+                            text += "\n\n（数据库不可用，回复不完整）"
+                        elif not finished:
                             text += ("\n\n（会话租约被其他进程接管，回复中止）"
                                      if lease.lost else "\n\n（连接中断，回复不完整）")
                         # v0.17.38 P0：assistant 写回经代际栅栏——会话在流中途
                         # 被删除时拒绝落库（删除后存储不增），改以 error 事件告知
-                        discarded = not await asyncio.to_thread(
-                            sessions.append_fenced, session_id, gen, user_id,
-                            "assistant", text,
-                            extra=(json.dumps(citations, ensure_ascii=False)
-                                   if citations else None))
+                        try:
+                            discarded = not await asyncio.to_thread(
+                                sessions.append_fenced, session_id, gen, user_id,
+                                "assistant", text,
+                                extra=(json.dumps(citations, ensure_ascii=False)
+                                       if citations else None))
+                        except db.DatabaseUnavailable as e:
+                            persist_failed = True
+                            logger.warning(
+                                f"[chat] assistant 回复落库失败（数据库不可用）: {e}")
                 if discarded:
                     logger.warning(f"[sessions] 会话 {session_id} 已删除，本轮 assistant 回复被丢弃")
                     yield f"data: {json.dumps({'type': 'error', 'content': '会话已被删除，本轮回复已丢弃'}, ensure_ascii=False)}\n\n"
+                elif persist_failed and not finished:
+                    logger.warning(
+                        f"[chat] 会话 {session_id} 本轮回复未能持久化（数据库不可用）")
+            except db.DatabaseUnavailable as e:
+                logger.warning(f"[chat] 对话流因数据库不可用中止: {e}")
+                yield _db_error_event()
             finally:
                 await lease.__aexit__()  # 停心跳 + 释放租约（与 __aenter__ 配对）
 
