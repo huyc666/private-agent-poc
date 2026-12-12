@@ -18,6 +18,7 @@
 - **多副本上下文一致性**：滚动压缩摘要持久化到 STATE_DB，绑定会话代际并过滤 tombstone；请求漂移到另一副本后仍可续接「摘要 + 近期窗口」。
 - **两副本实测**：在共享 PostgreSQL 与 Postgres checkpointer 上验证摘要续接、流中途删除竞态与摘要存储故障降级；修复 PG 删除分支的占位符/参数数量不一致。
 - **PG 迁移与门控**：一次性迁移工具覆盖 17 张 STATE_DB 表；后加的记忆、通知、摘要表按可选表处理，旧 SQLite 缺失时跳过；表来源映射漂移时 fail-closed。
+- **产品文案与首页引导**：`docs/PROMO.md` 按企业原生数智化生态定位重写；首页欢迎卡与六个示例覆盖知识、记忆、协同、流程、能力包与企业连接器。
 - **控制台页面减法**：草稿详情拆为概览、规则与阈值、工具与技能、环境变量、高级 JSON 五页签。
 - **质量评测**：`server/pack_eval.py`、`tools/eval_pack_drafts.py`、`evals/pack_drafts/corpus/`（接待、差旅、合同、采购、报销 5 份语料）。
 - **旧包迁移**：`server/pack_migration.py`、`tools/migrate_legacy_packs.py`（扫描、按包迁移、`--strict` 复检）。

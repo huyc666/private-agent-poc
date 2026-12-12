@@ -705,20 +705,22 @@ let serverOnline = false;
 
 // ---- 空会话欢迎卡（非技术用户引导：示例问题点击即发送）----
 const SAMPLES = [
-  '查一下公司知识库里的请假规定，回答并附上原文出处',
-  '用 research-demo 流程，让多个角色协同调研企业知识库的常见方案，并汇总分歧',
-  '记住我偏好简洁的中文回复，以后都按这个风格来',
-  '读取我上传的业务说明文档，生成一份可复用的流程草稿，先不要启用'
+  '查询公司知识库中的制度规定，并附上原文出处',
+  '读取这份制度文档，生成可执行的流程草稿并完成质量检查',
+  '让多个角色协同完成一次业务调研，并汇总分歧与结论',
+  '记住我的工作偏好，在后续会话中自动带入',
+  '从能力市场安装适合当前岗位的能力包，并协助我完成当前工作任务',
+  '通过企业连接器，在授权范围内与业务系统智能协同，完成业务操作并回写结果'
 ];
 function renderWelcome() {
   if (chat.children.length) return;
   const w = document.createElement('div');
   w.className = 'welcome'; w.id = 'welcome';
   const eyebrow = document.createElement('div');
-  eyebrow.className = 'w-eyebrow'; eyebrow.textContent = 'YOUR PRIVATE WORKSPACE';
-  const h = document.createElement('h3'); h.textContent = '今天想一起完成什么？';
+  eyebrow.className = 'w-eyebrow'; eyebrow.textContent = 'PRIVATE AGENT PLATFORM';
+  const h = document.createElement('h3'); h.textContent = '让企业知识与流程，在对话中处理';
   const p = document.createElement('p');
-  p.textContent = '从企业知识库查证，到多角色协同完成调研与写作。说一句「记住…」，偏好与项目事实就会跨会话保留、自动带入，重复记忆智能合并。长对话自动整理工作摘要，持续任务不必反复交代背景。';
+  p.textContent = 'PAP 将企业知识、跨会话记忆、多角色协同与可执行流程汇聚于私有化工作台。查证有原文出处，流程从制度文档生成，敏感操作审批留痕，能力包扩展业务能力，连接器打通企业业务系统，数据与模型始终留在企业边界内，围绕 PAP 形成企业原生数智化生态，支撑企业数智化持续演进。';
   const grid = document.createElement('div');
   grid.className = 'w-grid';
   for (const s of SAMPLES) {
@@ -728,7 +730,7 @@ function renderWelcome() {
     grid.appendChild(b);
   }
   const note = document.createElement('div');
-  note.className = 'w-note'; note.textContent = '数据留在私有环境，文件按账号隔离；打开「记录」可继续会话、处理审批或查看用量。';
+  note.className = 'w-note'; note.textContent = '私有化部署 · 数据留在内网 · 权限按账号隔离 · 敏感操作审批与审计全程留痕';
   w.append(eyebrow, h, p, grid, note);
   chat.appendChild(w);
 }
