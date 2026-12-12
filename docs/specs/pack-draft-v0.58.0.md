@@ -158,7 +158,7 @@ reason="")` 保留原有权限检查（审批人/管理员且非创建人），�
 - `tests/test_pack_draft.py tests/test_packs_spec.py` → **99 passed**
 - 路由/控制台相关四个测试文件 → **103 passed**
 
-全量：`python -m pytest -q` → **2068 passed / 28 skipped**。
+全量：`python -m pytest -q` → **1668 passed / 28 skipped**。
 
 ### 5.1 真实冒烟与浏览器走查
 
