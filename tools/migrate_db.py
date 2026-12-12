@@ -18,10 +18,13 @@ STATE_TABLES = (
     "messages", "session_meta", "approvals", "api_users", "auth_tokens",
     "login_fails", "audit_log", "session_locks", "workflow_instances",
     "workflow_schedules", "workflow_trigger_attempts", "disabled_packs",
+    "user_memories", "session_notifications", "context_summaries",
 )
 USAGE_TABLES = ("usage_records", "run_records")
 TABLE_SOURCES = {table: "state" for table in STATE_TABLES}
 TABLE_SOURCES.update({table: "usage" for table in USAGE_TABLES})
+OPTIONAL_TABLES = frozenset({
+    "user_memories", "session_notifications", "context_summaries"})
 IDENTITY_TABLES = ("messages", "audit_log", "usage_records")
 COPY_BATCH_SIZE = 500
 
@@ -46,7 +49,27 @@ def _columns(connection: sqlite3.Connection, table: str) -> list[str]:
         f"PRAGMA table_info({table})").fetchall()]
 
 
+def _assert_table_coverage() -> None:
+    unclassified = [table for table in db.PG_TABLES
+                    if table not in TABLE_SOURCES]
+    stale = [table for table in TABLE_SOURCES
+             if table not in db.PG_TABLES]
+    if unclassified:
+        raise RuntimeError(
+            "PostgreSQL 表未归类到迁移来源：" + ", ".join(unclassified))
+    if stale:
+        raise RuntimeError(
+            "迁移来源包含已移除的 PostgreSQL 表：" + ", ".join(stale))
+
+
+def _table_exists(connection: sqlite3.Connection, table: str) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (table,)).fetchone() is not None
+
+
 def _assert_sources(paths: dict[str, Path]) -> None:
+    _assert_table_coverage()
     for name, path in paths.items():
         if not path.is_file():
             raise RuntimeError(f"{name} SQLite 源库不存在")
@@ -56,7 +79,8 @@ def _assert_sources(paths: dict[str, Path]) -> None:
                 "SELECT name FROM sqlite_master WHERE type='table'")}
             missing = [
                 table for table, source in TABLE_SOURCES.items()
-                if source == name and table not in tables]
+                if (source == name and table not in tables
+                    and table not in OPTIONAL_TABLES)]
             if missing:
                 raise RuntimeError(
                     f"{name} SQLite 源库缺少表：{', '.join(missing)}")
@@ -112,12 +136,22 @@ def migrate(state_source: str | Path, usage_source: str | Path,
         try:
             db.ensure_postgres_schema(target)
             _assert_empty_target(target)
-            for table in db.PG_TABLES:
-                source_name = TABLE_SOURCES[table]
-                source = sqlite3.connect(str(paths[source_name]))
-                try:
+            sources = {
+                name: sqlite3.connect(str(path))
+                for name, path in paths.items()
+            }
+            try:
+                for table in db.PG_TABLES:
+                    source_name = TABLE_SOURCES[table]
+                    source = sources[source_name]
+                    if not _table_exists(source, table):
+                        if table in OPTIONAL_TABLES:
+                            continue
+                        raise RuntimeError(
+                            f"{source_name} SQLite 源库缺少表：{table}")
                     _copy_table(target, source, table)
-                finally:
+            finally:
+                for source in sources.values():
                     source.close()
             with target.cursor() as cursor:
                 for table in IDENTITY_TABLES:

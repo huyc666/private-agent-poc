@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.59.1**（2026-12-12）
+**版本：v0.59.2**（2026-12-12）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -22,6 +22,8 @@
 | ![PC 端首页](docs/images/home-pc.png) | ![移动端首页](docs/images/home-mobile.png) |
 
 ## 版本记录
+
+- **v0.59.2**：PG 迁移与门控收口（spec：docs/specs/pg-migration-v0.59.2.md）——迁移工具补齐 `user_memories`、`session_notifications`、`context_summaries` 三张后加状态表，来源映射与 `db.PG_TABLES` 的 17 张表一一对应；迁移前校验映射漂移，新增未归类表或残留旧表即 fail-closed；旧 SQLite 缺少三张后加表时按可选表跳过、目标表保持空表，源库存在时完整复制，基础 12 张状态表与 2 张用量表仍强制存在。同步修正记忆 schema 用例使用带连接参数的 `ensure_postgres_schema`，PG schema 清单与迁移样本扩到 17 张。真实 PG 门控 46 passed；新增 4 个用例，全量 **1679 passed / 29 skipped**。
 
 - **v0.59.1**：两副本实测与 PostgreSQL 删除修复（spec：docs/specs/context-summary-persistence-v0.59.0.md §6）——在共享 PostgreSQL 与 Postgres checkpointer 上启动两个真实副本，验证请求漂移后的摘要续接、流中途删除竞态与摘要存储故障降级。实测发现 PG 分支 `mark_deleted` 的 INSERT 只有 3 个占位符却绑定 4 个参数，真实 PG 删除会抛 `ProgrammingError` 并返回 500；修复为 `VALUES (?,?,?,?,0)`，新插入即写 tombstone，并补 PG 分支参数绑定用例。实测：副本 A 生成摘要并写穿，副本 B 首次请求即恢复「摘要 + 近期窗口」；删除竞态下流式回复被丢弃、消息与摘要均清空；摘要表不可用时对话正常回退进程内缓存。新增 1 个用例，全量 **1676 passed / 28 skipped**。
 

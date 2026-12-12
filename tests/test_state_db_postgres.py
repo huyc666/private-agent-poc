@@ -26,9 +26,12 @@ PG_TABLES = (
     "messages", "session_meta", "approvals", "api_users", "auth_tokens",
     "login_fails", "audit_log", "session_locks", "workflow_instances",
     "workflow_schedules", "workflow_trigger_attempts", "disabled_packs",
-    "usage_records", "run_records",
+    "usage_records", "run_records", "user_memories", "session_notifications",
+    "context_summaries",
 )
 PG_AUTOINCREMENT_TABLES = ("messages", "audit_log", "usage_records")
+LATE_STATE_TABLES = (
+    "user_memories", "session_notifications", "context_summaries")
 _SCHEMA_NAMES: set[str] = set()
 
 
@@ -120,7 +123,7 @@ def test_ac6_sqlite_behavior_unchanged(tmp_path):
 
 @PG_TEST_MARK
 def test_ac7_postgres_schema_inventory_exact():
-    """AC7：PG schema 必须逐张包含 14 表。"""
+    """AC7：PG schema 必须逐张包含 17 表。"""
     schema_url, _ = _create_test_schema()
     _configure_postgres(schema_url)
     app_db = db.connect("state")
@@ -130,7 +133,7 @@ def test_ac7_postgres_schema_inventory_exact():
             "SELECT table_name FROM information_schema.tables"
             " WHERE table_schema = current_schema()").fetchall()
     assert set(PG_TABLES) <= {row[0] for row in rows}
-    assert len(PG_TABLES) == 14
+    assert len(PG_TABLES) == 17
 
 
 @PG_TEST_MARK
@@ -150,6 +153,8 @@ def test_ac8_sqlite_to_postgres_migration_roundtrip(tmp_path):
             "audit_log": 1, "session_locks": 0, "workflow_instances": 0,
             "workflow_schedules": 0, "workflow_trigger_attempts": 0,
             "disabled_packs": 0, "usage_records": 1, "run_records": 1,
+            "user_memories": 1, "session_notifications": 1,
+            "context_summaries": 1,
         }
         for table, expected in expected_counts.items():
             assert conn.execute(
@@ -158,6 +163,13 @@ def test_ac8_sqlite_to_postgres_migration_roundtrip(tmp_path):
             "SELECT ts, prompt_cost, completion_cost FROM usage_records"
         ).fetchone() == (1770000000.123456, 0.12345678912345678,
                           0.23456789123456789)
+        assert conn.execute(
+            "SELECT user_id, content, category FROM user_memories"
+        ).fetchone() == ("u", "prefers Chinese", "preference")
+        assert conn.execute(
+            "SELECT summary, count, generation, version"
+            " FROM context_summaries"
+        ).fetchone() == ("rolling summary", 3, 0, 1)
         message_id = conn.execute(
             "INSERT INTO messages (session_id, user_id, role, content, ts, extra)"
             " VALUES ('s', 'u', 'user', 'next', 1, NULL) RETURNING id"
@@ -176,6 +188,64 @@ def test_ac8_sqlite_to_postgres_migration_roundtrip(tmp_path):
         assert (message_id, audit_id, usage_id) == (502, 2, 2)
     with pytest.raises(RuntimeError):
         migrate_db.migrate(state_source, usage_source, schema_url, assume_yes=True)
+
+
+def test_ac13_migration_sources_cover_all_pg_tables():
+    """AC13：迁移来源映射必须覆盖全部 17 张 PG 业务表。"""
+    from tools import migrate_db
+    assert set(migrate_db.TABLE_SOURCES) == set(db.PG_TABLES)
+    assert len(db.PG_TABLES) == 17
+    for table in LATE_STATE_TABLES:
+        assert migrate_db.TABLE_SOURCES[table] == "state"
+
+
+def test_ac13_migration_source_coverage_rejects_drift(monkeypatch):
+    """AC13：PG 表清单新增但未归类时，迁移 preflight fail-closed。"""
+    from tools import migrate_db
+    monkeypatch.setattr(
+        migrate_db.db, "PG_TABLES", (*db.PG_TABLES, "future_state_table"))
+    with pytest.raises(RuntimeError, match="未归类"):
+        migrate_db._assert_table_coverage()
+
+
+def test_ac14_migration_source_check_allows_missing_late_tables(tmp_path):
+    """AC14：旧 SQLite 缺少 3 张后加状态表时仍通过源库校验。"""
+    from tools import migrate_db
+    state_source = tmp_path / "state.db"
+    usage_source = tmp_path / "usage.db"
+    _sqlite_state_probe(state_source)
+    _sqlite_probe(usage_source)
+    _drop_late_state_tables(state_source)
+    migrate_db._assert_sources(
+        {"state": state_source, "usage": usage_source})
+
+    conn = sqlite3.connect(state_source)
+    conn.execute("DROP TABLE messages")
+    conn.commit()
+    conn.close()
+    with pytest.raises(RuntimeError, match="messages"):
+        migrate_db._assert_sources(
+            {"state": state_source, "usage": usage_source})
+
+
+@PG_TEST_MARK
+def test_ac14_legacy_sqlite_to_postgres_migration_skips_missing_late_tables(
+        tmp_path):
+    """AC14：旧 SQLite 可迁移，目标库新增状态表保持空表。"""
+    state_source = tmp_path / "state.db"
+    usage_source = tmp_path / "usage.db"
+    _sqlite_state_probe(state_source)
+    _sqlite_probe(usage_source)
+    _drop_late_state_tables(state_source)
+    from tools import migrate_db
+    schema_url, _ = _create_test_schema()
+    migrate_db.migrate(state_source, usage_source, schema_url, assume_yes=True)
+    with psycopg.connect(schema_url) as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM messages").fetchone()[0] == 501
+        for table in LATE_STATE_TABLES:
+            assert conn.execute(
+                f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 
 @PG_TEST_MARK
@@ -343,7 +413,7 @@ def _sqlite_probe(path):
     conn.commit()
     conn.close()
 def _sqlite_state_probe(path):
-    """构造包含全部 12 张 state 表的迁移源库。"""
+    """构造包含全部 15 张 state 表的迁移源库。"""
     conn = sqlite3.connect(path)
     conn.executescript("""
             CREATE TABLE messages (
@@ -467,10 +537,44 @@ def _sqlite_state_probe(path):
             CREATE TABLE disabled_packs (
                 name TEXT PRIMARY KEY
             );
+            CREATE TABLE user_memories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                content TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'fact',
+                created REAL NOT NULL,
+                updated REAL NOT NULL,
+                expires_at REAL,
+                enabled INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE session_notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                owner_id TEXT NOT NULL,
+                admin_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                read_at REAL
+            );
+            CREATE TABLE context_summaries (
+                session_id TEXT PRIMARY KEY,
+                summary TEXT NOT NULL,
+                count INTEGER NOT NULL,
+                generation INTEGER NOT NULL DEFAULT 0,
+                version INTEGER NOT NULL DEFAULT 1,
+                updated REAL NOT NULL
+            );
             INSERT INTO messages VALUES
                 (1, 's', 'u', 'user', 'hello', 1770000000.123456, NULL);
             INSERT INTO audit_log VALUES
                 (1, 1770000000123, 'u', 'user', 'test', '', '');
+            INSERT INTO user_memories VALUES
+                (1, 'u', 'prefers Chinese', 'preference',
+                 1770000000.2, 1770000000.2, NULL, 1);
+            INSERT INTO session_notifications VALUES
+                (1, 's', 'u', 'admin', 'viewed', 1770000000.3, NULL);
+            INSERT INTO context_summaries VALUES
+                ('s', 'rolling summary', 3, 0, 1, 1770000000.4);
         """)
     conn.executemany(
         "INSERT INTO messages VALUES (?,?,?,?,?,?,NULL)",
@@ -478,3 +582,14 @@ def _sqlite_state_probe(path):
           1770000000.123456 + index) for index in range(2, 502)])
     conn.commit()
     conn.close()
+
+
+def _drop_late_state_tables(path):
+    """模拟 v0.59.0 之前的旧 SQLite：缺少后加的 3 张状态表。"""
+    conn = sqlite3.connect(path)
+    try:
+        for table in LATE_STATE_TABLES:
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        conn.commit()
+    finally:
+        conn.close()

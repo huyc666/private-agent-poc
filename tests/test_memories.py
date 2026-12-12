@@ -12,7 +12,9 @@
 import os
 import sqlite3
 import time
+import uuid
 
+import psycopg
 import pytest
 
 from server import audit, auth, config, db, memories, usage
@@ -52,7 +54,7 @@ def _old_state_db_without_memories():
 
 # ---------------------------------------------------------------- AC1 schema
 
-def test_ac1_user_memories_schema_sqlite_and_postgres(monkeypatch):
+def test_ac1_user_memories_schema_sqlite_and_postgres():
     """老库启动时幂等建 user_memories 表 + 索引；Postgres DDL 同样幂等。"""
     _old_state_db_without_memories()
     memories.init()
@@ -67,19 +69,21 @@ def test_ac1_user_memories_schema_sqlite_and_postgres(monkeypatch):
     # Postgres 契约测（真实 PG 门控）
     if os.environ.get("RUN_PG_TESTS") != "1":
         pytest.skip("RUN_PG_TESTS=1 未设置，跳过真实 PG 契约测")
-    schema = "test_memories_ac1"
-    monkeypatch.setenv("STATE_BACKEND", "postgres")
-    monkeypatch.setenv("STATE_DATABASE_URL", _with_schema(PG_URL, schema))
-    db.ensure_postgres_schema()
-    conn = db.connect_state()
+    schema = f"test_memories_ac1_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(PG_URL, autocommit=True) as admin:
+        admin.execute(f'CREATE SCHEMA "{schema}"')
     try:
-        cols_pg = {r[0] for r in conn.execute(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_name = 'user_memories'").fetchall()}
-        assert {"id", "user_id", "content", "category", "created", "updated",
-                "expires_at", "enabled"} <= cols_pg
+        with psycopg.connect(_with_schema(PG_URL, schema)) as conn:
+            db.ensure_postgres_schema(conn)
+            conn.commit()
+            cols_pg = {r[0] for r in conn.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'user_memories'").fetchall()}
+            assert {"id", "user_id", "content", "category", "created",
+                    "updated", "expires_at", "enabled"} <= cols_pg
     finally:
-        conn.close()
+        with psycopg.connect(PG_URL, autocommit=True) as admin:
+            admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
 
 
 # ---------------------------------------------------------------- AC2 显式写入
