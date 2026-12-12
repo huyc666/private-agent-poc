@@ -7,7 +7,8 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import agent, approval, audit, notifications, session_lock, sessions
+from server import (agent, approval, audit, context_summary, notifications,
+                    session_lock, sessions)
 from server.webdeps import _acl_identity
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,8 @@ async def _purge_session(session_id: str) -> int:
        兜底语义）；
     4) 进程内压缩摘要缓存；
     5) 挂起审批 → rejected（decided_by=system，fail-closed，等待方轮询即中止）；
-    6) 会话租约行清除（运行中请求心跳续租失败自动中止，lease.lost 已有语义）。
+    6) 会话租约行清除（运行中请求心跳续租失败自动中止，lease.lost 已有语义）；
+    7) 持久化压缩摘要物理删除；异常记日志不阻断——tombstone 已封禁读取。
     并发决策（spec 记录）：删除不取会话租约（治理动作即时性，不等待审批
     挂起中的长租约）；与运行中 chat 极端并发下可能残留少量 checkpoint，
     但封禁已生效、残留不可达。"""
@@ -70,6 +72,11 @@ async def _purge_session(session_id: str) -> int:
     agent._compact_cache.pop(session_id, None)
     await asyncio.to_thread(approval.reject_pending_for_session, session_id)
     await asyncio.to_thread(session_lock.purge, session_id)
+    try:
+        await asyncio.to_thread(context_summary.delete, session_id)
+    except Exception as e:
+        logger.error(f"[sessions] 持久化摘要删除失败（tombstone 已封禁，"
+                     f"残留不可达）: {e}")
     return deleted
 
 

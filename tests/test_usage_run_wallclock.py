@@ -214,7 +214,7 @@ class _Boom(BaseException):
 
 def test_ac2b_uncaught_base_exception_records_error(monkeypatch):
     """兜底分支：BaseException 落到错误终态并落 1 行 error，且原样上抛。"""
-    async def boom(_session_id):
+    async def boom(_session_id, _generation=0):
         raise _Boom("unexpected terminal")
 
     monkeypatch.setattr(agent, "prepare_compaction", boom)

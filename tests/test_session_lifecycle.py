@@ -15,7 +15,8 @@ import sqlite3
 
 import pytest
 
-from server import agent, approval, auth, config, session_lock, sessions, usage
+from server import (agent, approval, auth, config, context_summary,
+                    session_lock, sessions, usage)
 from server.state import STATE
 
 
@@ -142,6 +143,7 @@ def test_ac3_purge_covers_all_stores(api):
     fake = _FakeCP()
     STATE.checkpointer = fake
     agent._compact_cache[sid] = {"summary": "旧摘要", "count": 3}
+    assert context_summary.save(sid, "持久化旧摘要", 3) is True
     assert api.post("/api/chat", headers=_hdr(key_a),
                     json={"session_id": sid, "message": "机密"}).status_code == 200
     usage.current_user.set("alice")
@@ -154,6 +156,10 @@ def test_ac3_purge_covers_all_stores(api):
     assert sessions.history(sid) == []                 # 展示记录清空
     assert fake.deleted == [sid]                       # checkpointer 已删
     assert sid not in agent._compact_cache             # 压缩摘要缓存已清
+    with sqlite3.connect(config.STATE_DB) as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM context_summaries WHERE session_id = ?",
+            (sid,)).fetchone()[0] == 0                 # 持久化摘要已删
     rec = [a for a in approval.list_recent() if a["aid"] == aid][0]
     assert rec["status"] == "rejected"                 # 挂起审批 fail-closed
     assert rec["decided_by"] == "system"

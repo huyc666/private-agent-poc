@@ -23,6 +23,7 @@ PG_TABLES = (
     "login_fails", "audit_log", "session_locks", "workflow_instances",
     "workflow_schedules", "workflow_trigger_attempts", "disabled_packs",
     "usage_records", "run_records", "user_memories", "session_notifications",
+    "context_summaries",
 )
 
 PG_DDL = """
@@ -42,6 +43,14 @@ CREATE TABLE IF NOT EXISTS session_meta (
     created DOUBLE PRECISION NOT NULL,
     deleted DOUBLE PRECISION,
     generation INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS context_summaries (
+    session_id TEXT PRIMARY KEY,
+    summary TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    generation INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 1,
+    updated DOUBLE PRECISION NOT NULL
 );
 CREATE TABLE IF NOT EXISTS approvals (
     aid TEXT PRIMARY KEY,

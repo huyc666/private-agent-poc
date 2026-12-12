@@ -23,8 +23,8 @@ from typing import Any, AsyncIterator, Callable
 
 import anyio
 
-from . import (approval, config, connectors, custom_tools, packs, sessions,
-               skills, telemetry, usage, tools_admin)
+from . import (approval, config, connectors, context_summary, custom_tools,
+               packs, sessions, skills, telemetry, usage, tools_admin)
 from .state import STATE
 # FencedCheckpointer 继承基类以满足 langgraph 图编译期的 isinstance 校验
 # （ensure_valid_checkpointer）；langgraph 为服务端硬依赖（requirements 固定）
@@ -515,10 +515,11 @@ def _find_cut(msgs: list, budget_tokens: int) -> int:
     return i
 
 
-async def prepare_compaction(session_id: str) -> None:
+async def prepare_compaction(session_id: str, generation: int = 0) -> None:
     """轮前压缩：历史估算超阈值时，把窗口外新增消息滚动摘要进缓存。
     独立 LLM 调用（在主图事件流之外，不会向 SSE 漏事件/不产生假消息）；
-    失败只回退纯窗口模式，不影响本轮对话。"""
+    失败只回退纯窗口模式，不影响本轮对话。摘要写穿 STATE_DB，供多副本
+    恢复同一模型视野（v0.59.0）。"""
     if not config.CONTEXT_COMPACT_ENABLED or STATE.agent is None or STATE.llm is None:
         return
     try:
@@ -526,11 +527,24 @@ async def prepare_compaction(session_id: str) -> None:
         msgs = snap.values.get("messages") or []
         if len(msgs) < 6:   # 过短没有压缩价值
             return
+        cache = _compact_cache.get(session_id)
+        if cache is None:
+            try:
+                persisted = await asyncio.to_thread(context_summary.get, session_id)
+            except Exception as e:
+                logger.warning(f"[agent] 读取持久化摘要失败（使用进程内缓存）: {e}")
+                persisted = None
+            if persisted:
+                cache = {
+                    "summary": persisted["summary"],
+                    "count": persisted["count"],
+                }
+                _compact_cache[session_id] = cache
+        cache = cache or {}
         total = sum(_est_tokens(m) for m in msgs)
         trigger = int(config.CONTEXT_MAX_TOKENS * config.CONTEXT_COMPACT_RATIO)
         if total <= trigger:
             return
-        cache = _compact_cache.get(session_id) or {}
         already = int(cache.get("count", 0))
         cut = _find_cut(msgs, config.CONTEXT_RECENT_TOKENS)
         if cut <= already:
@@ -556,9 +570,18 @@ async def prepare_compaction(session_id: str) -> None:
             if len(_compact_cache) >= _COMPACT_CACHE_MAX:
                 for k in list(_compact_cache)[:_COMPACT_CACHE_MAX // 2]:
                     _compact_cache.pop(k, None)
-            _compact_cache[session_id] = {"summary": text, "count": cut}
-            logger.info(f"[agent] 会话 {session_id} 上下文压缩：估算 {total} tokens 超阈值 "
-                        f"{trigger}，已摘要前 {cut} 条消息（原始历史仍完整保留）")
+            saved = True
+            try:
+                saved = await asyncio.to_thread(
+                    context_summary.save, session_id, text, cut, generation)
+            except Exception as e:
+                logger.warning(f"[agent] 持久化摘要失败（仅保留进程内缓存）: {e}")
+            if saved:
+                _compact_cache[session_id] = {"summary": text, "count": cut}
+                logger.info(f"[agent] 会话 {session_id} 上下文压缩：估算 {total} tokens 超阈值 "
+                            f"{trigger}，已摘要前 {cut} 条消息（原始历史仍完整保留）")
+            else:
+                logger.warning(f"[agent] 会话 {session_id} 摘要代际已失效，丢弃本次压缩结果")
     except Exception as e:
         logger.warning(f"[agent] 上下文压缩失败（本轮回退纯窗口模式）: {e}")
 
@@ -713,7 +736,7 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
             payload = Command(resume={"approve": True})
         # 上下文压缩（v0.17.7）：轮前检查历史是否超阈值，超则滚动摘要（独立调用，
         # 不进主流事件流）；模型视野由 _pre_model_hook 在每次模型调用前裁剪
-        await prepare_compaction(session_id)
+        await prepare_compaction(session_id, generation or 0)
         # 最近工具调用名（仅用于递归超限时的诊断日志，最多保留 12 个）
         recent_tools: list[str] = []
 
