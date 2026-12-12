@@ -9,6 +9,8 @@ import os
 import subprocess
 import sys
 import threading
+import hashlib
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -70,6 +72,25 @@ def prod_env(tmp_path, monkeypatch, gateway):
         "LOG_RETENTION_DAYS": 7,
     }.items():
         monkeypatch.setattr(config, name, value, raising=False)
+    backup_dir = tmp_path / "backups"
+    backup_set = backup_dir / "pap-pg-20261212T000000Z"
+    backup_set.mkdir(parents=True)
+    payload = b"preflight-test-dump"
+    (backup_set / "agent_poc.dump").write_bytes(payload)
+    verified_at = datetime.now(timezone.utc).isoformat()
+    (backup_set / "manifest.json").write_text(json.dumps({
+        "format": "pap-pg-backup/1",
+        "backup_id": "20261212T000000Z",
+        "created_at": verified_at,
+        "databases": [{
+            "name": "agent_poc",
+            "dump": "agent_poc.dump",
+            "bytes": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        }],
+        "verification": {"status": "passed", "verified_at": verified_at},
+    }, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(config, "BACKUP_DIR", backup_dir, raising=False)
     gateway({"general_settings": {"master_key": "a-real-random-master-key"},
              "model_list": [{"model_name": "qwen-27b"}],
              "router_settings": {}})

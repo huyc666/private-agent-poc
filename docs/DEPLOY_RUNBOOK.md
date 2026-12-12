@@ -197,7 +197,10 @@ kill $(pgrep -f "server/main.py")
 ## 上线后运维速查
 
 - **手工放包**：直接向 `packs/` 拷贝目录**不会热生效**（扫描结果有内存缓存）——重启服务生效，或走对话式创建流程（对话中让 Agent 调 `create_pack`，审批落盘后免重启挂载）；强制签名模式下手工包还需 `tools/sign_pack.py <包名>` 签名
-- **备份**：`data/`（state.db、usage.db 所在运行时目录）、PostgreSQL 数据卷
+- **备份**：PostgreSQL 使用 `python tools/pg_backup.py --verify`（校验和、manifest、
+  临时库恢复校验）；升级前必须有新鲜 `passed` 备份，否则 preflight 的
+  `backup.latest_verified` 失败。SQLite 部署备份 `data/`。详见
+  `docs/BACKUP_RESTORE.md`。
 - **密钥轮换**：换 `PACK_SIGNING_KEY` 后必须 `tools/sign_pack.py --all` 重签
 - **用户轮换**：`manage_users.py rotate <用户名> --days N`，旧 Key 立即失效
 - **水平扩展**：前置负载均衡 + 多节点 Agent（状态已外置，见 CONCURRENCY.md 第六节）

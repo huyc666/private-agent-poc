@@ -201,9 +201,11 @@ admin 专属，结果结构同 CLI，并写审计 `action="生产自检"`。
 
 ## 七、上线后运维要点
 
-- **备份**：`data/` 目录（state.db 会话/审批/审计/用户记忆/会话通知、usage.db 用量计量含金额）、
-  PostgreSQL 数据卷、知识库索引（`kb/` 源文档 + 各库索引，重建即恢复）、
-  `logs/`（按保留策略归档）
+- **备份**：使用 `python tools/pg_backup.py --verify` 生成 PostgreSQL 逻辑备份集
+  （manifest + SHA-256；默认保留 14 天、至少 3 份已校验）。备份目录默认在
+  `%LOCALAPPDATA%\PAP\backups`（Linux 为 `~/.local/state/pap/backups`），
+  不放在 `TOOL_WORKSPACE` 内；备份集必须复制到异机/NAS。SQLite 部署仍需备份
+  `data/`、知识库索引（`kb/`）与 `logs/`。恢复与演练见 `docs/BACKUP_RESTORE.md`。
 - **密钥轮换**：更换 `PACK_SIGNING_KEY` 后必须 `tools/sign_pack.py --all` 重签全部包；
   轮换网关 master key 需同步 `.env` 的 `LLM_API_KEY` 并重启 Agent
 - **新增包流程**：代码审计 → 放入 `packs/` → `tools/sign_pack.py <包名>` →
@@ -218,7 +220,9 @@ admin 专属，结果结构同 CLI，并写审计 `action="生产自检"`。
   --target-url <PG_URL> --yes` 做一次性迁移；部署环境应在启动前运行
   `RUN_PG_TESTS=1` 门控测试（已在 PostgreSQL 16 完成双进程会话/审批互通验收），
   通过后前置负载均衡水平扩展
-- **每次变更后重跑自检**：`python tools/preflight.py --strict`
+- **每次变更后重跑自检**：`python tools/preflight.py --strict`；使用 PostgreSQL
+  时，升级前必须有 `BACKUP_MAX_AGE_HOURS` 内且 `verification.status=passed` 的备份，
+  否则 `backup.latest_verified` 检查失败。
 - **故障排查**：见 DEPLOYMENT.md 第七节；错误日志 `GET /api/admin/logs`
 
 ## 八、回滚
@@ -227,6 +231,7 @@ admin 专属，结果结构同 CLI，并写审计 `action="生产自检"`。
 回滚 = 停服务 → 解压旧包 → 恢复旧 `.env` → `docker compose` 各组件无需变更
 （postgres/langfuse/sandbox 均兼容）。
 
-- 回滚前先备份 `data/` 与 PostgreSQL 数据卷；新版本若新增表/列，
-  回滚后旧代码按幂等建表逻辑继续工作，但新版本写入的数据不会被旧版本识别。
+- 回滚前先执行 `python tools/pg_backup.py --verify` 并复制备份集到异机；新版本若新增表/列，
+  只允许加法变更时可直接回退旧代码；破坏性变更按 `docs/BACKUP_RESTORE.md`
+  恢复到新库并切换连接串，不覆盖原库。
 - 回滚后重跑 `python tools/preflight.py` 确认基线一致。

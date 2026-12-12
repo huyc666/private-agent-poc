@@ -20,7 +20,9 @@ logger = logging.getLogger(__name__)
 # SQLite 库（state.db/usage.db 及 WAL/SHM）。默认工作区=项目根目录时，
 # 根目录的 .env 会落在工作区内——若不做拦截，对话可直接把它读出外泄。
 _SENSITIVE_FILENAME_RE = re.compile(
-    r"^(\.env($|\..*)|.*\.db($|-wal$|-shm$))$", re.IGNORECASE)
+    r"^(\.env($|\..*)|.*\.db($|-wal$|-shm$)|"
+    r".*\.dump(\.sha256)?$|manifest\.json$|\.backup\.lock$)",
+    re.IGNORECASE)
 # 行级密钥掩码：识别 "KEY = value" / "KEY: value"（键名可带引号，兼容 JSON）
 _KEYVALUE_RE = re.compile(r'^["\']?([A-Za-z_][A-Za-z0-9_]*)["\']?(\s*[=:]\s*)(.+)$')
 _SECRET_KEY_RE = re.compile(

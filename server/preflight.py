@@ -555,6 +555,52 @@ def _check_db_reachable(network: bool) -> dict:
     return _pass("db.reachable", "数据库", "fail", "Postgres 连接正常")
 
 
+def _check_backup_latest_verified(network: bool) -> dict:
+    """升级门禁：PG 任一后端启用时要求存在新鲜、已校验的备份集。"""
+    pg_enabled = any((
+        (config.STATE_BACKEND or "sqlite").lower() == "postgres",
+        (config.USAGE_BACKEND or "sqlite").lower() == "postgres",
+        (config.CHECKPOINTER or "memory").lower() == "postgres",
+    ))
+    if not pg_enabled:
+        return _skip("backup.latest_verified", "备份", "fail",
+                     "未使用 PostgreSQL，无需备份门禁")
+    try:
+        from tools import pg_backup
+        latest = pg_backup.latest_verified_set(config.BACKUP_DIR)
+    except Exception as e:  # noqa: BLE001
+        return _fail("backup.latest_verified", "备份",
+                     "备份目录不可读", f"{type(e).__name__}",
+                     "检查 BACKUP_DIR 权限与备份介质")
+    if latest is None:
+        return _fail("backup.latest_verified", "备份",
+                     "没有已校验的 PostgreSQL 备份",
+                     str(config.BACKUP_DIR),
+                     "先执行 python tools/pg_backup.py --verify")
+    path, manifest = latest
+    verification = manifest.get("verification") or {}
+    verified_at = verification.get("verified_at") or manifest.get("created_at")
+    from datetime import datetime, timezone
+    try:
+        text = str(verified_at).replace("Z", "+00:00")
+        moment = datetime.fromisoformat(text)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        age_hours = (datetime.now(timezone.utc) - moment).total_seconds() / 3600
+    except Exception:  # noqa: BLE001
+        return _fail("backup.latest_verified", "备份",
+                     "备份校验时间无效", path.name,
+                     "重新执行 python tools/pg_backup.py --verify")
+    max_age = int(config.BACKUP_MAX_AGE_HOURS or 24)
+    if age_hours > max_age:
+        return _fail("backup.latest_verified", "备份",
+                     "最新已校验备份已过期",
+                     f"{path.name} · {age_hours:.1f}h > {max_age}h",
+                     "执行 python tools/pg_backup.py --verify")
+    return _pass("backup.latest_verified", "备份", "fail",
+                 "存在新鲜且已校验的备份", f"{path.name} · {age_hours:.1f}h")
+
+
 def _check_logs_file_enabled(network: bool) -> dict:
     if config.LOG_FILE_ENABLED:
         return _pass("logs.file_enabled", "日志", "fail", "文件日志已启用",
@@ -633,6 +679,7 @@ CHECKS = [
     ("db.state_backend", "数据库", "warn", _check_db_state_backend),
     ("db.checkpointer", "数据库", "fail", _check_db_checkpointer),
     ("db.reachable", "数据库", "fail", _check_db_reachable),
+    ("backup.latest_verified", "备份", "fail", _check_backup_latest_verified),
     ("logs.file_enabled", "日志", "fail", _check_logs_file_enabled),
     ("logs.dir_writable", "日志", "fail", _check_logs_dir_writable),
     ("logs.retention", "日志", "warn", _check_logs_retention),

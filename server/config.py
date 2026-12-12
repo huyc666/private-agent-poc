@@ -41,6 +41,28 @@ MCP_SERVER_SCRIPT = PROJECT_ROOT / "tools" / "local_tools_server.py"
 
 # ---- 工具沙箱边界：read_text_file 只能读这个目录以内 ----
 TOOL_WORKSPACE = Path(os.environ.get("TOOL_WORKSPACE", str(PROJECT_ROOT))).resolve()
+
+
+def _default_backup_dir() -> Path:
+    """备份介质默认放在工作区外，避免模型经 read_text_file 读取 dump。"""
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA") or
+                    (Path.home() / "AppData" / "Local"))
+        return base / "PAP" / "backups"
+    if os.uname().sysname == "Darwin":
+        return Path.home() / "Library" / "Application Support" / "PAP" / "backups"
+    state_home = Path(os.environ.get("XDG_STATE_HOME") or
+                      (Path.home() / ".local" / "state"))
+    return state_home / "pap" / "backups"
+
+
+# ---- PostgreSQL 备份（v0.61）----
+BACKUP_DIR = Path(os.environ.get("BACKUP_DIR", str(_default_backup_dir()))).expanduser()
+BACKUP_ALLOW_WORKSPACE = os.environ.get(
+    "BACKUP_ALLOW_WORKSPACE", "false").lower() in ("1", "true", "yes")
+BACKUP_MAX_AGE_HOURS = int(os.environ.get("BACKUP_MAX_AGE_HOURS", "24"))
+BACKUP_RETENTION_DAYS = int(os.environ.get("BACKUP_RETENTION_DAYS", "14"))
+BACKUP_MIN_KEEP = int(os.environ.get("BACKUP_MIN_KEEP", "3"))
 # 文档上传目录（v0.17.7）：落在工作区内 → 模型用 read_text_file 直接可读，
 # 无需新开读取通道；read_text_file 的敏感文件拦截/路径越界校验同样覆盖
 UPLOADS_DIR = TOOL_WORKSPACE / "uploads"

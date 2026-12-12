@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.60.0**（2026-12-12）
+**版本：v0.61.0**（2026-12-12）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -566,6 +566,8 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 AD/LDAP 直连（7.2）。后续功能缺口盘点与执行优先级见 docs/PLAN.md。
 
 ## 版本记录
+
+- **v0.61.0**：PostgreSQL 备份恢复与升级安全（spec：docs/specs/reliability-v0.61.md）——新增 `pg_backup` / `pg_restore` 工具，支持单实例逻辑备份、SHA-256 与 manifest、原子发布和保留策略；恢复只允许空库，`--verify-only` 使用临时库校验后清理，凭据不进入 argv；任一 PG 后端启用时 preflight 要求存在新近且已通过校验的备份，默认备份目录位于工作区外并拦截工具读取 dump/manifest。真实演练覆盖 RPO/RTO、两节点滚动重启、恢复新库并用 v0.60 回滚。新增 18 个用例，全量 **1709 passed / 30 skipped**。
 
 - **v0.60.0**：整库宕机降级与恢复（spec：docs/specs/reliability-v0.60.md）——PostgreSQL 运行期不可用时统一抛 `DatabaseUnavailable`，连接池与 Postgres checkpointer 均启用连接检查；`/api/health` 始终 200 并返回 `degraded`，对话开流前返回 503、开流后以 `code=database_unavailable` 的 SSE error 收尾；租约心跳跨断库存活，恢复后无需重启应用。新增 12 个用例，全量 **1691 passed / 29 skipped**。
 

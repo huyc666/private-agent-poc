@@ -9,6 +9,8 @@ server.pid
 logs/
 # 运行时数据目录（会话/审批/计量 SQLite，勿入库；v0.17.19 起默认 data/）
 data/
+# PostgreSQL 逻辑备份（v0.61；仅 BACKUP_ALLOW_WORKSPACE=1 时才会落在仓库内）
+backups/
 # 运行时用户文件（v0.17.7 文档上传/模型产出，勿入库；多用户按域分目录）
 uploads/
 outputs/
