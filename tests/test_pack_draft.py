@@ -300,7 +300,8 @@ def test_generate_and_lifecycle(drafts_dir, monkeypatch):
     # 确认（绕过审批门直接执行）
     monkeypatch.setattr(pack_draft.approval, "require_approval",
                         lambda tool, args, action, execute: execute())
-    msg2 = pack_draft.confirm_pack_draft(draft_id)
+    msg2 = pack_draft.confirm_pack_draft(
+        draft_id, _advisory_ids(draft_id), "测试：已确认未量化标准")
     assert "已落包" in msg2, msg2
     assert (drafts_dir.parent / "packs" / "debt-demo" / "pack.yaml").is_file()
     # 已确认不可丢弃
@@ -572,6 +573,12 @@ def _make_draft(monkeypatch):
     return msg.split("draft_id: ")[1].split("）")[0]
 
 
+def _advisory_ids(draft_id):
+    draft = pack_draft._load_draft(draft_id)
+    state = pack_draft.confirmation_state(draft)
+    return [item["id"] for item in state["advisory_gaps"]]
+
+
 def test_console_detail_and_list(drafts_dir, monkeypatch):
     draft_id = _make_draft(monkeypatch)
     owner = usage.Identity(username="alice", role="user", department="it",
@@ -599,7 +606,8 @@ def test_console_confirm_third_party(drafts_dir, monkeypatch):
     monkeypatch.setattr(pack_draft.auth, "enabled", lambda: True)
     approver = usage.Identity(username="carol", role="approver",
                               department="", auth_source="bearer")
-    r = pack_draft.confirm_pack_draft_console(draft_id, approver)
+    r = pack_draft.confirm_pack_draft_console(
+        draft_id, approver, _advisory_ids(draft_id), "测试代批")
     assert r["status"] == 200, r
     assert (drafts_dir.parent / "packs" / "debt-demo" / "pack.yaml").is_file()
     d = pack_draft.draft_detail(draft_id, approver)
@@ -621,6 +629,94 @@ def test_console_confirm_no_self_approval(drafts_dir, monkeypatch):
                            auth_source="bearer")
     assert pack_draft.confirm_pack_draft_console(draft_id, plain)["status"] == 403
     assert not (drafts_dir.parent / "packs" / "debt-demo").exists()
+
+
+def test_gap_items_classification_and_confirmation_state(
+        drafts_dir, monkeypatch):
+    draft_id = _make_draft(monkeypatch)
+    draft = pack_draft._load_draft(draft_id)
+    assert draft["gap_items"]
+    item = draft["gap_items"][0]
+    assert item["severity"] == "advisory"
+    assert item["kind"] == "deferred_standard"
+    assert item["label"] == "未量化标准"
+    assert item["id"].startswith("gap-")
+    assert item["text"] in draft["gaps"]
+
+    state = pack_draft.confirmation_state(draft)
+    assert state["blocking_gaps"] == []
+    assert state["requires_ack"] is True
+    assert state["can_confirm"] is False
+    assert len(state["unacknowledged_gaps"]) == len(state["advisory_gaps"])
+
+    ack = [x["id"] for x in state["advisory_gaps"]]
+    assert pack_draft._confirmation_error(state, ack, "已确认") == ""
+    assert "必须填写理由" in pack_draft._confirmation_error(state, ack, "")
+
+
+def test_confirm_blocked_by_gate_failure(drafts_dir, monkeypatch):
+    draft_id = _make_draft(monkeypatch)
+    draft = pack_draft._load_draft(draft_id)
+    draft["gates"]["G1"] = {"status": "fail", "issues": ["缺少工具说明"]}
+    pack_draft._save_draft(draft)
+    called = []
+    monkeypatch.setattr(
+        pack_draft.approval, "require_approval",
+        lambda tool, args, action, execute: called.append(tool) or execute())
+    out = pack_draft.confirm_pack_draft(
+        draft_id, _advisory_ids(draft_id), "测试确认")
+    assert "存在阻断项" in out and "G1 未通过" in out, out
+    assert called == []
+    assert pack_draft._load_draft(draft_id)["status"] == "pending"
+
+
+def test_confirm_requires_advisory_ack_and_reason(drafts_dir, monkeypatch):
+    draft_id = _make_draft(monkeypatch)
+    ack = _advisory_ids(draft_id)
+    assert ack
+    monkeypatch.setattr(
+        pack_draft.approval, "require_approval",
+        lambda tool, args, action, execute: execute())
+
+    no_ack = pack_draft.confirm_pack_draft(draft_id)
+    assert "未确认" in no_ack and "逐项勾选" in no_ack, no_ack
+    no_reason = pack_draft.confirm_pack_draft(draft_id, ack, "")
+    assert "必须填写理由" in no_reason, no_reason
+
+    ok = pack_draft.confirm_pack_draft(draft_id, ack, "已与业务确认")
+    assert "已落包" in ok, ok
+    saved = pack_draft._load_draft(draft_id)
+    assert saved["status"] == "confirmed"
+    assert saved["gap_ack"]["ids"] == sorted(ack)
+    assert saved["gap_ack"]["reason"] == "已与业务确认"
+    assert saved["gap_ack"]["by"] == "alice"
+
+
+def test_console_confirm_gate_failure_409(drafts_dir, monkeypatch):
+    draft_id = _make_draft(monkeypatch)
+    draft = pack_draft._load_draft(draft_id)
+    draft["gates"]["G3"] = {"status": "fail", "issues": ["SyntaxError: bad"]}
+    pack_draft._save_draft(draft)
+    monkeypatch.setattr(pack_draft.auth, "enabled", lambda: True)
+    approver = usage.Identity(username="carol", role="approver",
+                              department="", auth_source="bearer")
+    r = pack_draft.confirm_pack_draft_console(draft_id, approver)
+    assert r["status"] == 409, r
+    assert "阻断项" in r["error"]
+    assert any("G3 未通过" in x for x in r["blocking"])
+    assert pack_draft._load_draft(draft_id)["status"] == "pending"
+
+
+def test_console_renders_gap_tabs_and_confirm_dialog():
+    html = (config.PROJECT_ROOT / "web" / "console.html").read_text(
+        encoding="utf-8")
+    for marker in (
+        "draft-tabs", "renderPackDraftGapList", "openPackDraftConfirmDialog",
+        "acknowledged_gaps", "renderPackDraftThresholdTable",
+        "renderPackDraftEnvTable", "confirm_blockers",
+        "提示级缺口（", "确认理由",
+    ):
+        assert marker in html, marker
 
 
 # ---------------------------------------------------------------- v0.49.0
@@ -716,7 +812,8 @@ def test_update_draft_generation_confirm(drafts_dir, monkeypatch):
     assert "更新目标: packs/debt-demo" in pv and "更新差异" in pv
     monkeypatch.setattr(pack_draft.approval, "require_approval",
                         lambda tool, args, action, execute: execute())
-    confirmed = pack_draft.confirm_pack_draft(draft_id)
+    confirmed = pack_draft.confirm_pack_draft(
+        draft_id, _advisory_ids(draft_id), "测试：更新确认")
     assert "已更新" in confirmed, confirmed
     pdir = drafts_dir.parent / "packs" / "debt-demo"
     assert "更新后的角色提示词" in (pdir / "prompt.md").read_text(
@@ -763,7 +860,7 @@ def test_update_draft_marks_lost_models_and_blocks_confirm(
     monkeypatch.setattr(pack_draft.approval, "require_approval",
                         lambda tool, args, action, execute: execute())
     out = pack_draft.confirm_pack_draft(draft_id)
-    assert "更新失败" in out and "拒绝静默删除" in out, out
+    assert "存在阻断项" in out and "未保留既有规则模型" in out, out
     assert pack_draft._load_draft(draft_id)["status"] == "pending"
 
 
@@ -1170,7 +1267,7 @@ def test_update_draft_struct_remove_model_blocks_confirm(
     monkeypatch.setattr(pack_draft.approval, "require_approval",
                         lambda tool, args, action, execute: execute())
     blocked = pack_draft.confirm_pack_draft(draft_id)
-    assert "更新失败" in blocked and "未包含规则模型" in blocked, blocked
+    assert "存在阻断项" in blocked and "未保留既有规则模型" in blocked, blocked
     assert pack_draft._load_draft(draft_id)["status"] == "pending"
 
 
@@ -1184,10 +1281,13 @@ def test_confirm_pack_draft_passes_natural_language_summary(
         return execute()
 
     monkeypatch.setattr(pack_draft.approval, "require_approval", fake_approval)
-    out = pack_draft.confirm_pack_draft(draft_id)
+    out = pack_draft.confirm_pack_draft(
+        draft_id, _advisory_ids(draft_id), "测试：确认摘要")
     assert "已落包" in out, out
     assert captured["tool"] == "create_pack"
     summary = captured["args"]["summary"]
+    assert captured["args"]["acknowledged_gaps"]
+    assert captured["args"]["gap_reason"] == "测试：确认摘要"
     assert "debt-demo" in summary
     assert "规则阈值" in summary and "审批建议" in summary
 
@@ -1266,7 +1366,7 @@ def test_console_confirm_route_reloads_graph(monkeypatch):
     monkeypatch.setattr(routes.auth, "enabled", lambda: True)
     monkeypatch.setattr(
         routes.pack_draft, "confirm_pack_draft_console",
-        lambda draft_id, ident: {"status": 200, "message": "ok"})
+        lambda draft_id, ident, ack, reason: {"status": 200, "message": "ok"})
     monkeypatch.setattr(
         tools_admin, "_reload_graph", lambda: calls.append("reload"))
     req = SimpleNamespace(

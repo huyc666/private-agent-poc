@@ -147,9 +147,21 @@ async def pack_draft_edit_fields(request: Request, draft_id: str) -> Any:
 
 @router.post("/api/pack-drafts/{draft_id}/confirm")
 async def pack_draft_confirm(request: Request, draft_id: str) -> Any:
-    """控制台确认落包（审批人/管理员代批，禁自审自批）。"""
+    """控制台确认落包（审批人/管理员代批，禁自审自批）。
+
+    请求体可选：{"acknowledged_gaps": ["gap-..."], "reason": "..."}。
+    阻断级缺口返回 409；提示级缺口未逐项确认或未填理由返回 409/400。
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    ack = body.get("acknowledged_gaps") or []
+    reason = str(body.get("reason") or "")
     result = pack_draft.confirm_pack_draft_console(
-        draft_id, _identity(request))
+        draft_id, _identity(request), ack, reason)
     if result.get("status") == 200:
         from .. import tools_admin
         tools_admin._reload_graph()

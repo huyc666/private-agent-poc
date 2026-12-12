@@ -94,9 +94,12 @@ def _load_draft(draft_id: str) -> dict | None:
     if p is None or not p.is_file():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        draft = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+    if isinstance(draft, dict):
+        _ensure_gap_items(draft)
+    return draft
 
 
 def _save_draft(draft: dict) -> None:
@@ -162,9 +165,12 @@ def list_drafts() -> list[dict]:
             d = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
+        if not isinstance(d, dict):
+            continue
+        _ensure_gap_items(d)
         out.append({k: d.get(k) for k in (
             "draft_id", "name", "description", "status", "created_ts",
-            "created_by", "gaps", "update_of", "metrics")})
+            "created_by", "gaps", "gap_items", "update_of", "metrics")})
     out.sort(key=lambda d: d.get("created_ts") or 0, reverse=True)
     return out
 
@@ -200,6 +206,177 @@ def _normalize_spec_math(spec: dict) -> None:
 def _clip(text, n: int = 80) -> str:
     s = str(text or "").replace("\n", " ").strip()
     return s if len(s) <= n else s[:n - 1] + "…"
+
+
+_GAP_SEVERITY_LABEL = {"blocking": "阻断", "advisory": "提示"}
+_GAP_KIND_LABEL = {
+    "rules_lost": "规则模型丢失",
+    "g3_syntax": "工具代码语法错误",
+    "g2_traceability": "溯源未通过",
+    "source_quote": "原文依据未命中",
+    "deferred_standard": "未量化标准",
+    "percent_standard": "百分比标准",
+    "missing_threshold": "阈值缺失",
+    "other": "其他",
+}
+
+
+def _classify_gap(text: str) -> tuple[str, str, str]:
+    """把历史纯文本缺口归类为 (kind, severity, source)。
+
+    v0.58.0 起缺口需要区分阻断/提示两级；旧草稿只有字符串，因此按措辞
+    推断。技术性错误（语法、规则模型丢失、溯源失败）阻断落包，业务性
+    缺失（阈值/原文/未量化标准）作为提示项，由审批人逐项知悉。
+    """
+    s = str(text or "")
+    if "未保留既有规则模型" in s:
+        return "rules_lost", "blocking", "rules"
+    if "工具代码语法错误" in s:
+        return "g3_syntax", "blocking", "G3"
+    if "G2 溯源" in s:
+        return "g2_traceability", "blocking", "G2"
+    if "source_quote" in s:
+        return "source_quote", "advisory", "postprocess"
+    if "文档存在未量化标准" in s:
+        return "deferred_standard", "advisory", "postprocess"
+    if "文档含百分比标准" in s:
+        return "percent_standard", "advisory", "postprocess"
+    if ("文档未给出" in s or "缺 expr/op" in s
+            or "缺少具体数值" in s or "legacy 缺 env" in s):
+        return "missing_threshold", "advisory", "postprocess"
+    if "布尔常量" in s:
+        return "missing_threshold", "advisory", "postprocess"
+    return "other", "advisory", ""
+
+
+def _make_gap_item(text: str) -> dict:
+    text = str(text or "").strip()
+    kind, severity, source = _classify_gap(text)
+    digest = hashlib.sha1(
+        f"{kind}|{text}".encode("utf-8")).hexdigest()[:10]
+    return {
+        "id": f"gap-{digest}",
+        "text": text,
+        "kind": kind,
+        "severity": severity,
+        "source": source,
+        "label": _GAP_KIND_LABEL.get(kind, kind),
+    }
+
+
+def _gap_items_from_texts(gaps) -> list[dict]:
+    """文本缺口 → 去重后的结构化缺口项（保持首次出现顺序）。"""
+    items: list[dict] = []
+    seen: set[str] = set()
+    for raw in (gaps or []):
+        if isinstance(raw, dict):
+            text = str(raw.get("text") or "").strip()
+        else:
+            text = str(raw or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        items.append(_make_gap_item(text))
+    return items
+
+
+def _ensure_gap_items(draft: dict, persist: bool = False) -> list[dict]:
+    """确保草稿同时带 gaps（字符串）与 gap_items（结构化）。
+
+    旧草稿只在磁盘上有 gaps 字符串，读取时即时补 gap_items，不强制回写；
+    生成/编辑/确认时再落盘。返回最新的 gap_items。
+    """
+    items = _gap_items_from_texts(draft.get("gaps") or [])
+    draft["gaps"] = [item["text"] for item in items]
+    draft["gap_items"] = items
+    if persist:
+        _save_draft(draft)
+    return items
+
+
+def _gate_blockers(gates: dict) -> list[str]:
+    """门禁 fail 属于阻断项；skipped 只提示，不阻断。"""
+    out: list[str] = []
+    for key, result in (gates or {}).items():
+        if not isinstance(result, dict) or result.get("status") != "fail":
+            continue
+        issues = "；".join(str(x)[:240] for x in
+                           (result.get("issues") or [])[:3])
+        out.append(f"{key} 未通过" + (f"：{issues}" if issues else ""))
+    return out
+
+
+def _ack_ids(value) -> set[str]:
+    if value is None:
+        return set()
+    if isinstance(value, str):
+        raw = re.split(r"[\s,，;；]+", value)
+    elif isinstance(value, (list, tuple, set)):
+        raw = [str(x) for x in value]
+    else:
+        raw = [str(value)]
+    return {x.strip() for x in raw if x.strip()}
+
+
+def confirmation_state(draft: dict) -> dict:
+    """计算确认落包前置条件：阻断项、提示项、未确认项。"""
+    items = _ensure_gap_items(draft)
+    blocking_gaps = [i for i in items if i["severity"] == "blocking"]
+    advisory_gaps = [i for i in items if i["severity"] != "blocking"]
+    blockers = _gate_blockers(draft.get("gates") or {})
+    blockers.extend(f"阻断级缺口：{i['text']}" for i in blocking_gaps)
+    # 门禁问题可能与缺口文本重复，保留首次出现
+    blockers = list(dict.fromkeys(blockers))
+    ack = draft.get("gap_ack") if isinstance(draft.get("gap_ack"), dict) else {}
+    acked = _ack_ids(ack.get("ids"))
+    unacked = [i for i in advisory_gaps if i["id"] not in acked]
+    return {
+        "gap_items": items,
+        "blocking_gaps": blocking_gaps,
+        "advisory_gaps": advisory_gaps,
+        "blockers": blockers,
+        "acknowledged_ids": sorted(acked),
+        "unacknowledged_gaps": unacked,
+        "requires_ack": bool(advisory_gaps),
+        "can_confirm": not blockers and not unacked,
+    }
+
+
+def _confirmation_error(state: dict, acknowledged, reason: str) -> str:
+    if state["blockers"]:
+        return ("确认失败：存在阻断项，不能落包。\n"
+                + "\n".join(f"- {x}" for x in state["blockers"][:8]))
+    acked = _ack_ids(acknowledged)
+    unacked = [i for i in state["advisory_gaps"]
+               if i["id"] not in acked]
+    if unacked:
+        lines = [f"- {i['id']} {i['text']}" for i in unacked[:8]]
+        return ("确认失败：还有 "
+                f"{len(unacked)} 项提示级缺口未确认，请逐项勾选已知悉。\n"
+                + "\n".join(lines))
+    if state["advisory_gaps"]:
+        text = str(reason or "").strip()
+        if len(text) < 2:
+            return "确认失败：确认提示级缺口时必须填写理由（至少 2 个字）"
+        if len(text) > 500:
+            return "确认失败：确认理由不能超过 500 字"
+    return ""
+
+
+def _store_gap_ack(draft: dict, acknowledged, reason: str,
+                   username: str) -> None:
+    state = confirmation_state(draft)
+    if not state["advisory_gaps"]:
+        draft.pop("gap_ack", None)
+        return
+    acked = _ack_ids(acknowledged) & {
+        i["id"] for i in state["advisory_gaps"]}
+    draft["gap_ack"] = {
+        "ids": sorted(acked),
+        "reason": str(reason or "").strip(),
+        "by": username or "anonymous",
+        "ts": time.time(),
+    }
 
 
 def _rule_stats(spec: dict) -> tuple[int, int]:
@@ -666,11 +843,19 @@ def build_approval_summary(spec: dict, gaps: list[str], gates: dict,
 
     lines.append("门禁与风险：")
     lines.append(f"- {_gate_risk_text(gates)}")
-    if gaps:
-        lines.append(f"- 文档仍有 {len(gaps)} 项缺口："
-                     + "；".join(_clip(g, 90) for g in gaps[:5]))
-        if len(gaps) > 5:
-            lines.append(f"- 另有 {len(gaps) - 5} 项缺口未展开")
+    gap_items = _gap_items_from_texts(gaps)
+    blocking_gaps = [g for g in gap_items if g["severity"] == "blocking"]
+    advisory_gaps = [g for g in gap_items if g["severity"] != "blocking"]
+    if blocking_gaps:
+        lines.append(f"- 阻断级缺口 {len(blocking_gaps)} 项，处理前不能落包："
+                     + "；".join(_clip(g["text"], 90)
+                                for g in blocking_gaps[:5]))
+    if advisory_gaps:
+        lines.append(f"- 提示级缺口 {len(advisory_gaps)} 项，需审批人逐项知悉："
+                     + "；".join(_clip(g["text"], 90)
+                                for g in advisory_gaps[:5]))
+        if len(advisory_gaps) > 5:
+            lines.append(f"- 另有 {len(advisory_gaps) - 5} 项提示级缺口未展开")
     if removed_capability:
         lines.append("- 本变更包含删除规则参数或能力，需确认不会影响现有业务。")
 
@@ -678,9 +863,11 @@ def build_approval_summary(spec: dict, gaps: list[str], gates: dict,
                  for r in (gates or {}).values())
     skipped = any((r or {}).get("status") == "skipped"
                   for r in (gates or {}).values())
-    if failed:
+    if blocking_gaps:
+        decision = "不建议直接批准；阻断级缺口处理前不能落包。"
+    elif failed:
         decision = "不建议直接批准；请先处理未通过门禁。"
-    elif gaps:
+    elif advisory_gaps:
         decision = "建议先确认缺口处理方式，再决定是否批准。"
     elif removed_capability:
         decision = "建议重点核对被删除或移除的内容后批准。"
@@ -705,6 +892,7 @@ def _base_spec_for(draft: dict) -> dict | None:
 def _refresh_draft_change(draft: dict, old: dict | None = None) -> None:
     """更新草稿的 diff 与审批摘要；创建草稿只刷新摘要。"""
     spec = draft.get("spec") or {}
+    _ensure_gap_items(draft)
     if draft.get("update_of"):
         if old is None:
             old = _base_spec_for(draft)
@@ -1475,7 +1663,12 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
                 f"耗时 {metrics['elapsed_ms'] / 1000:.1f}s / "
                 f"tokens {metrics['total_tokens']}")
     if failed:
-        msg += f"\n⚠️ 未通过的门：{'、'.join(failed)}（预览可看详情，仍可确认落包）"
+        msg += (f"\n⚠️ 未通过的门：{'、'.join(failed)}"
+                "（属于阻断项，处理前不能确认落包）")
+    blocking = sum(1 for x in _gap_items_from_texts(gaps)
+                   if x["severity"] == "blocking")
+    if blocking:
+        msg += f"\n⚠️ 阻断级缺口 {blocking} 项，处理前不能确认落包。"
     if target:
         msg += "\n更新差异已写入草稿，preview_pack_draft 可查看。"
     msg += "\n用 preview_pack_draft 查看完整预览，confirm_pack_draft 审批落包。"
@@ -1678,10 +1871,26 @@ def preview_text(draft: dict) -> str:
         lines.append(f"\n### 提示词摘要\n{prompt[:300]}")
     if draft.get("diff"):
         lines.append("\n" + str(draft.get("diff")))
-    gaps = draft.get("gaps") or []
-    if gaps:
-        lines.append("\n### 缺口（文档未给出，需人工补齐）")
-        lines.extend(f"- {g}" for g in gaps)
+    gap_items = _gap_items_from_texts(draft.get("gaps") or [])
+    if gap_items:
+        lines.append("\n### 缺口（阻断项必须先处理，提示项需审批人知悉）")
+        for item in gap_items:
+            lines.append(
+                f"- [{_GAP_SEVERITY_LABEL.get(item['severity'], item['severity'])}] "
+                f"{item['id']} {item['text']}")
+    state = confirmation_state(draft)
+    lines.append("\n### 确认条件")
+    if state["blockers"]:
+        lines.append("- 当前不可落包：")
+        lines.extend(f"  - {x}" for x in state["blockers"][:8])
+    elif state["unacknowledged_gaps"]:
+        lines.append(
+            f"- 还有 {len(state['unacknowledged_gaps'])} 项提示级缺口未确认；"
+            "确认时需逐项知悉并填写理由。")
+    elif state["advisory_gaps"]:
+        lines.append("- 提示级缺口均已确认，可进入审批。")
+    else:
+        lines.append("- 无缺口，可直接进入审批。")
     lines.append("\n### 五道门")
     status_label = {"pass": "通过", "fail": "未通过",
                     "skipped": "跳过"}
@@ -1707,8 +1916,13 @@ def preview_pack_draft(draft_id: str) -> str:
     return preview_text(draft)
 
 
-def confirm_pack_draft(draft_id: str) -> str:
-    """确认落包：仅创建人可发起；走 create_pack 审批后原子落盘。"""
+def confirm_pack_draft(draft_id: str, acknowledged_gaps="",
+                       reason: str = "") -> str:
+    """确认落包：仅创建人可发起；先校验缺口，再走审批后原子落盘。
+
+    acknowledged_gaps 为审批人/创建人已逐项知悉的提示级缺口 ID，逗号分隔
+    或列表；存在提示级缺口时，reason 必填。阻断级缺口或门禁 fail 直接拒绝。
+    """
     draft = _load_draft(draft_id)
     if draft is None:
         return f"草稿 {draft_id} 不存在"
@@ -1718,6 +1932,10 @@ def confirm_pack_draft(draft_id: str) -> str:
         return "无权操作：仅创建人可确认落包"
     if draft.get("status") != "pending":
         return f"草稿状态为 {draft.get('status')}，不可确认"
+    state = confirmation_state(draft)
+    err = _confirmation_error(state, acknowledged_gaps, reason)
+    if err:
+        return err
 
     spec = dict(draft.get("spec") or {})
     spec["draft_id"] = draft_id
@@ -1732,6 +1950,7 @@ def confirm_pack_draft(draft_id: str) -> str:
             update_of=str(draft.get("update_of") or ""))
 
     def _do():
+        _store_gap_ack(draft, acknowledged_gaps, reason, username)
         msg = packs.write_pack_from_spec(spec, overwrite=overwrite)
         if "已落包" in msg or "已更新" in msg:
             draft["status"] = "confirmed"
@@ -1743,7 +1962,11 @@ def confirm_pack_draft(draft_id: str) -> str:
 
     return approval.require_approval(
         tool, {"name": spec.get("name"), "draft_id": draft_id,
-               "summary": _clip(summary, 700)},
+               "summary": _clip(summary, 700),
+               "acknowledged_gaps": sorted(
+                   _ack_ids(acknowledged_gaps) &
+                   {i["id"] for i in state["advisory_gaps"]}),
+               "gap_reason": str(reason or "").strip()[:500]},
         action, _do)
 
 
@@ -2085,6 +2308,8 @@ def _save_edited_spec(draft: dict, spec: dict, username: str, role: str,
     gaps, gap_why = _edit_gaps(spec, draft, gates, base_spec, doc_norm,
                                doc_why)
     draft["gaps"] = gaps
+    draft.pop("gap_ack", None)
+    _ensure_gap_items(draft)
     draft["edited_ts"] = time.time()
     draft["edited_by"] = username
     _refresh_draft_change(draft)
@@ -2209,13 +2434,16 @@ def _sync_env_value_edits(spec: dict, edits) -> None:
 
 # ---------------------------------------------------------------- 控制台通道
 
-def confirm_pack_draft_console(draft_id: str, identity) -> dict:
+def confirm_pack_draft_console(draft_id: str, identity,
+                               acknowledged_gaps=None,
+                               reason: str = "") -> dict:
     """控制台确认落包（v0.48.0 阶段4）：审批人/管理员代批通道。
 
     对话路径走 approval.require_approval 中断审批；控制台不在图上下文，
     无法中断恢复，故采用「审批人/管理员 + 非创建人本人」双条件作为人工审批
     （禁自审自批，与 /api/approve 决议口径一致），全程审计。开放模式
-    （auth 未启用，本机开发）视为管理员直接放行。
+    （auth 未启用，本机开发）视为管理员直接放行。v0.58.0 起确认前校验
+    缺口：阻断项直接拒绝，提示项须逐项知悉并填写理由。
     """
     draft = _load_draft(draft_id)
     if draft is None:
@@ -2231,12 +2459,36 @@ def confirm_pack_draft_console(draft_id: str, identity) -> dict:
         if draft.get("created_by") == username:
             return {"status": 403,
                     "error": "禁止自审自批：创建人请在对话中发起确认，由他人批准"}
+    state = confirmation_state(draft)
+    if state["blockers"]:
+        return {"status": 409, "error": "存在阻断项，不能落包",
+                "blocking": state["blockers"],
+                "gap_items": state["gap_items"]}
+    acked = _ack_ids(acknowledged_gaps)
+    unacked = [i for i in state["advisory_gaps"]
+               if i["id"] not in acked]
+    if unacked:
+        return {"status": 409,
+                "error": f"还有 {len(unacked)} 项提示级缺口未确认",
+                "unacknowledged": unacked,
+                "gap_items": state["gap_items"]}
+    if state["advisory_gaps"]:
+        text = str(reason or "").strip()
+        if len(text) < 2:
+            return {"status": 400,
+                    "error": "确认提示级缺口时必须填写理由（至少 2 个字）",
+                    "gap_items": state["gap_items"]}
+        if len(text) > 500:
+            return {"status": 400,
+                    "error": "确认理由不能超过 500 字",
+                    "gap_items": state["gap_items"]}
     spec = dict(draft.get("spec") or {})
     spec["draft_id"] = draft_id
     overwrite = bool(draft.get("update_of"))
     msg = packs.write_pack_from_spec(spec, overwrite=overwrite)
     if "已落包" not in msg and "已更新" not in msg:
         return {"status": 400, "error": msg}
+    _store_gap_ack(draft, acknowledged_gaps, reason, username)
     draft["status"] = "confirmed"
     draft["confirmed_ts"] = time.time()
     draft["confirmed_by"] = username or "anonymous"
@@ -2245,8 +2497,11 @@ def confirm_pack_draft_console(draft_id: str, identity) -> dict:
     _save_draft(draft)
     audit.log(username or "anonymous", role,
               "控制台审批更新落包" if overwrite else "控制台审批落包", draft_id,
-              f"name={draft.get('name')} by={draft.get('created_by')}")
-    return {"status": 200, "message": msg}
+              f"name={draft.get('name')} by={draft.get('created_by')} "
+              f"ack_gaps={len(_ack_ids(acknowledged_gaps))} "
+              f"reason={_clip(reason, 120)}")
+    return {"status": 200, "message": msg,
+            "gap_ack": draft.get("gap_ack")}
 
 
 def draft_detail(draft_id: str, identity) -> dict:
@@ -2261,11 +2516,13 @@ def draft_detail(draft_id: str, identity) -> dict:
     if auth.enabled() and not (is_owner or is_approver):
         return {"status": 404, "error": "draft_not_found"}
     src = draft.get("source") or {}
+    state = confirmation_state(draft)
     payload = {k: draft.get(k) for k in (
         "draft_id", "name", "description", "status", "created_ts",
-        "created_by", "gaps", "gates", "confirmed_by", "confirmed_ts",
+        "created_by", "gaps", "gap_items", "gates", "confirmed_by",
+        "confirmed_ts",
         "confirmed_via", "update_of", "diff", "approval_summary",
-        "edited_ts", "edited_by", "metrics")}
+        "edited_ts", "edited_by", "metrics", "gap_ack")}
     payload["source"] = {k: src.get(k) for k in ("path", "sha256", "chars")}
     payload["spec"] = draft.get("spec") or {}
     if not str(payload.get("approval_summary") or "").strip():
@@ -2281,6 +2538,14 @@ def draft_detail(draft_id: str, identity) -> dict:
     payload["can_confirm"] = bool(
         draft.get("status") == "pending"
         and (not auth.enabled() or (is_approver and not is_owner)))
+    payload["gap_items"] = state["gap_items"]
+    payload["blocking_gaps"] = state["blocking_gaps"]
+    payload["advisory_gaps"] = state["advisory_gaps"]
+    payload["unacknowledged_gaps"] = state["unacknowledged_gaps"]
+    payload["confirm_blockers"] = state["blockers"]
+    payload["requires_gap_ack"] = state["requires_ack"]
+    payload["can_confirm_now"] = bool(
+        payload["can_confirm"] and state["can_confirm"])
     payload["can_discard"] = bool(
         draft.get("status") == "pending"
         and (not auth.enabled() or is_owner))
@@ -2303,9 +2568,12 @@ def list_pack_drafts() -> str:
         return "当前没有包草稿"
     lines = ["包草稿列表："]
     for d in drafts:
+        items = _gap_items_from_texts(d.get("gaps") or [])
+        blocking = sum(1 for x in items if x["severity"] == "blocking")
         lines.append(
             f"- {d['draft_id']}「{d.get('name')}」[{d.get('status')}] "
             f"by {d.get('created_by')}"
             + (f" [更新 {d.get('update_of')}]" if d.get("update_of") else "")
-            + (f" gaps={len(d.get('gaps') or [])}" if d.get("gaps") else ""))
+            + (f" gaps={len(items)}" if items else "")
+            + (f" blocking={blocking}" if blocking else ""))
     return "\n".join(lines)

@@ -294,7 +294,7 @@ async def draft_pack_from_doc(doc_path: str = "", doc_text: str = "",
 def edit_pack_draft(draft_id: str, spec_json: str) -> str:
     """编辑待确认包草稿的完整 spec JSON（仅创建人，v0.49.0）。
     spec_json 为 JSON 对象字符串；包名不可修改。保存后重跑 G1/G3/G4/G5，
-    模型部分未变时保留原 G2，变化时 G2 标 skipped。编辑不改变 gaps。"""
+    模型部分未变时保留原 G2，变化时 G2 标 skipped；缺口会随新 spec 重算。"""
     from . import pack_draft
     return pack_draft.edit_pack_draft(draft_id, spec_json)
 
@@ -312,12 +312,16 @@ def preview_pack_draft(draft_id: str) -> str:
     return pack_draft.preview_pack_draft(draft_id)
 
 
-async def confirm_pack_draft(draft_id: str) -> str:
+async def confirm_pack_draft(draft_id: str, acknowledged_gaps: str = "",
+                             reason: str = "") -> str:
     """确认包草稿并落包（危险操作：会在 packs/ 下写入可执行代码与配置，
     执行前需用户批准）。仅创建人可发起；批准后原子落盘并自动签名
-    （强制信任模式下），下一轮对话起挂载。"""
+    （强制信任模式下），下一轮对话起挂载。
+    acknowledged_gaps 为已逐项知悉的提示级缺口 ID（逗号分隔）；存在提示级
+    缺口时 reason 必填。阻断级缺口或门禁未通过时不能落包。"""
     from . import pack_draft
-    result = pack_draft.confirm_pack_draft(draft_id)
+    result = pack_draft.confirm_pack_draft(
+        draft_id, acknowledged_gaps, reason)
     if "已落包" in result or "已更新" in result:
         _reload_graph()  # 立即重建图，免重启生效
     return result
