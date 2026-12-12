@@ -661,6 +661,11 @@ def test_preview_gap_type_uses_chinese_label(drafts_dir, monkeypatch):
     assert "deferred_standard" not in text
 
 
+def test_gap_kind_label_falls_back_to_other():
+    assert pack_draft._gap_kind_label({"kind": "not_a_kind"}) == "其他"
+    assert pack_draft._gap_kind_label({}) == "其他"
+
+
 def test_confirm_blocked_by_gate_failure(drafts_dir, monkeypatch):
     draft_id = _make_draft(monkeypatch)
     draft = pack_draft._load_draft(draft_id)
@@ -725,6 +730,15 @@ def test_console_renders_gap_tabs_and_confirm_dialog():
         "packDraftGapKindLabel", "gap-type", "未量化标准",
     ):
         assert marker in html, marker
+    list_start = html.index("function renderPackDrafts")
+    list_end = html.index("async function showPackDraftDetail")
+    list_body = html[list_start:list_end]
+    assert "packDraftGapItems(d)" in list_body
+    assert "packDraftGapKindLabel" in list_body
+    label_start = html.index("function packDraftGapKindLabel")
+    label_end = html.index("function packDraftGapBadge")
+    label_body = html[label_start:label_end]
+    assert "|| '其他'" in label_body
 
 
 # ---------------------------------------------------------------- v0.49.0

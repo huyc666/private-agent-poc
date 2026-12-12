@@ -2830,8 +2830,13 @@ function renderPackDrafts(rows) {
   for (const d of rows) {
     const pill = packDraftStatusPill(d.status);
     const gaps = Array.isArray(d.gaps) ? d.gaps.length : 0;
-    const items = Array.isArray(d.gap_items) ? d.gap_items : [];
+    const items = packDraftGapItems(d);
     const blocking = items.filter(x => x.severity === 'blocking').length;
+    const kindLabels = [...new Set(items.map(packDraftGapKindLabel))];
+    const kindText = kindLabels.length
+      ? ` · ${kindLabels.slice(0, 2).join('、')}`
+        + (kindLabels.length > 2 ? ` 等 ${kindLabels.length} 类` : '')
+      : '';
     const metrics = d.metrics || {};
     const tr = document.createElement('tr');
     tr.innerHTML =
@@ -2840,7 +2845,7 @@ function renderPackDrafts(rows) {
       `<td>${esc(d.created_by || '—')}</td>` +
       `<td><span class="pill ${pill.cls}">${esc(pill.text)}</span></td>` +
       `<td class="nowrap">${packDraftDuration(metrics.elapsed_ms)}</td>` +
-      `<td>${gaps ? `<span class="muted">${gaps} 项`
+      `<td>${gaps ? `<span class="muted">${gaps} 项${kindText}`
         + `${blocking ? ` · 阻断 ${blocking}` : ''}</span>` : '—'}</td>` +
       `<td class="nowrap">${fmtTime(d.created_ts)}</td>` +
       `<td><div class="ops">` +
