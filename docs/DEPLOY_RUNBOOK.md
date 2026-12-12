@@ -200,4 +200,4 @@ kill $(pgrep -f "server/main.py")
 - **备份**：`data/`（state.db、usage.db 所在运行时目录）、PostgreSQL 数据卷
 - **密钥轮换**：换 `PACK_SIGNING_KEY` 后必须 `tools/sign_pack.py --all` 重签
 - **用户轮换**：`manage_users.py rotate <用户名> --days N`，旧 Key 立即失效
-- **水平扩展**：前置负载均衡 + 多副本 Agent（状态已外置，见 CONCURRENCY.md 第六节）
+- **水平扩展**：前置负载均衡 + 多节点 Agent（状态已外置，见 CONCURRENCY.md 第六节）

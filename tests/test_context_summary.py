@@ -1,4 +1,4 @@
-"""v0.59.0：上下文压缩摘要跨副本持久化。"""
+"""v0.59.0：上下文压缩摘要跨节点持久化。"""
 import asyncio
 import sqlite3
 from types import SimpleNamespace
@@ -76,7 +76,7 @@ def test_prepare_compaction_loads_persisted_summary(monkeypatch):
     _patch_ctx(monkeypatch)
     sid = "s-replica"
     msgs = [HumanMessage("数" * 40) for _ in range(6)]
-    assert context_summary.save(sid, "另一副本的摘要", 5) is True
+    assert context_summary.save(sid, "另一节点的摘要", 5) is True
     agent._compact_cache.pop(sid, None)
     llm = _FakeLLM("不该重摘")
     STATE.agent = _FakeAgent(msgs)
@@ -86,7 +86,7 @@ def test_prepare_compaction_loads_persisted_summary(monkeypatch):
     finally:
         STATE.agent = None
         STATE.llm = None
-    assert agent._compact_cache[sid] == {"summary": "另一副本的摘要", "count": 5}
+    assert agent._compact_cache[sid] == {"summary": "另一节点的摘要", "count": 5}
     assert llm.calls == 0
 
 

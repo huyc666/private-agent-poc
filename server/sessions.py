@@ -9,7 +9,7 @@
   checkpointer 丢了模型失忆，但对话记录仍完整可查。
 
 存储与 usage.py 同款模式：每次操作独立连接 + threading.Lock，
-私有化部署零额外组件；生产跨机多副本须替换为 Postgres——SQLite 的
+私有化部署零额外组件；生产跨机多节点须替换为 Postgres——SQLite 的
 WAL + busy_timeout 只支持同机多进程共享同一库文件，不适合网络共享存储。
 """
 import json

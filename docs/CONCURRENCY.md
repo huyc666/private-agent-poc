@@ -68,9 +68,9 @@ chat 在并发 50 时延迟仍随并发近线性增长，原因是 Mock 模式�
 
 | 层 | 扩展手段 | 现状 |
 |---|---|---|
-| 接入层 | Nginx/网关负载均衡到多个 Agent 副本 | 网关模式已支持（SSO 头、LiteLLM） |
-| Agent 进程 | uvicorn `--workers N` 或多副本容器 | 会话/审批/用量可设置 `STATE_BACKEND`/`USAGE_BACKEND=postgres` 共享，上下文在 checkpointer（memory→postgres 已预留） |
-| 模型层 | vLLM 本身做 continuous batching；多副本走 LiteLLM 负载均衡 | ✅ LiteLLM 网关已支持 |
+| 接入层 | Nginx/网关负载均衡到多个 Agent 节点 | 网关模式已支持（SSO 头、LiteLLM） |
+| Agent 进程 | uvicorn `--workers N` 或多节点容器 | 会话/审批/用量可设置 `STATE_BACKEND`/`USAGE_BACKEND=postgres` 共享，上下文在 checkpointer（memory→postgres 已预留） |
+| 模型层 | vLLM 本身做 continuous batching；多节点走 LiteLLM 负载均衡 | ✅ LiteLLM 网关已支持 |
 | 共享状态 | SQLite → PostgreSQL（v0.18.0 已交付适配与迁移 CLI） | PostgreSQL 16 门控与双进程会话/审批互通已验收；跨机部署前仍应在该环境复跑门控 |
 
 **上线前复验**：在目标部署环境设置 `RUN_PG_TESTS=1` 运行
@@ -96,8 +96,8 @@ python tools/load_test.py --scenario session  # 同会话并发（串行化验�
 
 | 层 | 实现 | 并发结论 |
 |---|---|---|
-| 展示层（会话记录） | 默认 SQLite `state.db`；生产可 `STATE_BACKEND=postgres` | 单机低量级保持零组件；跨机多副本切换 PostgreSQL 共享状态 |
-| 上下文层（模型记忆） | LangGraph checkpointer（memory / postgres） | **memory 模式不是吞吐瓶颈，但锁死多副本扩展**（各副本记忆不共享、重启即丢）；生产必须切 postgres（清单已列），代价是每步检查点写放大，靠连接池调优与上下文截断消化 |
+| 展示层（会话记录） | 默认 SQLite `state.db`；生产可 `STATE_BACKEND=postgres` | 单机低量级保持零组件；跨机多节点切换 PostgreSQL 共享状态 |
+| 上下文层（模型记忆） | LangGraph checkpointer（memory / postgres） | **memory 模式不是吞吐瓶颈，但锁死多节点扩展**（各节点记忆不共享、重启即丢）；生产必须切 postgres（清单已列），代价是每步检查点写放大，靠连接池调优与上下文截断消化 |
 
 同会话并发（API 调用方并行打同一 session_id）曾会导致 checkpointer
 状态写冲突与记录交错——**v0.16.4 已加固**：整轮对话在同会话 asyncio 锁内执行，
@@ -106,10 +106,10 @@ python tools/load_test.py --scenario session  # 同会话并发（串行化验�
 
 ## 八·五、跨进程串行化（v0.17.1 补充）
 
-v0.16.4 的 asyncio 锁只在单进程内生效，多副本部署时同会话并发仍会跨进程交错。
+v0.16.4 的 asyncio 锁只在单进程内生效，多节点部署时同会话并发仍会跨进程交错。
 v0.17.1 落地**分布式租约锁**（`server/session_lock.py`，STATE_DB 后端）：
 
-- chat 流「进程内 asyncio 锁 + 跨进程租约」双重互斥，多副本共享 STATE_DB 时
+- chat 流「进程内 asyncio 锁 + 跨进程租约」双重互斥，多节点共享 STATE_DB 时
   同会话并发请求真正排队（租约 + 心跳续约，持有进程崩溃后租约到期自动被接管）；
 - 租约被其他进程接管时本进程心跳打印「租约已被接管」日志并停止续约（v0.17.3）；
   **v0.17.5 起进一步中止本轮对话**——继续跑等于两进程同时推进同一会话（互斥失效、
@@ -125,5 +125,5 @@ v0.17.1 落地**分布式租约锁**（`server/session_lock.py`，STATE_DB 后�
   长任务处于「approved 且未标记」的正常中间态，不再被误标 abandoned；
 
 注意：SQLite 的 WAL + busy_timeout 只保证**同机多进程**共享同一库文件；
-跨机多副本须设置 `STATE_BACKEND=postgres`、`USAGE_BACKEND=postgres`
+跨机多节点须设置 `STATE_BACKEND=postgres`、`USAGE_BACKEND=postgres`
 （见 PRODUCTION.md 第六节）。

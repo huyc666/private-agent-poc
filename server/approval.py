@@ -41,7 +41,7 @@ APPROVAL_TIMEOUT = int(config.APPROVAL_RESUME_TIMEOUT)
 POLL_INTERVAL = 0.4     # 等待方轮询数据库的间隔（跨进程协作的代价上限）
 
 # 本进程标识（hostname:pid）：审批记录的创建者，即负责等待并 resume 图的 worker。
-# 单副本 MemorySaver 下 resume 只能由创建它的进程完成（README 已声明），
+# 单节点 MemorySaver 下 resume 只能由创建它的进程完成（README 已声明），
 # 该标识用于审计定位「批准了但没人执行」是哪台机哪个进程的责任。
 WORKER_ID = f"{socket.gethostname()}:{os.getpid()}"
 

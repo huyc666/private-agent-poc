@@ -164,7 +164,7 @@ python tools/preflight.py --json          # 机器可读，供 CI 消费
 | 沙箱 | `sandbox.reachable` `sandbox.auth` `sandbox.exec_mode` `sandbox.deps` | `/health` 可达；未带令牌调 `/run` 被拒；`CUSTOM_TOOLS_EXEC=sandbox`；包依赖在沙箱内齐全 |
 | 连接器 | `connectors.inbound_secret` `connectors.outbound_url` | 启用入站的连接器都配了密钥；出站 URL 为 http/https |
 | 目录 | `ldap.tls` `ldap.config` `ldap.tls_validate` | LDAP 必须是 ldaps；配置完整；生产不建议关证书校验 |
-| 数据库 | `db.state_backend` `db.checkpointer` `db.reachable` | 多副本必须 postgres；checkpointer 与部署形态匹配；能连上 |
+| 数据库 | `db.state_backend` `db.checkpointer` `db.reachable` | 多节点必须 postgres；checkpointer 与部署形态匹配；能连上 |
 | 日志 | `logs.file_enabled` `logs.dir_writable` `logs.retention` | 文件日志开启、目录可写、保留天数合理 |
 | 存储 | `paths.data` | `data/` 可写（会话/审批/审计/用量） |
 
@@ -211,7 +211,7 @@ admin 专属，结果结构同 CLI，并写审计 `action="生产自检"`。
   对话中启用（挂审批）
 - **连接器变更**：改 `connectors/*.json` 的 `enabled` 后下一轮对话自动热加载，
   无需重启；入站密钥变更需重启 Agent
-- **多副本扩展**（用户量增长时）：设置 `STATE_BACKEND=postgres`、
+- **多节点扩展**（用户量增长时）：设置 `STATE_BACKEND=postgres`、
   `USAGE_BACKEND=postgres` 并配置对应 URL；SQLite 的 WAL+busy_timeout 只支持
   同机多进程，PostgreSQL 才能跨机共享状态。切换前用
   `tools/migrate_db.py --state-source data/state.db --usage-source data/usage.db

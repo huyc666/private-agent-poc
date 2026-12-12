@@ -237,7 +237,7 @@ except OSError as e:
 def _migrate_legacy_db(name: str) -> None:
     """把根目录遗留的 <name>（及 -wal/-shm 伴生文件）迁入 data/。
     仅默认路径（env 未显式配置）时调用；幂等：源不存在直接跳过，data/ 已有
-    同名库则不覆盖（视为重启残留的旧副本，以 data/ 现役库为准）；跨进程并发
+    同名库则不覆盖（视为重启残留的旧库，以 data/ 现役库为准）；跨进程并发
     启动竞态吞异常，失败重试 3 次后放弃并 WARNING（不阻断启动，需人工迁移）。"""
     import time
 
@@ -317,7 +317,7 @@ CONNECTOR_MAX_BYTES = int(os.environ.get("CONNECTOR_MAX_BYTES", "65536"))
 
 # ---- 会话与审批持久化（P2 无状态化：重启不丢、同机多进程可协作）----
 # 对话记录（sessions.py）与审批记录（approval.py）共用一个 SQLite 库；
-# WAL + busy_timeout 支持同机多进程共享同一库文件；跨机多副本须替换为 Postgres
+# WAL + busy_timeout 支持同机多进程共享同一库文件；跨机多节点须替换为 Postgres
 # （SQLite 不适合网络共享存储）。
 STATE_DB = os.environ.get("STATE_DB", str(_DATA_DIR / "state.db"))
 STATE_BACKEND = os.environ.get("STATE_BACKEND", "sqlite").lower()

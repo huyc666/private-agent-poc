@@ -519,7 +519,7 @@ def _check_db_state_backend(network: bool) -> dict:
         return _pass("db.state_backend", "数据库", "warn", "业务状态库使用 Postgres")
     return _warn("db.state_backend", "数据库", "业务状态库使用单机 SQLite",
                  f"STATE_BACKEND={config.STATE_BACKEND}",
-                 "跨机多副本部署需切 Postgres")
+                 "跨机多节点部署需切 Postgres")
 
 
 def _check_db_checkpointer(network: bool) -> dict:

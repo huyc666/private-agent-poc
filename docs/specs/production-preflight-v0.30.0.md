@@ -103,7 +103,7 @@ server.preflight.run(checks=None, network=True)
 | `ldap.tls` | fail | `LDAP_ENABLED` 且 URL 为 `ldap://` 且未启用 TLS 校验 | PLAN 7.2 §2.3 |
 | `ldap.config` | fail | `LDAP_ENABLED` 但 BASE_DN / BIND_DN / BIND_PASSWORD 缺失，或自定义 filter 缺 `{username}` | PLAN 7.2 |
 | `ldap.tls_validate` | warn | `LDAP_TLS_VALIDATE=false` | 自签证书仅测试 |
-| `db.state_backend` | warn | 单机 SQLite（跨机多副本需 postgres） | v0.18.0 |
+| `db.state_backend` | warn | 单机 SQLite（跨机多节点需 postgres） | v0.18.0 |
 | `db.checkpointer` | fail | `CHECKPOINTER=memory`（重启丢会话现场） | — |
 | `db.reachable` | fail | `STATE_BACKEND=postgres` 但连接失败（`--skip-network` 时 skip） | v0.18.0 |
 | `logs.file_enabled` | fail | `LOG_FILE_ENABLED` 为假 | PLAN 6.9 |

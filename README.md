@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.59.2**（2026-12-12）
+**版本：v0.60.0**（2026-12-12）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -11,6 +11,8 @@
 - **跑得动**：把一份制度文档（如《办公用品采购与报销制度》）丢给平台，它读懂语义后自动生成一条可执行的办公流程——谁申请、谁审批、谁执行、谁审核，角色和步骤都从制度原文中来；流程上线后，各角色在自己的对话里收待办、批申请、看流程图，全程留痕。重复性工作（周报汇总、调研、材料整理）也可沉淀为流程一键复用；支持定时自动执行、上传文件自动触发。
 - **管得住**：敏感操作须人工审批，发起人不能自批；文件按账号隔离；管理员因运维需要查看你的会话时，你会收到通知；所有关键操作留审计记录。
 - **算得清**：按人、按任务、按会话统计模型用量与花费，部门成本可分摊；管理员在控制台管理账号、权限与记忆。
+- **撑得住**：共享 PostgreSQL 下可运行多个服务节点，同一会话跨节点有序处理；节点故障可接管，压缩摘要与关键状态不丢，支持滚动升级和按需扩容。
+- **随时用**：PC 端与移动端功能同步，同一账号在办公室和外出途中看到一致的会话、流程待办、审批与记忆；移动端只针对窄屏重排，不裁剪核心能力。
 - **可生长**：行业知识和工具打包成「能力包」按需安装，签名防篡改；对话中就能创建新工具、新技能，平台随业务生长。
 
 技术栈（供研发参考）：vLLM + LangGraph（Agent 循环与多角色编排）+ MCP（工具协议）+ FastAPI（SSE 流式）+ SQLite/PostgreSQL 双后端 + 代码沙箱 + Langfuse 观测。
@@ -23,11 +25,13 @@
 
 ## 版本记录
 
+- **v0.60.0**：整库宕机降级与恢复（spec：docs/specs/reliability-v0.60.md）——PostgreSQL 运行期不可用时统一抛 `DatabaseUnavailable`，连接池与 Postgres checkpointer 均启用连接检查；`/api/health` 始终 200 并返回 `degraded`，对话开流前返回 503、开流后以 `code=database_unavailable` 的 SSE error 收尾；租约心跳跨断库存活，恢复后无需重启应用。新增 12 个用例，全量 **1691 passed / 29 skipped**。
+
 - **v0.59.2**：PG 迁移与门控收口（spec：docs/specs/pg-migration-v0.59.2.md）——迁移工具补齐 `user_memories`、`session_notifications`、`context_summaries` 三张后加状态表，来源映射与 `db.PG_TABLES` 的 17 张表一一对应；迁移前校验映射漂移，新增未归类表或残留旧表即 fail-closed；旧 SQLite 缺少三张后加表时按可选表跳过、目标表保持空表，源库存在时完整复制，基础 12 张状态表与 2 张用量表仍强制存在。同步修正记忆 schema 用例使用带连接参数的 `ensure_postgres_schema`，PG schema 清单与迁移样本扩到 17 张。真实 PG 门控 46 passed；新增 4 个用例，全量 **1679 passed / 29 skipped**。
 
-- **v0.59.1**：两副本实测与 PostgreSQL 删除修复（spec：docs/specs/context-summary-persistence-v0.59.0.md §6）——在共享 PostgreSQL 与 Postgres checkpointer 上启动两个真实副本，验证请求漂移后的摘要续接、流中途删除竞态与摘要存储故障降级。实测发现 PG 分支 `mark_deleted` 的 INSERT 只有 3 个占位符却绑定 4 个参数，真实 PG 删除会抛 `ProgrammingError` 并返回 500；修复为 `VALUES (?,?,?,?,0)`，新插入即写 tombstone，并补 PG 分支参数绑定用例。实测：副本 A 生成摘要并写穿，副本 B 首次请求即恢复「摘要 + 近期窗口」；删除竞态下流式回复被丢弃、消息与摘要均清空；摘要表不可用时对话正常回退进程内缓存。新增 1 个用例，全量 **1676 passed / 28 skipped**。
+- **v0.59.1**：两节点实测与 PostgreSQL 删除修复（spec：docs/specs/context-summary-persistence-v0.59.0.md §6）——在共享 PostgreSQL 与 Postgres checkpointer 上启动两个真实节点，验证请求漂移后的摘要续接、流中途删除竞态与摘要存储故障降级。实测发现 PG 分支 `mark_deleted` 的 INSERT 只有 3 个占位符却绑定 4 个参数，真实 PG 删除会抛 `ProgrammingError` 并返回 500；修复为 `VALUES (?,?,?,?,0)`，新插入即写 tombstone，并补 PG 分支参数绑定用例。实测：节点 A 生成摘要并写穿，节点 B 首次请求即恢复「摘要 + 近期窗口」；删除竞态下流式回复被丢弃、消息与摘要均清空；摘要表不可用时对话正常回退进程内缓存。新增 1 个用例，全量 **1676 passed / 28 skipped**。
 
-- **v0.59.0**：多副本会话上下文一致性（spec：docs/specs/context-summary-persistence-v0.59.0.md）——把原先只存在于 `server/agent.py` 进程内 `_compact_cache` 的滚动压缩摘要落库到 STATE_DB：新增 `context_summaries` 表与 `server/context_summary.py`，摘要绑定会话 `generation`，读取过滤 tombstone 与旧版本，写入前校验同代际，删除会话时物理清理；请求漂移到另一副本后可恢复「摘要 + 近期窗口」，DB 故障仍回退进程内缓存/纯窗口模式，不阻断对话。新增 5 个用例，全量 **1675 passed / 28 skipped**。
+- **v0.59.0**：多节点会话上下文一致性（spec：docs/specs/context-summary-persistence-v0.59.0.md）——把原先只存在于 `server/agent.py` 进程内 `_compact_cache` 的滚动压缩摘要落库到 STATE_DB：新增 `context_summaries` 表与 `server/context_summary.py`，摘要绑定会话 `generation`，读取过滤 tombstone 与旧版本，写入前校验同代际，删除会话时物理清理；请求漂移到另一节点后可恢复「摘要 + 近期窗口」，DB 故障仍回退进程内缓存/纯窗口模式，不阻断对话。新增 5 个用例，全量 **1675 passed / 28 skipped**。
 
 - **v0.58.1**：缺口类型中文化（spec：docs/specs/pack-draft-v0.58.1.md）——缺口类型在草稿 JSON、API 与代码中继续使用 `kind` 英文机器码，用户界面与对话预览统一映射为中文：控制台缺口列表显示「阻断/提示 + 中文类型」，确认弹窗逐项显示「【中文类型】缺口原文」，对话预览显示「[提示 · 未量化标准]」；未知类型显示「其他」，不把英文机器码透传给用户。新增 1 个用例，定向 105 passed，全量 **1670 passed / 28 skipped**。
 
@@ -213,7 +217,7 @@
 ![架构图](docs/architecture.png)
 
 ```
-浏览器 (web/index.html, 零 CDN 依赖，可断网运行)
+PC / 移动端浏览器 (web/index.html，同一套工作台与能力，零 CDN 依赖，可断网运行)
    │  SSE 流式
    ▼
 FastAPI 服务 (server/main.py)
@@ -226,6 +230,9 @@ LangGraph ReAct Agent (server/agent.py)  ← 通用内核：不含任何领域�
 + 自定义工具 + 领域包       (docker/docker-compose.yml,
 (packs/ 可插拔领域能力)      Qwen 27B + hermes 工具解析)
 ```
+
+> 生产环境可将 FastAPI 服务扩展为多个节点，共享 PostgreSQL 保存会话、审批、
+> 摘要与检查点；同一会话跨节点有序处理，节点故障可接管，支持滚动升级与按需扩容。
 
 ## 目录结构
 
@@ -243,7 +250,7 @@ agent-poc/
 │   ├── custom_tools.py    # 自定义工具注册中心（校验/落盘/热加载；含沙箱/本地构建器，领域包复用）
 │   ├── skills.py          # Skills 注册中心（内核 skills/ + 领域包 skills 多源合并）
 │   ├── sessions.py        # 会话历史持久化（SQLite/STATE_DB，重启不丢，v0.13.0）
-│   ├── session_lock.py    # 跨进程会话租约锁（STATE_DB 后端，多副本同会话串行化，v0.17.1）
+│   ├── session_lock.py    # 跨进程会话租约锁（STATE_DB 后端，多节点同会话串行化，v0.17.1）
 │   ├── multi_agent.py     # 多 Agent 编排子图（拆题 → Send 并行 → 汇总，v0.6.0；v0.17.19 起通用化）
 │   ├── approval.py        # 审批中心（DB 持久化 + 状态机 + 审批门 require_approval，v0.13.0）
 │   ├── auth.py            # API 认证与多用户（双轨凭据/角色/ACL/SSO 身份头，v0.14.0–v0.16.0）
@@ -717,6 +724,7 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 - ✅ 检索问答出处标注（v0.17.25）：出处卡片细化到具体位置并点击定位原文（PDF 跳页、Word 还原排版定位段落、Excel/PPT/文本定位片段）；多库并联检索合并作答、出处按库合并列出；出处由系统在检索结果中直接生成、不经过模型转写（门控真模型端到端实测通过）
 - ✅ 制度文档语义生成办公流程（v0.24.0 端到端实测）：上传《办公用品采购与报销制度》→ 模型读懂语义生成流程草稿（4 类角色 5 个步骤 + 汇总）→ 人工确认启用 → 对话中发起采购实例 → 申请人提交、部门主管审批、采购员执行、财务审核各在自己的待办里处理（驳回即终止、全程留痕）→ 流程图实时展示各节点状态与意见；角色由制度内容决定，不套固定模板
 - ✅ 企业连接器双向交互（v0.26.0 端到端实测）：写一个 JSON 接入 im-notify（HTTP）与 db-query（MCP 只读子进程）→ 对话中模型自主调用出站工具（IM 桩收到通知体、只读查询返回 5 行表格）→ 外部系统 HMAC 签名 POST 入站 webhook → 触发一轮真实模型对话 → 回调带 X-PAP-Connector-Event: reply 送达；改 enabled 后免重启热加载，RBAC/审批/审计与领域包同口径
+- ✅ 企业级多节点高可用（v0.59.1 端到端实测）：共享 PostgreSQL 与 Postgres checkpointer 下，请求漂移到另一节点可恢复「压缩摘要 + 近期窗口」；流式中途删除会丢弃旧回复并清空消息与摘要；摘要存储故障时自动回退进程内缓存，不阻断对话
 - ✅ 自动化测试体系：pytest 离线用例 485 个（无需真实模型/外网即可运行）+ 真实链路集成用例 14 个（环境开关门控启用），核心安全模块分支覆盖 95–100%
 
 **新机器部署请直接看 [DEPLOYMENT.md](docs/DEPLOYMENT.md)（POC 部署手册）。** 生产上机另有 [PRODUCTION.md](docs/PRODUCTION.md)（生产部署清单 + 验收用例）。
@@ -735,7 +743,7 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 10. ~~平台包~~：第四期已交付 ✅（能力分层：内核只留运行时管理工具，跨领域通用能力为 `platform: true` 平台包（始终启用、不可禁用、优先加载），领域包对话式插拔；时间/计算已迁为 `core-utils` 示范）
 11. ~~Token 计量~~：已交付 ✅（用户/任务/会话三维度，默认 SQLite / 可切 PostgreSQL，`/api/usage` 聚合与前端展示）
 12. ~~API 认证与多用户~~：已交付 ✅（v0.14.0–v0.16.0：pak- API Key + pat- 登录令牌双轨凭据、三级角色 user/approver/admin、资源级 ACL、SSO 身份头 + 受信代理校验）
-13. ~~服务无状态化~~：已交付 ✅（v0.13.0 会话/审批迁 SQLite 重启不丢；v0.17.1 跨进程会话租约锁，多副本同会话真正串行化）
+13. ~~服务无状态化~~：已交付 ✅（v0.13.0 会话/审批迁 SQLite 重启不丢；v0.17.1 跨进程会话租约锁，多节点同会话真正串行化）
 14. ~~包签名/来源校验~~：已交付 ✅（v0.13.0 HMAC-SHA256 内容签名，`PACK_SIGNING_KEY` 强制模式下未签名/篡改整包 fail-closed 不加载）
 15. ~~权限体系收尾~~：已交付 ✅（v0.17.9 审批决议权分离与专属技能、v0.17.12 专属自定义工具域、v0.17.18 包级 RBAC、v0.17.26 角色+部门双维度（知识库部门隔离）；v0.17.11 账号部门维度为上游前置）
 16. ~~计量运营能力~~：已交付 ✅（v0.17.20 模型单价金额化、v0.17.21 部门成本报表 + CSV 导出、v0.17.22 run 健康度、v0.17.23 计量加固）

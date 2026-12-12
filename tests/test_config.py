@@ -125,7 +125,7 @@ def test_migrate_legacy_db_noop_when_absent(tmp_path, monkeypatch):
 
 
 def test_migrate_legacy_db_never_overwrites_existing(tmp_path, monkeypatch):
-    """data/ 已有现役库时不覆盖（根目录残留视为重启旧副本，等人工核对）。"""
+    """data/ 已有现役库时不覆盖（根目录残留视为重启旧库，等人工核对）。"""
     monkeypatch.setattr(config, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(config, "_DATA_DIR", tmp_path / "data")
     d = tmp_path / "data"
