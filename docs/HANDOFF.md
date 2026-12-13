@@ -5,9 +5,8 @@
 ## 1. 现状
 
 - 版本：**v0.62**（2026-12-13），遗留匿名会话归属收紧与显式认领。
-- 分支：`local/domain-packs`。v0.61 已提交为 `a6a7b5e`；v0.62 改动**尚未提交**，
-  工作区包含 5 个服务端文件、2 个前端文件、1 个测试修改、1 个新测试、
-  1 个新 spec 及 SECURITY/HANDOFF 文档更新。
+- 分支：`local/domain-packs`。v0.61 已提交为 `a6a7b5e`；v0.62 已提交为
+  `301be76`（12 个文件，1151 insertions / 140 deletions）。
 - 公开基线：`master` 为 `4bdea83`（v0.61）；`local/domain-packs` 永不推送。
 - 开发服务：`http://127.0.0.1:7100` 当前未监听；如需手工验收，先启动服务。
 - 全量回归已通过：**2126 passed / 30 skipped / 4 warnings**（718.35s）。
@@ -54,7 +53,8 @@ Spec：`docs/specs/session-claim-v0.62.md`
 
 ## 4. 待办
 
-- v0.62 尚未提交；提交前先审查 `git diff` 与敏感文件范围，再本地提交。
+- 下一项：PLAN 9.2「多节点调度与滚动升级安全」。先评审
+  `docs/specs/multi-node-scheduling-v0.63.md`，批准后再红测试与实现。
 - 已知边界：认领后不提供改派 API；丢失会话 ID 且无本地指针的普通用户需
   admin 定位后代认领。
 
@@ -83,12 +83,13 @@ Get-NetTCPConnection -LocalPort 7100 -State Listen
 kiri ps
 ```
 
-预期：分支 `local/domain-packs`；v0.62 改动未提交；7100 可能未启动；
+预期：分支 `local/domain-packs`；工作区干净；7100 可能未启动；
 本地 PostgreSQL/验收容器按需检查。
 
 ## 7. 续接提示
 
 ```text
-先读 docs/HANDOFF.md。v0.62 已实现并通过全量回归 2124 passed / 30 skipped，
-当前改动尚未提交。下一步审查 diff 后本地提交；local/domain-packs 永不推送。
+先读 docs/HANDOFF.md。v0.62 已提交为 301be76 并通过全量回归
+2126 passed / 30 skipped；工作区应干净。下一步评审 9.2 spec
+（docs/specs/multi-node-scheduling-v0.63.md）；local/domain-packs 永不推送。
 ```
