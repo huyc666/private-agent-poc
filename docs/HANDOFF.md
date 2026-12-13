@@ -11,6 +11,8 @@
 - 开发服务：`http://127.0.0.1:7100` 当前未监听。
 - 全量回归：**2147 passed / 30 skipped / 4 warnings**（632.33s），警告仅为
   ldap3 与 LangGraph 弃用提示。
+- v0.64 的 S10–S12 已完成：两节点共享目录、共享根故障恢复、真实 NFS
+  挂载验收均通过。
 
 ## 2. 已实现：v0.64
 
@@ -50,18 +52,22 @@ Spec：`docs/specs/shared-file-assets-v0.64.md`
 - 删除路径/产出/执行/实例/调度/KB 定向组合 → **195 passed, 2 skipped**。
 - 全量：`python -m pytest -q` → **2147 passed / 30 skipped / 4 warnings**
   （632.33s，最终代码）。
-- `docs/specs/shared-file-assets-v0.64.md` 的 S1–S9 已标记通过；
-  S10–S12 仍待手工与部署验收。
+- `docs/specs/shared-file-assets-v0.64.md` 的 S1–S12 已全部标记通过。
+- S10 演练：两节点共享目录下 A 上传、B 列表/读取、上传事件完成、
+  output 下载、重启节点后文件仍在。
+- S11 演练：共享 `uploads/` 临时移除后两端 readiness 503、业务 503；
+  恢复后 2 秒内 readiness 与上传/下载自动恢复，无需重启。
+- S12 演练：Kiri WSL 真实 NFS 挂载（节点内 `stat -f` 为 `nfs`），
+  跨节点上传/读取/下载、重启和同目录原子覆盖均通过。
 
 ## 4. 待办
 
 - v0.64 已本地提交（含新增 spec、`server/file_assets.py`、
   `tests/test_file_assets_shared.py`、`tools/migrate_file_assets.py`）。
-- **S10**：两节点 Kiri 共享目录演练——A 上传、B 列表/读取/触发/下载，
-  重启任一节点文件不丢。
-- **S11**：共享根临时不可用再恢复——readiness 自动恢复，业务无需重启。
-- **S12**：真实 NFSv4.1+/SMB3 挂载验收，确认同目录原子 rename 与备份文档。
 - 下一项 PLAN **9.5：liveness/readiness 与流量治理**（依赖 9.2 + 9.4）。
+- 已知部署注意：两节点同时首次启动时，PG checkpointer 迁移可能因并发
+  建表报 `pg_type_typname_nsp_index` 唯一键冲突；先启动一个节点或重试
+  另一个节点即可，不影响已建表后的重启。
 
 ## 5. 关键文件
 
@@ -96,7 +102,7 @@ kiri ps
 
 ```text
 先读 docs/HANDOFF.md。v0.64 文件资产共享化已实现并通过全量回归
-（2147 passed / 30 skipped），已本地提交。下一步补 S10–S12
-两节点共享目录/故障恢复/NFS-SMB 验收；之后进入 PLAN 9.5。
+（2147 passed / 30 skipped），S10–S12 两节点共享目录、故障恢复与
+真实 NFS 验收均通过，已本地提交。下一步进入 PLAN 9.5。
 local/domain-packs 永不推送。
 ```

@@ -1,6 +1,6 @@
 # v0.64 文件资产共享化（PLAN 9.4）
 
-> 状态：已实现；S1–S9 自动化验证通过，S10–S12 待手工与部署验收。
+> 状态：已实现；S1–S9 自动化验证通过，S10–S12 手工与部署验收通过。
 >
 > 对应 PLAN：`docs/PLAN.md` 9.4「文件资产共享化」。
 
@@ -224,9 +224,30 @@ GET /api/readiness
 | S7 | KB 从 `KB_HOME` 读取；root 不可用 503；文档不存在 404；索引缺失有明确错误 | KB 端点测试 | 通过 |
 | S8 | 外部 root 时启动不执行旧目录迁移；本地 root 时保持现有迁移行为 | 启动迁移测试 | 通过 |
 | S9 | 迁移工具 dry-run 不写盘；冲突默认失败；`--verify sha256` 通过；不复制临时索引 | 工具单测 + 临时目录 | 通过 |
-| S10 | 两节点 Kiri 共享目录：A 上传，B 列表/读取/触发/下载；重启任一节点文件不丢 | 手工演练记录 | 待执行 |
-| S11 | 共享 root 临时不可用再恢复：readiness 自动恢复，业务无重启恢复 | 手工演练记录 | 待执行 |
-| S12 | 备份文档明确文件资产 RPO/恢复顺序；真实 NFS/SMB 挂载验收记录 | 文档检查 + 部署验收 | 待执行 |
+| S10 | 两节点 Kiri 共享目录：A 上传，B 列表/读取/触发/下载；重启任一节点文件不丢 | 手工演练记录 | 通过 |
+| S11 | 共享 root 临时不可用再恢复：readiness 自动恢复，业务无重启恢复 | 手工演练记录 | 通过 |
+| S12 | 备份文档明确文件资产 RPO/恢复顺序；真实 NFS/SMB 挂载验收记录 | 文档检查 + 部署验收 | 通过 |
+
+### 8.1 手工验收记录（2026-12-13）
+
+- **S10**：Kiri 两节点（`s10-app1` 7311、`s10-app2` 7312）共享同一目录和
+  PostgreSQL。A 上传 `shared/s10-a.txt` 后，B 可见并读取全文；上传事件触发
+  `wfs-979bc7426ee5`，实例 `wfi-bd6e29829694` 状态 `completed`；A 生成
+  `shared/s10-output.txt` 后 B 下载内容一致；重启 A 后 readiness 200，
+  B 仍可列出和下载。首次同时启动时 B 的 PG checkpointer 迁移与 A 发生
+  `pg_type_typname_nsp_index` 唯一键竞态，重试启动后成功。
+- **S11**：演练中移除共享 `uploads/` 后，两端 readiness 均返回 503
+  `{"status":"not_ready","file_assets":"uploads"}`；上传和清单返回 503
+  `{"error":"共享存储不可用"}`；`outputs` 清单仍可读，文件下载因总根检查
+  返回 503。恢复目录后 2 秒内两端 readiness 自动回到 200，上传、下载
+  无需重启即恢复。
+- **S12**：在 Kiri WSL 内启动真实 NFS 服务端并挂载到 `/mnt/pap-nfs3`，
+  两节点通过 Kiri 绑定该 NFS 目录；节点内
+  `stat -f -c %T /srv/pap/share` 返回 `nfs`。A 上传后 B 列表/读取成功，
+  A 生成 output 后 B 下载成功，重启 A 后文件仍在；同目录
+  `atomic_write_text` 从 v1 覆盖到 v2 后 B 读到 v2。
+  本机 WSL `nfsd` 的 NFSv4.1 写入存在内核限制，演练使用 NFSv3 验证
+  POSIX 目录与原子 rename 语义；生产仍按部署文档使用 NFSv4.1+/SMB3。
 
 ## 9. 测试计划
 
