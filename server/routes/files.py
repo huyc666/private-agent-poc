@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from server import agent, audit, auth, config, skills
+from server import agent, audit, auth, config, file_assets, skills
 from server.webdeps import _acl_identity
 
 logger = logging.getLogger(__name__)
@@ -122,16 +122,31 @@ def _check_body_limit(request: Request) -> JSONResponse | None:
     return None
 
 
-def _scope_files(base: Path, scope: str | None) -> list[Path]:
+def _scope_files(prefix: str, scope: str | None) -> list[Path]:
     """列出文件域目录下的文件。scope=None 表示全局视图（遍历所有用户域）。"""
+    base = file_assets.accessible_root(prefix)
+    try:
+        base_resolved = base.resolve()
+    except OSError:
+        raise file_assets.AssetStorageError(prefix)
+
+    def _inside(path: Path) -> bool:
+        try:
+            return path.resolve().is_relative_to(base_resolved)
+        except OSError:
+            return False
+
     if scope is not None:
         d = base / scope
-        return [p for p in sorted(d.iterdir()) if p.is_file()] if d.is_dir() else []
+        if not d.is_dir() or not _inside(d):
+            return []
+        return [p for p in sorted(d.iterdir()) if p.is_file() and _inside(p)]
     out = []
     if base.is_dir():
         for d in sorted(base.iterdir()):
-            if d.is_dir():
-                out += [p for p in sorted(d.iterdir()) if p.is_file()]
+            if d.is_dir() and _inside(d):
+                out += [p for p in sorted(d.iterdir())
+                        if p.is_file() and _inside(p)]
     return out
 
 
@@ -167,12 +182,14 @@ async def upload_doc(request: Request, name: str = "") -> Any:
         else:
             text = data.decode("utf-8", errors="replace")
         scope = _user_scope(request)
-        scope_dir = config.UPLOADS_DIR / scope
-        scope_dir.mkdir(parents=True, exist_ok=True)
-        target = scope_dir / safe
-        if not target.resolve().is_relative_to(config.UPLOADS_DIR.resolve()):
+        try:
+            target = file_assets.logical_to_physical(
+                f"uploads/{scope}/{safe}", for_write=True)
+            file_assets.atomic_write_text(target, text)
+        except file_assets.AssetPathError:
             return JSONResponse({"error": "非法文件名"}, status_code=400)
-        target.write_text(text, encoding="utf-8")
+        except file_assets.AssetStorageError:
+            return JSONResponse(file_assets.unavailable_http_body(), status_code=503)
         ident = _acl_identity(request)
         audit.log(ident["username"] if ident else "", ident["role"] if ident else "",
                   "文件上传", target=safe)
@@ -205,21 +222,35 @@ async def download_output_file(request: Request, name: str) -> Any:
     rel = _safe_rel(name)
     if not rel:
         return JSONResponse({"error": "非法文件名"}, status_code=400)
+    statuses = file_assets.check_roots()
+    if any(statuses[p] != "ok" for p in ("uploads", "outputs")):
+        return JSONResponse(file_assets.unavailable_http_body(), status_code=503)
     if "/" not in rel:
         # 单段名：按请求身份路由到本域（开放模式=shared；链接含域前缀时走显式域）。
         # 旧版兼容：分域前的历史会话里链接不带域名，产出已迁入 shared/——
         # 全局视图身份本域未命中时回退 shared（user 角色不回退，保持隔离）
         scoped = f"{_user_scope(request)}/{rel}"
-        if (not (config.OUTPUTS_DIR / scoped).is_file()
-                and _global_file_view(request)
-                and (config.OUTPUTS_DIR / f"shared/{rel}").is_file()):
-            scoped = f"shared/{rel}"
+        try:
+            if (not file_assets.logical_to_physical(
+                    f"outputs/{scoped}").is_file()
+                    and _global_file_view(request)
+                    and file_assets.logical_to_physical(
+                        f"outputs/shared/{rel}").is_file()):
+                scoped = f"shared/{rel}"
+        except file_assets.AssetPathError:
+            return JSONResponse({"error": "非法文件名"}, status_code=400)
+        except file_assets.AssetStorageError:
+            return JSONResponse(file_assets.unavailable_http_body(), status_code=503)
         rel = scoped
     elif not _global_file_view(request):
         rel = f"{_user_scope(request)}/{Path(rel).name}"   # user 角色强制本域
-    target = config.OUTPUTS_DIR / rel
-    if (not target.resolve().is_relative_to(config.OUTPUTS_DIR.resolve())
-            or not target.is_file()):
+    try:
+        target = file_assets.logical_to_physical(f"outputs/{rel}")
+    except file_assets.AssetPathError:
+        return JSONResponse({"error": "非法文件名"}, status_code=400)
+    except file_assets.AssetStorageError:
+        return JSONResponse(file_assets.unavailable_http_body(), status_code=503)
+    if not target.is_file():
         return JSONResponse({"error": "文件不存在"}, status_code=404)
     fname = Path(rel).name
     if fname.endswith(".docx"):
@@ -240,12 +271,17 @@ async def uploads_list(request: Request) -> dict:
     approver/admin/开放模式列全部域（相对名带 <域>/ 前缀）。"""
     scope = None if _global_file_view(request) else _user_scope(request)
     items = []
-    for p in _scope_files(config.UPLOADS_DIR, scope):
+    try:
+        uploads = _scope_files("uploads", scope)
+    except file_assets.AssetStorageError:
+        return JSONResponse(file_assets.unavailable_http_body(), status_code=503)
+    root = file_assets.root_for("uploads")
+    for p in uploads:
         try:
             st = p.stat()
         except OSError:
             continue    # 清单遍历与删除竞态：跳过已消失条目
-        rel = f"{p.parent.name}/{p.name}" if p.parent != config.UPLOADS_DIR else p.name
+        rel = f"{p.parent.name}/{p.name}" if p.parent != root else p.name
         items.append({"name": rel, "size": st.st_size, "mtime": int(st.st_mtime)})
     return {"uploads": items}
 
@@ -257,12 +293,17 @@ async def outputs_list(request: Request) -> dict:
     只读：产出文件是交付物，不提供删除；下载仍走 GET /api/files/{name:path}。"""
     scope = None if _global_file_view(request) else _user_scope(request)
     items = []
-    for p in _scope_files(config.OUTPUTS_DIR, scope):
+    try:
+        outputs = _scope_files("outputs", scope)
+    except file_assets.AssetStorageError:
+        return JSONResponse(file_assets.unavailable_http_body(), status_code=503)
+    root = file_assets.root_for("outputs")
+    for p in outputs:
         try:
             st = p.stat()
         except OSError:
             continue    # 清单遍历与删除竞态：跳过已消失条目
-        rel = f"{p.parent.name}/{p.name}" if p.parent != config.OUTPUTS_DIR else p.name
+        rel = f"{p.parent.name}/{p.name}" if p.parent != root else p.name
         items.append({"name": rel, "size": st.st_size, "mtime": int(st.st_mtime)})
     return {"outputs": items}
 
@@ -316,9 +357,13 @@ async def upload_delete(request: Request, name: str) -> Any:
         rel = f"{_user_scope(request)}/{rel}"   # 单段名按请求身份路由到本域
     elif not _global_file_view(request):
         rel = f"{_user_scope(request)}/{Path(rel).name}"   # user 角色强制本域
-    target = config.UPLOADS_DIR / rel
-    if (not target.resolve().is_relative_to(config.UPLOADS_DIR.resolve())
-            or not target.is_file()):
+    try:
+        target = file_assets.logical_to_physical(f"uploads/{rel}")
+    except file_assets.AssetPathError:
+        return JSONResponse({"error": "非法文件名"}, status_code=400)
+    except file_assets.AssetStorageError:
+        return JSONResponse(file_assets.unavailable_http_body(), status_code=503)
+    if not target.is_file():
         return JSONResponse({"error": "文件不存在"}, status_code=404)
     target.unlink()
     ident = _acl_identity(request)

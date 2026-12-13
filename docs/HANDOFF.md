@@ -4,77 +4,80 @@
 
 ## 1. 现状
 
-- 版本：**v0.63**（2026-12-13），多节点调度与滚动升级安全。
-- 分支：`master`（公开基线），跟踪 `origin/master`。v0.62 为 `22a796a`，
-  v0.63 为 `0d476de`，两者均已提交。
-- 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
+- 版本：**v0.64**（2026-12-13），文件资产共享化。
+- 分支：`local/domain-packs`。v0.64 已实现、完成全量回归并**已本地提交**；
+  v0.63 已提交为 `2af9a20`，公开基线 `master` 已同步为 `9034d59`。
+  `local/domain-packs` 永不推送。
 - 开发服务：`http://127.0.0.1:7100` 当前未监听。
-- 全量回归：**2137 passed / 30 skipped / 4 warnings**（635.63s），警告仅为
+- 全量回归：**2147 passed / 30 skipped / 4 warnings**（632.33s），警告仅为
   ldap3 与 LangGraph 弃用提示。
 
-## 2. 已实现：v0.63
+## 2. 已实现：v0.64
 
-Spec：`docs/specs/multi-node-scheduling-v0.63.md`
+Spec：`docs/specs/shared-file-assets-v0.64.md`
 
-- 实例与租约：新增 `server/instance.py`，进程唯一 `INSTANCE_ID`、实例心跳
-  （10s / TTL 45s）、`cluster_instances`、`cluster_leases`、数据库时钟。
-- 调度领导者：`server/schedulers.py` 通过 `scheduler` 租约选出单领导者
-  （TTL 60s / 续约 20s），仅领导者执行 `process_due` 与周期恢复；上传事件
-  仍由所有节点即时认领。
-- 运行租约：`workflow_schedules` 增加 `running_owner` /
-  `running_heartbeat`（TTL 90s / 心跳 15s）；`workflow_trigger_attempts` 与
-  `workflow_instances` 增加 owner。过期接管同事务清除旧租约并标记旧实例
-  失败；旧 owner 心跳、步骤写入、终态写入均被 owner 条件阻断。
-- 启动/周期恢复：`recover_orphaned_runs` 只处理死亡实例拥有的记录；旧版
-  空 owner 记录（含无残留租约的 attempt）保留 3600s 宽限。启动不再全局
-  清理审批记录或调度租约。
-- 审批执行：`approvals.resume_heartbeat`（TTL 120s / 心跳 30s）；消息写回
-  前先原子占终态，租约丢失或终态被接管时旧 worker 不再写会话；正常停机
-  标记在途 resume 为「停机取消」。
-- 迁移：PostgreSQL 逻辑表 17→19；`tools/migrate_db.py` 将
-  `cluster_instances` / `cluster_leases` 列为瞬态表，不复制运行数据。
-- 文档：`docs/CONCURRENCY.md` 增加多节点恢复边界；
-  `docs/DEPLOYMENT.md` 增加步骤 5b（多节点前提、滚动升级、故障演练）。
+- 配置：`UPLOADS_DIR`、`OUTPUTS_DIR`、`KB_HOME` 支持环境变量与 `~` 展开；
+  未配置时分别保持 `TOOL_WORKSPACE/uploads`、`TOOL_WORKSPACE/outputs`、
+  项目根 `kb/`。
+- 资产寻址：新增 `server/file_assets.py`，统一 `uploads/`、`outputs/`、
+  `kb/` 逻辑路径校验；拒绝绝对路径、控制字符与目录穿越；外部根缺失
+  fail-closed，不把未挂载目录当成空目录。
+- 原子写：同目录临时文件 `.<name>.pap-tmp-<pid>-<uuid>` + `os.replace`，
+  失败清理；上传与产出不再直接覆盖目标文件。
+- 接入：`server/routes/files.py`、`server/tools_builtin.py`、
+  `server/orchestration.py`、`server/routes/kb.py` 均通过资产解析器访问
+  文件；原有用户域、ACL/RBAC、逻辑路径与下载链接保持不变。
+- 健康检查：新增免认证 `GET /api/readiness`，检查 State DB 与三个资产根；
+  200 返回 `{"status":"ready","file_assets":"ok"}`，503 返回首个异常根。
+  `/api/health` 增加 `file_assets` 字段，异常时降级。
+- 启动迁移：仅本地工作区内的 uploads/outputs 继续执行旧目录迁移；
+  外部共享根跳过并记录 INFO，避免误改共享数据。
+- 迁移工具：新增 `tools/migrate_file_assets.py`，支持
+  `--source-uploads/outputs/kb`、`--target-uploads/outputs/kb`、
+  `--dry-run`、`--verify sha256`、`--force`；默认冲突失败，不删除源。
+- KB：`server/kb_access.py` 改读 `KB_HOME`；`tools/build_kb.py` 支持
+  `--kb-home` 与环境变量，保留原位置参数用法。
+- 文档：`docs/DEPLOYMENT.md` 增加步骤 5c（共享目录、迁移、readiness）；
+  `docs/BACKUP_RESTORE.md` 增加文件资产 RPO/恢复顺序；
+  `README.md`、`.env.example` 增加三个目录变量。
 
 ## 3. 验证
 
-- 多节点/调度/审批定向：
-  `tests/test_multi_node_runtime.py` + `tests/test_workflow_schedules.py` +
-  `tests/test_approval_worker.py` + `tests/test_state_db_postgres.py`
-  → **105 passed, 7 skipped**。
-- PostgreSQL 门控/审批/工作流：
-  `tests/test_state_db_postgres.py` + `tests/test_approval.py` +
-  `tests/test_approval_worker.py` + `tests/test_workflow_instances.py`
-  → **65 passed, 7 skipped**。
-- 全量：`python -m pytest -q` → **2137 passed / 30 skipped / 4 warnings**
-  （635.63s）。
-- 新增红测试：`tests/test_multi_node_runtime.py` 覆盖实例判死、领导者租约、
-  运行租约接管、dead-owner 恢复、旧 owner 写栅栏、审批 resume 心跳。
-- M11/M12 两节点手工演练通过：本地 Kiri + postgres:16 + 两节点
-  `pap-replica:local` 共享同一 PostgreSQL。运行中重启非 leader 不影响在途
-  任务；优雅停 leader 后约 8.1 秒接任；`kill -9` 后 55 秒内不接管、约
-  60 秒判死恢复（实测 64.341 秒），旧实例/attempt 正确收尾且 trigger 未重复
-  执行；审批悬挂心跳超 TTL 后转 failed。细节见 `.runtime/m11/evidence.txt`。
+- 红测试：`tests/test_file_assets_shared.py` 首次 **8 failed, 2 passed**，
+  失败均对应预期缺口。
+- S1–S9：`tests/test_file_assets_shared.py` → **10 passed**。
+- 文件/健康/工具/编排/KB 定向组合 → **114 passed**。
+- 删除路径/产出/执行/实例/调度/KB 定向组合 → **195 passed, 2 skipped**。
+- 全量：`python -m pytest -q` → **2147 passed / 30 skipped / 4 warnings**
+  （632.33s，最终代码）。
+- `docs/specs/shared-file-assets-v0.64.md` 的 S1–S9 已标记通过；
+  S10–S12 仍待手工与部署验收。
 
 ## 4. 待办
 
-- 下一项 PLAN 9.3：PostgreSQL 备份/灾备；需另写 spec 后评审。
+- v0.64 已本地提交（含新增 spec、`server/file_assets.py`、
+  `tests/test_file_assets_shared.py`、`tools/migrate_file_assets.py`）。
+- **S10**：两节点 Kiri 共享目录演练——A 上传、B 列表/读取/触发/下载，
+  重启任一节点文件不丢。
+- **S11**：共享根临时不可用再恢复——readiness 自动恢复，业务无需重启。
+- **S12**：真实 NFSv4.1+/SMB3 挂载验收，确认同目录原子 rename 与备份文档。
+- 下一项 PLAN **9.5：liveness/readiness 与流量治理**（依赖 9.2 + 9.4）。
 
 ## 5. 关键文件
 
 ```text
-server/instance.py                        实例/领导者/租约与数据库时钟
-server/schedulers.py                      owner 运行租约、dead-owner 恢复、领导者循环
-server/orchestration.py                   实例 owner 与终态/步骤写栅栏
-server/approval.py                        resume 心跳、owner fence、过期重置
-server/approval_worker.py                 resume 心跳与终态先占后写
-server/main.py                            启动登记、恢复、fail-closed 与停机顺序
-server/db.py                              PostgreSQL DDL / 19 张逻辑表
-tools/migrate_db.py                       瞬态集群表不参与迁移复制
-tests/test_multi_node_runtime.py          M1–M8 核心红测试
-tests/test_workflow_schedules.py          ac8/ac14/ac15 多节点语义
-tests/test_approval_worker.py             resume 心跳与 worker fence
-docs/specs/multi-node-scheduling-v0.63.md spec 与实施/验证记录
+server/file_assets.py                     共享根、逻辑路径、原子写与可用性
+server/config.py                          UPLOADS_DIR / OUTPUTS_DIR / KB_HOME
+server/routes/files.py                    上传、下载、清单、删除接入共享根
+server/tools_builtin.py                   工具读取/列出/保存/删除接入共享根
+server/orchestration.py                   流程附件与文档来源接入共享根
+server/routes/kb.py                       KB 源文件 503/404 语义
+server/main.py                            readiness、health、启动迁移门控
+tools/migrate_file_assets.py              一次性目录迁移与 sha256 校验
+tests/test_file_assets_shared.py          S1–S9 自动化验收
+docs/specs/shared-file-assets-v0.64.md    spec 与实施/验证记录
+docs/DEPLOYMENT.md                        步骤 5c 共享文件资产
+docs/BACKUP_RESTORE.md                    文件资产 RPO 与恢复顺序
 ```
 
 ## 6. 开工检查
@@ -87,14 +90,13 @@ Get-NetTCPConnection -LocalPort 7100 -State Listen
 kiri ps
 ```
 
-预期：分支 `master`；工作区干净；7100 未启动。
-M11 演练容器为临时环境，可按需用
-`kiri compose -f .runtime/m11/compose.yml -p m11 up -d` 复现。
+预期：分支 `local/domain-packs`；v0.64 已提交；7100 未启动。
 
 ## 7. 续接提示
 
 ```text
-先读 docs/HANDOFF.md。v0.63 已实现并同步到公开基线 master，全量回归
-2137 passed / 30 skipped，M11/M12 两节点手工演练已通过。下一步开始
-PLAN 9.3（PostgreSQL 备份/灾备）spec；local/domain-packs 永不推送。
+先读 docs/HANDOFF.md。v0.64 文件资产共享化已实现并通过全量回归
+（2147 passed / 30 skipped），已本地提交。下一步补 S10–S12
+两节点共享目录/故障恢复/NFS-SMB 验收；之后进入 PLAN 9.5。
+local/domain-packs 永不推送。
 ```

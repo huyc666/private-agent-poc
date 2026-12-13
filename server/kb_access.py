@@ -6,12 +6,12 @@ routes → main 的反向依赖）。
 """
 from pathlib import Path
 
-from . import custom_tools, packs
+from . import config, custom_tools, packs
 
 
 def _kb_home() -> Path:
     """知识库根目录（kb/<库名>/<文档名>）。独立函数便于测试替身注入。"""
-    return Path(__file__).resolve().parents[1] / "kb"
+    return config.KB_HOME
 
 
 def _declared_kb_packs() -> list[dict]:

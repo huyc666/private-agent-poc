@@ -80,6 +80,7 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "TOOL_WORKSPACE", ws)
     monkeypatch.setattr(config, "UPLOADS_DIR", ws / "uploads")
     monkeypatch.setattr(config, "OUTPUTS_DIR", ws / "outputs")
+    monkeypatch.setattr(config, "KB_HOME", ws / "kb")
     monkeypatch.setattr(config, "SKILLS_DIR", tmp_path / "skills")
     monkeypatch.setattr(config, "PERSONAL_SKILLS_DIR", tmp_path / "skills_personal")
     monkeypatch.setattr(config, "CUSTOM_TOOLS_DIR", tmp_path / "custom_tools")

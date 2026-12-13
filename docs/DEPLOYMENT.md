@@ -313,6 +313,54 @@ DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agent_poc
 - 审批 resume 进程被杀后，超过 120s 无心跳才允许其他节点转 failed，
   期间不得重复执行同一审批。
 
+### 步骤 5c：共享文件资产（v0.64+）
+
+多节点部署时，上传、产出与知识库源文件必须位于所有节点可见的同一份
+NFSv4.1+ 或 SMB3 POSIX 挂载目录；只支持 POSIX 目录语义，不接对象存储。
+
+```text
+UPLOADS_DIR=/srv/pap/share/uploads
+OUTPUTS_DIR=/srv/pap/share/outputs
+KB_HOME=/srv/pap/share/kb
+```
+
+要求：
+
+- 三个目录必须在应用启动前由部署方创建并挂载好，且运行账号可读写；
+  外部目录缺失时应用不会自动创建，`GET /api/readiness` 返回 503，
+  上传/下载/产出/KB 接口返回业务错误，避免把未挂载目录当成空目录；
+- 每个节点挂载到相同逻辑结构；不要跨节点混用本地目录；
+- NFS/SMB 必须保证同目录 `rename` 原子性或等效语义，否则只能接受
+  「读取时可能短暂看到旧版本」，不得出现半文件；
+- `kb.db` 是 SQLite 派生索引，不适合多节点同时写；重建 KB 时在维护窗口
+  单点执行，应用侧只读；
+- 未配置上述变量时仍使用 v0.63 本地默认目录，本地目录继续保留启动时
+  旧目录迁移行为。
+
+从本地旧目录迁移到共享目录时，先停写，再执行一次性工具：
+
+```powershell
+python tools/migrate_file_assets.py `
+  --source-uploads <旧 uploads> --target-uploads /srv/pap/share/uploads `
+  --source-outputs <旧 outputs> --target-outputs /srv/pap/share/outputs `
+  --source-kb <旧 kb> --target-kb /srv/pap/share/kb `
+  --dry-run --verify sha256
+```
+
+`--dry-run` 只列计划不写盘；默认遇到内容冲突失败，确认后用 `--force`
+覆盖；工具不删除源目录。迁移完成后重新执行去掉 `--dry-run` 的命令，
+再按 `docs/BACKUP_RESTORE.md` 做文件与数据库的一致性核对。
+
+上线检查：
+
+```powershell
+curl http://127.0.0.1:7100/api/readiness
+```
+
+返回 `{"status":"ready","file_assets":"ok"}` 表示三个根可用；503 时
+`file_assets` 给出首个异常根（`uploads` / `outputs` / `kb`），不返回
+物理路径。登录后的 `/api/health` 也包含同一字段。
+
 ### 步骤 6（可选）：天气数据源
 
 默认可用，无需配置。降级链：Open-Meteo（主源，全球城市，免 key）→
@@ -619,7 +667,7 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 审批与会话互斥 | 会话存在未完成审批（`pending` 或 `approved` 且 `resume_state` 未终态）时，`POST /api/chat` 与连接器入站均拒绝新消息——否则 LangGraph 会静默覆盖挂起的中断现场 |
 | 审批现场持久化 | 跨重启可靠执行要求 `CHECKPOINTER=postgres`；`memory` 模式下进程重启会丢失中断现场，待执行记录会被 worker 判 `failed`（属已知限制，非静默降级） |
 | 多节点恢复边界 | v0.63+ 使用实例心跳、调度领导者租约、运行租约与审批 resume 心跳。只接管已死亡/已停机且租约过期的 owner 记录；活节点的在途任务不被其他节点清理 |
-| 工作区边界 | 文件类工具禁止访问 `TOOL_WORKSPACE` 以外的路径 |
+| 工作区边界 | 文件类工具禁止访问 `TOOL_WORKSPACE` 以外的路径；v0.64 起 `uploads/`、`outputs/`、`kb/` 逻辑路径可映射到外部共享根，仍按身份域与原有 ACL 校验 |
 | 自定义工具静态校验 | 落盘前 ast 校验：语法、同名函数、docstring、20KB 上限、禁止 *args/**kwargs |
 | 自定义工具执行隔离 | 沙箱模式主进程零自定义代码执行（ast 提取签名 + `/run_tool` 隔离子进程）；强制 sandbox 模式不可达时 fail-closed |
 | 沙箱 fail-closed | 无沙箱服务时 `run_python_code` 一律拒绝执行 |

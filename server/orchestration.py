@@ -33,8 +33,8 @@ from langchain_core.callbacks import adispatch_custom_event
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import StructuredTool
 
-from . import (audit, auth, config, custom_tools, db, instance, packs, sessions,
-               tools_builtin, usage)
+from . import (audit, auth, config, custom_tools, db, file_assets, instance,
+               packs, sessions, tools_builtin, usage)
 from .state import STATE
 
 logger = logging.getLogger(__name__)
@@ -494,8 +494,9 @@ def _read_upload_attachment(rel: str, scope: str) -> dict | None:
     if len(parts) != 2 or parts[0] != scope or ".." in parts:
         return None
     name = parts[1]
-    target = (config.UPLOADS_DIR / scope / name).resolve()
-    if not target.is_relative_to(config.UPLOADS_DIR.resolve()):
+    try:
+        target = file_assets.logical_to_physical(f"uploads/{scope}/{name}")
+    except (file_assets.AssetPathError, file_assets.AssetStorageError):
         return None
     if not target.is_file() and name.lower().endswith(".docx"):
         # 上传端点把 docx 正文提取为 <原名>.docx.md，附件路径仍按原文件名传入。
@@ -2521,12 +2522,11 @@ def _draft_source_path(rel_path: str) -> Path | None:
     parts = [p for p in norm.split("/") if p not in ("", ".")]
     if len(parts) != 3 or parts[0] != "uploads" or ".." in parts:
         return None
-    target = Path(config.UPLOADS_DIR) / parts[1] / parts[2]
     try:
-        target.resolve().relative_to(Path(config.UPLOADS_DIR).resolve())
-    except (OSError, ValueError):
+        return file_assets.logical_to_physical(
+            f"uploads/{parts[1]}/{parts[2]}")
+    except (file_assets.AssetPathError, file_assets.AssetStorageError):
         return None
-    return target
 
 
 def _read_draft_meta(path: Path) -> dict | None:
@@ -2602,22 +2602,22 @@ def _resolve_doc_path(doc_path: str,
         return None, "", "拒绝访问：只能读取本人文件域内的文档"
     if tools_builtin._is_sensitive_file(Path(name)):
         return None, "", "拒绝读取敏感文件"
-    base = Path(config.UPLOADS_DIR) / domain
-    target = base / name
-    if not target.exists() and name.lower().endswith(".docx"):
-        converted = base / f"{name}.md"
-        if converted.exists():
-            target = converted
+    try:
+        target = file_assets.logical_to_physical(f"uploads/{domain}/{name}")
+        if not target.exists() and name.lower().endswith(".docx"):
+            converted = file_assets.logical_to_physical(
+                f"uploads/{domain}/{name}.md")
+            if converted.exists():
+                target = converted
+    except file_assets.AssetStorageError:
+        return None, "", "共享存储不可用，请稍后重试"
+    except file_assets.AssetPathError:
+        return None, "", "文档不存在或不可读"
     if not target.exists():
         return None, "", "文档不存在或不可读"
     if target.suffix.lower() not in config.FILE_TEXT_EXTS:
         return None, "", "不支持该文档格式，请先转为 docx/txt/md 后重新上传"
-    try:
-        resolved = target.resolve()
-        resolved.relative_to(Path(config.UPLOADS_DIR).resolve())
-    except (OSError, ValueError):
-        return None, "", "文档不存在或不可读"
-    return resolved, f"uploads/{domain}/{target.name}", ""
+    return target, f"uploads/{domain}/{target.name}", ""
 
 
 def _split_draft_output(text: str) -> tuple[str, str, str]:

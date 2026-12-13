@@ -25,8 +25,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from server import (agent, approval, approval_worker, audit, auth, config, db,
-                    connectors, custom_tools, errorlog, instance, memories,
-                    packs, telemetry)
+                    connectors, custom_tools, errorlog, file_assets, instance,
+                    memories, packs, telemetry)
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
@@ -81,6 +81,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     audit.init()  # PLAN 6.3：审计表建表 + 存量容量裁剪（失败不阻断启动）
     memories.cleanup_expired()  # PLAN 8.3：启动清理过期记忆（失败不阻断启动）
     packs.load_disabled_packs()  # PLAN 3.2 Q2：恢复禁用名单（须在 Agent 装配前）
+    # v0.64：仅创建工作区内的默认上传/产出目录；外部共享根未挂载时不代建。
+    file_assets.ensure_local_roots()
     # 多用户文件分域（v0.17.7 评审）：旧版单目录 uploads/outputs 的存量文件
     # 迁入 shared/ 域，保证升级后旧文件仍可按 shared 寻址（不迁则分域后找不到）
     await asyncio.to_thread(_migrate_legacy_file_dirs)
@@ -229,7 +231,7 @@ async def auth_middleware(request: Request, call_next) -> Any:
     # 密钥验签（routes/connectors.py），故在此豁免用户凭据校验；其余
     # /api/connectors 端点仍要求登录身份。
     if path.startswith("/api/") \
-            and path not in ("/api/health", "/api/auth/login") \
+            and path not in ("/api/health", "/api/readiness", "/api/auth/login") \
             and not path.startswith("/api/connectors/inbound/") \
             and request.state.user is None:
         return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -266,15 +268,19 @@ async def tokens_css() -> FileResponse:
 
 @app.get("/api/health")
 async def health(request: Request) -> dict:
+    file_ok = await asyncio.to_thread(file_assets.check_roots)
+    bad_asset = next(
+        (p for p in file_assets.ASSET_PREFIXES if file_ok[p] != "ok"), "ok")
     # 认证模式未携带有效 Key：只回最小信息（不泄露模型/工具/包等内部状态）
     if auth.enabled() and request.state.user is None:
         ok = await asyncio.to_thread(db.probe, "state")
-        return {"status": "ok" if ok else "degraded", "auth_enabled": True}
+        return {"status": "ok" if ok and bad_asset == "ok" else "degraded",
+                "auth_enabled": True, "file_assets": bad_asset}
     state_ok, usage_ok = await asyncio.gather(
         asyncio.to_thread(db.probe, "state"),
         asyncio.to_thread(db.probe, "usage"),
     )
-    status = "ok" if state_ok else "degraded"
+    status = "ok" if state_ok and bad_asset == "ok" else "degraded"
     pack_list: list = []
     pending = None
     try:
@@ -290,6 +296,7 @@ async def health(request: Request) -> dict:
     info = {
         "status": status,
         "auth_enabled": auth.enabled(),
+        "file_assets": bad_asset,
         "state_db": "ok" if state_ok else "unavailable",
         "usage_db": "ok" if usage_ok else "unavailable",
         "mode": "mock" if config.MOCK_LLM else "live",
@@ -312,6 +319,22 @@ async def health(request: Request) -> dict:
     return info
 
 
+@app.get("/api/readiness")
+async def readiness() -> JSONResponse:
+    """最小就绪探针（v0.64）：状态库与共享文件根可用即 200，否则 503。
+    不返回物理路径；完整就绪项由 PLAN 9.5 扩展。"""
+    state_ok = await asyncio.to_thread(db.probe, "state")
+    file_ok = await asyncio.to_thread(file_assets.check_roots)
+    bad_asset = next(
+        (p for p in file_assets.ASSET_PREFIXES if file_ok[p] != "ok"), "ok")
+    if state_ok and bad_asset == "ok":
+        return JSONResponse({"status": "ready", "file_assets": "ok"})
+    body: dict[str, Any] = {"status": "not_ready", "file_assets": bad_asset}
+    if not state_ok:
+        body["database"] = "unavailable"
+    return JSONResponse(body, status_code=503)
+
+
 # ---------------------------------------------------------------- 文档上传（v0.17.7）
 # _docx_to_text 已迁往 server/routes/files.py（批 4 收尾，仅上传端点使用）
 
@@ -322,6 +345,9 @@ def _migrate_legacy_file_dirs() -> None:
     瞬时 sharing violation——静默跳过会导致旧文件失联，必须重试并告警。"""
     import time
     for base in (config.UPLOADS_DIR, config.OUTPUTS_DIR):
+        if not file_assets.is_under_workspace(base):
+            logger.info("[startup] 共享文件根位于工作区外，跳过启动自动迁移: %s", base)
+            continue
         if not base.is_dir():
             continue
         for p in list(base.iterdir()):
@@ -360,6 +386,9 @@ def _migrate_scope_dirs() -> None:
         claims.setdefault(config.scope_clean(u["username"]), []).append(u["username"])
     for base in (config.UPLOADS_DIR, config.OUTPUTS_DIR,
                  config.PERSONAL_SKILLS_DIR, config.PERSONAL_CUSTOM_TOOLS_DIR):
+        if base in (config.UPLOADS_DIR, config.OUTPUTS_DIR) \
+                and not file_assets.is_under_workspace(base):
+            continue
         if not base.is_dir():
             continue
         for d in list(base.iterdir()):

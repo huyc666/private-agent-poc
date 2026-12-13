@@ -153,9 +153,9 @@ def test_health_unauth_degrades_and_recovers(client_factory, monkeypatch):
     monkeypatch.setattr(db, "probe", _probe)
     with client_factory() as api:
         assert api.get("/api/health").json() == {
-            "status": "degraded", "auth_enabled": True}
+            "status": "degraded", "auth_enabled": True, "file_assets": "ok"}
         assert api.get("/api/health").json() == {
-            "status": "ok", "auth_enabled": True}
+            "status": "ok", "auth_enabled": True, "file_assets": "ok"}
 
 
 def test_health_auth_degraded_without_500(client_factory, make_user,

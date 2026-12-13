@@ -344,6 +344,9 @@ MODEL_NAME=deepseek-chat        # 或 deepseek-reasoner（R1 推理模型）
 | `TEMPERATURE` / `MAX_TOKENS` | `0.7` / `2048` | 采样参数 |
 | `MCP_ENABLED` | `true` | 是否加载 MCP 工具服务 |
 | `TOOL_WORKSPACE` | 项目根目录 | `read_text_file` 的访问边界（防越权）；上传/产出文件按身份分域落 `uploads/<域>/`、`outputs/<域>/`（开放模式 shared/） |
+| `UPLOADS_DIR` | `<TOOL_WORKSPACE>/uploads` | v0.64 上传文件根目录；可指向 NFSv4.1+/SMB3 POSIX 共享挂载目录 |
+| `OUTPUTS_DIR` | `<TOOL_WORKSPACE>/outputs` | v0.64 模型产出根目录；可指向共享挂载目录 |
+| `KB_HOME` | `<项目根目录>/kb` | v0.64 知识库源文档与 `kb.db` 根目录；可指向共享挂载目录 |
 | `WEATHER_GEOCODING_URL` / `WEATHER_API_URL` | Open-Meteo 官方地址 | 天气主数据源（全球城市，免 key），内网可改为内部代理 |
 | `WEATHER_TIMEOUT` | `10` | 天气接口超时（秒） |
 | `WEATHER_ITBOY_ENABLED` | `true` | 兜底源开关：Open-Meteo 不可达时自动降级到 itboy 免费天气（国内区县，免 key） |

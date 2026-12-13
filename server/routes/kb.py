@@ -4,6 +4,7 @@
 """
 import asyncio
 import logging
+import os
 import re
 import secrets
 import unicodedata
@@ -14,7 +15,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from server import auth, html_sanitize, kb_access
+from server import auth, file_assets, html_sanitize, kb_access
 from server.webdeps import KbSanitizeRequest, _acl_identity
 from tools import kb_parsers  # 定位端点按锚点重解析文档（服务器侧，不进包）
 
@@ -114,7 +115,14 @@ async def kb_source(request: Request, kb: str, doc: str, kind: str = "line",
             or "/" in doc or "\\" in doc or ".." in doc
             or any(ord(c) < 32 for c in doc)):
         return JSONResponse({"error": "文档不存在"}, status_code=404)
-    path = kb_access._kb_home() / kb / doc
+    root = kb_access._kb_home().expanduser().resolve()
+    if not root.is_dir() or not os.access(root, os.R_OK):
+        return JSONResponse(file_assets.unavailable_http_body(), status_code=503)
+    path = (root / kb / doc).resolve()
+    try:
+        path.relative_to(root)
+    except (OSError, ValueError):
+        return JSONResponse({"error": "文档不存在"}, status_code=404)
     if not path.is_file():
         return JSONResponse({"error": "文档不存在"}, status_code=404)
 

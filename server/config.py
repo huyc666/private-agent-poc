@@ -63,11 +63,16 @@ BACKUP_ALLOW_WORKSPACE = os.environ.get(
 BACKUP_MAX_AGE_HOURS = int(os.environ.get("BACKUP_MAX_AGE_HOURS", "24"))
 BACKUP_RETENTION_DAYS = int(os.environ.get("BACKUP_RETENTION_DAYS", "14"))
 BACKUP_MIN_KEEP = int(os.environ.get("BACKUP_MIN_KEEP", "3"))
-# 文档上传目录（v0.17.7）：落在工作区内 → 模型用 read_text_file 直接可读，
-# 无需新开读取通道；read_text_file 的敏感文件拦截/路径越界校验同样覆盖
-UPLOADS_DIR = TOOL_WORKSPACE / "uploads"
-# 模型输出文件目录（v0.17.7）：save_output_file 工具落盘处，GET /api/files 下载
-OUTPUTS_DIR = TOOL_WORKSPACE / "outputs"
+# 文档上传 / 模型输出目录（v0.64）：可指向 NFSv4.1+/SMB3 挂载目录实现多节点共享。
+# 默认仍在 TOOL_WORKSPACE 内，保持模型 read_text_file 直接可读与既有迁移行为；
+# 外部共享根由部署显式配置，启动时不做自动迁移（详见 docs/DEPLOYMENT.md）。
+UPLOADS_DIR = Path(os.environ.get(
+    "UPLOADS_DIR", str(TOOL_WORKSPACE / "uploads"))).expanduser().resolve()
+OUTPUTS_DIR = Path(os.environ.get(
+    "OUTPUTS_DIR", str(TOOL_WORKSPACE / "outputs"))).expanduser().resolve()
+# 知识库根目录（kb/<pack>/ 与 kb.db）。多节点共享时指向同一挂载目录。
+KB_HOME = Path(os.environ.get(
+    "KB_HOME", str(PROJECT_ROOT / "kb"))).expanduser().resolve()
 
 
 def scope_clean(username: str) -> str:

@@ -67,7 +67,7 @@ def test_health_unauth_minimal(api):
     r = api.get("/api/health")
     assert r.status_code == 200
     body = r.json()
-    assert body == {"status": "ok", "auth_enabled": True}
+    assert body == {"status": "ok", "auth_enabled": True, "file_assets": "ok"}
 
 
 def test_health_auth_full(api):

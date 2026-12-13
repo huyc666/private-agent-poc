@@ -12,7 +12,7 @@ import re
 import urllib.request
 from pathlib import Path
 
-from . import approval, auth, config, usage
+from . import approval, auth, config, file_assets, usage
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +105,24 @@ def read_text_file(path: str) -> str:
     v0.17.4：敏感文件（.env 及运行时 DB）拒绝读取；其余内容按行掩码密钥值。
     v0.17.9：user 角色不可读取他人专属技能与他人域的上传/产出文件。"""
     try:
+        logical = (path or "").replace("\\", "/")
+        parts = tuple(p for p in logical.split("/") if p not in ("", "."))
+        if parts and parts[0] in file_assets.ASSET_PREFIXES:
+            try:
+                target = file_assets.logical_to_physical(logical)
+            except file_assets.AssetPathError:
+                return "拒绝访问：路径越出工作区边界"
+            except file_assets.AssetStorageError:
+                return "共享存储不可用，请稍后重试"
+            denied = _cross_scope_denied(parts)
+            if denied:
+                return f"拒绝访问：他人{denied}不可读取"
+            if _is_sensitive_file(target):
+                return f"拒绝访问：{target.name} 为敏感文件（部署密钥/运行时数据），不予读取"
+            if not target.is_file():
+                return f"文件不存在: {path}"
+            return _redact_secrets(
+                target.read_text(encoding="utf-8", errors="replace"))[:20_000]
         target = (config.TOOL_WORKSPACE / path).resolve()
         if not target.is_relative_to(config.TOOL_WORKSPACE):
             return "拒绝访问：路径越出工作区边界"
@@ -128,7 +146,10 @@ def list_uploaded_docs() -> str:
     多用户隔离（v0.17.7 评审）：认证模式只列本域，跨域文档对模型不可见。
     配合 read_text_file 读取 uploads/<域>/<文件名> 获取内容进行分析。"""
     scope = _file_scope()
-    d = config.UPLOADS_DIR / scope
+    try:
+        d = file_assets.accessible_root("uploads") / scope
+    except file_assets.AssetStorageError:
+        return "共享存储不可用，请稍后重试"
     if not d.is_dir():
         return "（暂无上传文档；用户可通过前端 📎 按钮上传）"
     lines = []
@@ -239,12 +260,12 @@ def save_output_file(name: str, content: str, as_docx: bool = False) -> str:
         return f"保存失败：内容超过大小上限（{config.UPLOAD_MAX_MB}MB）"
     try:
         scope = _file_scope()
-        out = config.OUTPUTS_DIR / scope
-        out.mkdir(parents=True, exist_ok=True)
+        target = file_assets.logical_to_physical(
+            f"outputs/{scope}/{name}", for_write=True)
         if as_docx:
-            (out / name).write_bytes(_mdtext_to_docx(content))
+            file_assets.atomic_write_bytes(target, _mdtext_to_docx(content))
         else:
-            (out / name).write_text(content, encoding="utf-8")
+            file_assets.atomic_write_text(target, content)
         # PLAN 6.3 A7：工具级文件写落审计（spec 承诺「写/删」都记；actor 取
         # 对话归属身份，直接调用无上下文时为空）。target 与 do_delete 同口径
         from server import audit  # 延迟导入避免循环依赖；audit 内部自吞异常
@@ -253,9 +274,10 @@ def save_output_file(name: str, content: str, as_docx: bool = False) -> str:
         kind = "Word 文档" if as_docx else "文本文件"
         return (f"已保存 {kind} {name}（{len(content):,} 字符）。"
                 f"下载链接：/api/files/{scope}/{name}")
-    except OSError:
-        # 不拼 {e}：OSError 文本含完整服务器绝对路径，外泄部署布局（P1-3）
-        return "保存失败：文件名含非法字符或磁盘写入被拒绝"
+    except file_assets.AssetStorageError:
+        return "共享存储不可用，请稍后重试"
+    except file_assets.AssetPathError:
+        return "保存失败：文件名不合法"
     except Exception:
         return "保存失败（服务器内部错误）"
 
@@ -311,6 +333,26 @@ def do_delete(path: str) -> str:
     部署配置；删除此类文件属运维操作，一律不走对话路径（即使批准也拒绝）。
     v0.17.9：user 角色不可删除他人专属技能与他人域的上传/产出文件（与读取同规则）。"""
     try:
+        logical = (path or "").replace("\\", "/")
+        parts = tuple(p for p in logical.split("/") if p not in ("", "."))
+        if parts and parts[0] in file_assets.ASSET_PREFIXES:
+            try:
+                target = file_assets.logical_to_physical(logical)
+            except file_assets.AssetPathError:
+                return "拒绝访问：路径越出工作区边界"
+            except file_assets.AssetStorageError:
+                return "共享存储不可用，请稍后重试"
+            denied = _cross_scope_denied(parts)
+            if denied:
+                return f"拒绝删除：他人{denied}不可操作"
+            if _is_sensitive_file(target):
+                return f"拒绝删除：{target.name} 为敏感文件（部署密钥/运行时状态库），请由管理员在部署层操作"
+            if not target.is_file():
+                return f"文件不存在: {path}"
+            target.unlink()
+            from server import audit  # 延迟导入避免循环依赖；audit 内部自吞异常
+            audit.log(usage.current_user.get() or "", "", "工具删除文件", target=path)
+            return f"已删除文件: {path}"
         target = (config.TOOL_WORKSPACE / path).resolve()
         if not target.is_relative_to(config.TOOL_WORKSPACE):
             return "拒绝访问：路径越出工作区边界"

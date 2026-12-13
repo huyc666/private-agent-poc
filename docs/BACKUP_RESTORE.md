@@ -1,6 +1,7 @@
 # PostgreSQL 备份、恢复与升级安全
 
-适用版本：v0.61。默认目标：RPO ≤ 24 小时，RTO ≤ 30 分钟。
+适用版本：v0.64。数据库默认目标：RPO ≤ 24 小时，RTO ≤ 30 分钟；
+文件资产 RPO 由部署方的共享存储快照/复制策略决定，须单独声明。
 
 ## 1. 备份
 
@@ -22,6 +23,23 @@ python tools/pg_backup.py --verify --json
   （默认优先 `poc-postgres`、`pap-replica-pg`）内执行。
 - 备份成功后按 `BACKUP_RETENTION_DAYS`（默认 14）与 `BACKUP_MIN_KEEP`
   （默认 3，只统计 `passed`）清理；最新一份与最新已校验一份始终保留。
+
+### 1.1 文件资产备份（v0.64+）
+
+数据库备份不包含 `UPLOADS_DIR`、`OUTPUTS_DIR`、`KB_HOME`。v0.64 不提供
+自动文件备份工具，文件资产由部署方使用共享存储快照、存储阵列复制或
+离线复制承担：
+
+- 与数据库备份放在同一维护窗口，先停写再拍快照，记录快照时间点；
+- 文件 RPO = 最近一次成功快照/复制到故障发生的时间差，不能直接沿用
+  数据库的 24 小时目标；数据库 RPO 与文件 RPO 必须分别记录；
+- 至少备份上传、产出、KB 源文档；`kb.db` 是派生索引，可以重建，
+  但恢复后需要重新执行 `tools/build_kb.py`；
+- 跨域目录名（`uploads/<用户域>/` 等）必须原样保留，否则历史消息中的
+  附件与下载链接会失效；
+- 恢复到新环境时先恢复文件资产到相同逻辑结构，再恢复数据库并启动应用；
+- 恢复后抽查上传、产出、KB 各一份文件，并对迁移/恢复结果执行
+  `tools/migrate_file_assets.py --verify sha256` 或等效校验。
 
 ## 2. 恢复到空库
 
@@ -54,7 +72,8 @@ python tools/pg_restore.py --set <备份集> --verify-only --target state
    要求最近一次 `passed` 备份在 `BACKUP_MAX_AGE_HOURS` 内。`--skip-network`
    不跳过该本地检查。
 3. 从负载均衡摘除节点，等待在途请求和租约释放，停止旧进程，部署新版本。
-4. 启动后检查未登录/登录健康检查、`state_db`、`usage_db`，完成一次真实
+4. 启动后检查未登录/登录健康检查、`state_db`、`usage_db`、
+   `GET /api/readiness` 的 `file_assets`，完成一次真实
    `session → token → done` 对话，再重新加入负载均衡。
 5. 两节点滚动升级期间只允许 N-1 兼容的加法 schema 变更；删除/改名/收窄类型/
    加不可空无默认列必须拆成 expand/contract 两版。
@@ -69,9 +88,9 @@ python tools/pg_restore.py --set <备份集> --verify-only --target state
 
 ## 6. 限制
 
-v0.61 不提供 WAL 归档/PITR、物理基础备份、跨实例一致性快照或应用层加密；
-离机复制、介质加密、Langfuse/日志/`data/`/`uploads/`/`outputs/`/`kb/` 文件资产
-备份由部署方按现有运维流程承担。
+v0.64 不提供 WAL 归档/PITR、物理基础备份、跨实例一致性快照、应用层加密
+或自动文件备份；离机复制、介质加密、Langfuse/日志/`data/` 与
+`uploads/`、`outputs/`、`kb/` 文件资产备份由部署方按现有运维流程承担。
 
 ## 7. 真实演练记录（2026-12-12）
 

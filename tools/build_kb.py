@@ -376,7 +376,20 @@ def build(kb_dir: Path, embed_fn=_UNSET) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="构建知识库索引")
+    parser.add_argument("kb_dir", nargs="?", type=Path,
+                        help="知识库目录（兼容旧用法）")
+    parser.add_argument("--kb-home", type=Path,
+                        help="待构建的知识库目录，默认读取 KB_HOME")
+    args = parser.parse_args()
+    target = args.kb_dir or args.kb_home
+    if target is None:
+        env_home = os.environ.get("KB_HOME", "").strip()
+        if env_home:
+            target = Path(env_home)
+    if target is None:
         print(__doc__)
         raise SystemExit(1)
-    build(Path(sys.argv[1]))
+    build(Path(target).expanduser())
