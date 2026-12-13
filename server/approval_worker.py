@@ -16,9 +16,12 @@ import contextlib
 import logging
 import os
 
-from . import approval, audit, auth, config, session_lock, sessions, usage
+from . import (
+    approval, audit, auth, config, instance, session_lock, sessions, usage,
+)
 
 logger = logging.getLogger(__name__)
+_ACTIVE_RESUMES: set[str] = set()
 
 _loop_task: asyncio.Task | None = None
 _wake: asyncio.Event | None = None  # 懒创建（须在事件循环内）
@@ -78,11 +81,34 @@ async def resume_once(aid: str) -> str:
     if not await asyncio.to_thread(approval.claim_for_resume, aid):
         return "skipped"
 
+    _ACTIVE_RESUMES.add(aid)
+    lost = {"value": False}
+    stop_heartbeat = asyncio.Event()
+
+    async def _heartbeat() -> None:
+        while True:
+            try:
+                await asyncio.wait_for(
+                    stop_heartbeat.wait(), timeout=instance.APPROVAL_RESUME_HEARTBEAT)
+                return
+            except asyncio.TimeoutError:
+                pass
+            if not await asyncio.to_thread(approval.renew_resume, aid):
+                lost["value"] = True
+                logger.warning(
+                    "[approval-worker] 审批 %s resume 所有权已被接管", aid)
+                return
+
+    heartbeat_task = asyncio.create_task(_heartbeat())
+
     rec = await asyncio.to_thread(
         approval._query_one,
         "SELECT aid, tool, user_id, session_id FROM approvals WHERE aid = ?", (aid,))
     if not rec:
         await asyncio.to_thread(approval.mark_resume_failed, aid, "记录丢失")
+        stop_heartbeat.set()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
+        _ACTIVE_RESUMES.discard(aid)
         return "failed"
 
     session_id = rec.get("session_id") or ""
@@ -91,6 +117,9 @@ async def resume_once(aid: str) -> str:
     if not session_id:
         logger.warning("[approval-worker] 审批 %s 无 session_id，无法 resume", aid)
         await asyncio.to_thread(approval.mark_resume_failed, aid, "无会话")
+        stop_heartbeat.set()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
+        _ACTIVE_RESUMES.discard(aid)
         return "failed"
 
     role, department = await asyncio.to_thread(_resolve_identity_scope, owner)
@@ -103,6 +132,7 @@ async def resume_once(aid: str) -> str:
     fence_gen: int | None = None
     pending_aid = ""
     pending_tool = tool
+    done_reserved = False
     from . import agent  # 延迟导入：避免与 agent 的模块级循环依赖
 
     try:
@@ -125,7 +155,7 @@ async def resume_once(aid: str) -> str:
                                 run_id=run_id, generation=gen,
                                 identity=identity, resume_aid=aid)) as agen:
                             async for ev in agen:
-                                if lease.lost:
+                                if lease.lost or lost["value"]:
                                     error_text = "会话租约被其他进程接管"
                                     break
                                 kind = ev.get("type")
@@ -150,6 +180,13 @@ async def resume_once(aid: str) -> str:
     except Exception as e:
         logger.warning("[approval-worker] resume 异常 aid=%s: %s", aid, type(e).__name__)
         error_text = f"后台执行异常（{type(e).__name__}）"
+    finally:
+        stop_heartbeat.set()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
+        _ACTIVE_RESUMES.discard(aid)
+
+    if lost["value"]:
+        error_text = "resume 所有权已被接管"
 
     if not error_text and pending_aid:
         # 二次挂起：上一轮已执行完，但下一步又撞上审批门。必须留痕——
@@ -157,39 +194,55 @@ async def resume_once(aid: str) -> str:
         note = ("⏸ 上一轮操作已完成，但在下一步又遇到需要审批的动作"
                 f"（{pending_tool}），已挂起等待处理。"
                 f"新审批单 {pending_aid} 已在「记录 → 审批」中，处理后会继续执行。")
-        ok = await asyncio.to_thread(
-            sessions.append_fenced, session_id, fence_gen, owner,
-            "assistant", note)
-        if not ok:
-            logger.warning("[approval-worker] 审批 %s 二次挂起的说明未落库（会话已删）", aid)
-        await asyncio.to_thread(
-            audit.log, "system", "system", "审批续跑再次挂起", aid,
-            f"新审批 {pending_aid}"[:200])
-        await _notify(session_id, owner,
-                      f"approval_resumed_pending:{pending_tool}:{pending_aid}")
-        await asyncio.to_thread(approval.mark_resume_done, aid)
-        logger.info("[approval-worker] 审批 %s 续跑后再次挂起（新单 %s）", aid, pending_aid)
-        return "done"
+        reserved = await asyncio.to_thread(approval.mark_resume_done, aid)
+        if reserved:
+            ok = await asyncio.to_thread(
+                sessions.append_fenced, session_id, fence_gen, owner,
+                "assistant", note)
+            if not ok:
+                logger.warning(
+                    "[approval-worker] 审批 %s 二次挂起的说明未落库（会话已删）", aid)
+            await asyncio.to_thread(
+                audit.log, "system", "system", "审批续跑再次挂起", aid,
+                f"新审批 {pending_aid}"[:200])
+            await _notify(session_id, owner,
+                          f"approval_resumed_pending:{pending_tool}:{pending_aid}")
+            logger.info(
+                "[approval-worker] 审批 %s 续跑后再次挂起（新单 %s）",
+                aid, pending_aid)
+            return "done"
+        error_text = "resume 所有权已被接管"
 
     if not error_text:
         text = "".join(collected).strip()
         if text:
-            # 与 chat 同口径走代际栅栏：执行期间会话被删则结果不落库（fail-closed），
-            # 并如实记为失败——工具可能已产生副作用，不能谎报成功。
-            ok = await asyncio.to_thread(
-                sessions.append_fenced, session_id, fence_gen, owner,
-                "assistant", text)
-            if not ok:
-                error_text = "会话已删除，执行结果未落库"
+            # 先原子占用终态，再写消息：接管方看到 done 后不会重放本单。
+            reserved = await asyncio.to_thread(approval.mark_resume_done, aid)
+            if not reserved:
+                error_text = "resume 所有权已被接管"
+            else:
+                done_reserved = True
+                ok = await asyncio.to_thread(
+                    sessions.append_fenced, session_id, fence_gen, owner,
+                    "assistant", text)
+                if not ok:
+                    logger.warning(
+                        "[approval-worker] 审批 %s 结果未落库（会话已删）", aid)
 
     if error_text:
-        await asyncio.to_thread(approval.mark_resume_failed, aid, error_text)
+        marked = await asyncio.to_thread(
+            approval.mark_resume_failed, aid, error_text)
+        if not marked:
+            return "skipped"
         await asyncio.to_thread(
             audit.log, "system", "system", "审批后台执行失败", aid, error_text[:200])
         await _notify(session_id, owner, f"approval_failed:{tool}:{error_text[:120]}")
         return "failed"
 
-    await asyncio.to_thread(approval.mark_resume_done, aid)
+    if not done_reserved:
+        done_reserved = await asyncio.to_thread(approval.mark_resume_done, aid)
+    if not done_reserved:
+        return "skipped"
     await asyncio.to_thread(
         audit.log, "system", "system", "审批后台执行完成", aid, tool[:32])
     await _notify(session_id, owner, f"approval_done:{tool}")
@@ -247,6 +300,12 @@ def start_loop() -> asyncio.Task:
 async def stop_loop() -> None:
     global _loop_task
     task, _loop_task = _loop_task, None
+    for aid in list(_ACTIVE_RESUMES):
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(
+                approval.mark_resume_failed, aid, "停机取消",
+                approval.WORKER_ID)
+        _ACTIVE_RESUMES.discard(aid)
     if task is None or task.done():
         return
     task.cancel()

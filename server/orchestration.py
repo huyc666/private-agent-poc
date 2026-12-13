@@ -33,8 +33,8 @@ from langchain_core.callbacks import adispatch_custom_event
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import StructuredTool
 
-from . import (audit, auth, config, custom_tools, db, packs, sessions, tools_builtin,
-               usage)
+from . import (audit, auth, config, custom_tools, db, instance, packs, sessions,
+               tools_builtin, usage)
 from .state import STATE
 
 logger = logging.getLogger(__name__)
@@ -1722,7 +1722,8 @@ def _wf_ensure_schema(conn: sqlite3.Connection) -> None:
             schedule_id        TEXT NOT NULL DEFAULT '',
             trigger_id         TEXT NOT NULL DEFAULT '',
             planned_at         REAL,
-            steps_json         TEXT NOT NULL DEFAULT '[]'
+            steps_json         TEXT NOT NULL DEFAULT '[]',
+            owner_id           TEXT NOT NULL DEFAULT ''
         )
     """)
     # 4.2 触发字段：存量库启动自动迁移（沿 v0.17.22 ALTER 先例，幂等）
@@ -1732,7 +1733,8 @@ def _wf_ensure_schema(conn: sqlite3.Connection) -> None:
                       ("schedule_id", "TEXT NOT NULL DEFAULT ''"),
                       ("trigger_id", "TEXT NOT NULL DEFAULT ''"),
                       ("planned_at", "REAL"),
-                      ("steps_json", "TEXT NOT NULL DEFAULT '[]'")):
+                      ("steps_json", "TEXT NOT NULL DEFAULT '[]'"),
+                      ("owner_id", "TEXT NOT NULL DEFAULT ''")):
         if col not in cols:
             conn.execute(
                 f"ALTER TABLE workflow_instances ADD COLUMN {col} {ddl}")
@@ -1881,10 +1883,12 @@ def update_instance_step(instance_id: str | None, step_id: str, *,
                          status: str = "", decision: str | None = None,
                          actor: str | None = None,
                          assignees: list[str] | None = None,
-                         detail: str | None = None) -> None:
+                         detail: str | None = None,
+                         owner_id: str | None = None) -> bool:
     """更新实例内单个节点状态（尽力而为，失败不阻塞流程执行）。"""
     if not instance_id or not step_id:
-        return
+        return False
+    owner = owner_id or instance.INSTANCE_ID
     try:
         with _WF_LOCK:
             conn = _wf_connect()
@@ -1892,14 +1896,15 @@ def update_instance_step(instance_id: str | None, step_id: str, *,
                 _wf_ensure_schema(conn)
                 row = conn.execute(
                     "SELECT steps_json FROM workflow_instances"
-                    " WHERE instance_id = ?", (instance_id,)).fetchone()
+                    " WHERE instance_id = ? AND status = 'running'"
+                    " AND owner_id = ?", (instance_id, owner)).fetchone()
                 if row is None:
-                    return
+                    return False
                 steps = _parse_step_states(row[0])
                 target = next(
                     (s for s in steps if s["step_id"] == step_id), None)
                 if target is None:
-                    return
+                    return False
                 if status:
                     target["status"] = status
                 if decision is not None:
@@ -1912,17 +1917,20 @@ def update_instance_step(instance_id: str | None, step_id: str, *,
                     target["detail"] = _clip_display(
                         detail, STEP_DETAIL_TRUNCATE)
                 target["updated_at"] = time.time()
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE workflow_instances SET steps_json = ?"
-                    " WHERE instance_id = ?",
+                    " WHERE instance_id = ? AND status = 'running'"
+                    " AND owner_id = ?",
                     (json.dumps(steps, ensure_ascii=False, default=str),
-                     instance_id))
+                     instance_id, owner))
                 conn.commit()
+                return cur.rowcount > 0
             finally:
                 conn.close()
     except Exception as e:
         logger.error("[orchestration] 节点状态写入失败（%s）",
                      type(e).__name__)
+        return False
 
 
 def get_instance_flow(instance_id: str) -> dict | None:
@@ -1993,7 +2001,8 @@ def create_instance_row(definition: dict, identity: usage.Identity,
                         trigger_source: str = "manual", schedule_id: str = "",
                         trigger_id: str = "", planned_at: float | None = None,
                         session_id: str | None = None,
-                        run_id: str | None = None) -> str | None:
+                        run_id: str | None = None,
+                        owner_id: str | None = None) -> str | None:
     """创建 running 实例行；失败仅记日志返回 None（实例是记录，不是执行前提）。
 
     4.2：trigger_source/schedule_id/trigger_id/planned_at 标记触发来源；
@@ -2012,8 +2021,8 @@ def create_instance_row(definition: dict, identity: usage.Identity,
                     " definition_name, definition_version, definition_hash,"
                     " initiator, department, session_id, run_id, params_json,"
                     " status, started_at, trigger_source, schedule_id,"
-                    " trigger_id, planned_at, steps_json)"
-                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    " trigger_id, planned_at, steps_json, owner_id)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (instance_id, definition.get("name", ""),
                      str(definition.get("version", "1")), def_hash,
                      identity.username or "anonymous", identity.department or "",
@@ -2022,7 +2031,8 @@ def create_instance_row(definition: dict, identity: usage.Identity,
                      "running", time.time(),
                       trigger_source, schedule_id, trigger_id, planned_at,
                       json.dumps(_initial_step_states(definition),
-                                 ensure_ascii=False, default=str)))
+                                 ensure_ascii=False, default=str),
+                      owner_id or instance.INSTANCE_ID))
                 conn.commit()
             finally:
                 conn.close()
@@ -2035,10 +2045,12 @@ def create_instance_row(definition: dict, identity: usage.Identity,
 
 def finish_instance_row(instance_id: str | None, *, status: str,
                         failed_step: str = "", error: str = "",
-                        outputs: dict | None = None, summary: str = "") -> None:
+                        outputs: dict | None = None, summary: str = "",
+                        owner_id: str | None = None) -> bool:
     """回写终态与产出（截断口径防 DB 膨胀）；失败仅记日志。"""
     if not instance_id:
-        return
+        return False
+    owner = owner_id or instance.INSTANCE_ID
     outputs_json = json.dumps(
         {k: str(v)[:INSTANCE_OUTPUT_TRUNCATE] for k, v in (outputs or {}).items()},
         ensure_ascii=False, default=str)
@@ -2047,19 +2059,21 @@ def finish_instance_row(instance_id: str | None, *, status: str,
             conn = _wf_connect()
             try:
                 _wf_ensure_schema(conn)
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE workflow_instances SET status=?, failed_step=?,"
                     " error=?, finished_at=?, outputs_json=?, summary=?"
-                    " WHERE instance_id=?",
+                    " WHERE instance_id=? AND status='running' AND owner_id=?",
                     (status, failed_step or "",
                      (error or "")[:INSTANCE_ERROR_TRUNCATE], time.time(),
                      outputs_json, (summary or "")[:INSTANCE_SUMMARY_TRUNCATE],
-                     instance_id))
+                     instance_id, owner))
                 conn.commit()
+                return cur.rowcount > 0
             finally:
                 conn.close()
     except Exception as e:
         logger.error("[orchestration] 实例终态写入失败（%s）", type(e).__name__)
+        return False
 
 
 def instance_status_for_run(run_id: str) -> str:

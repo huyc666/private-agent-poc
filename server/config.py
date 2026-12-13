@@ -368,6 +368,9 @@ APPROVAL_TTL = float(os.environ.get("APPROVAL_TTL", str(7 * 24 * 3600)))
 APPROVAL_RESUME_TIMEOUT = float(os.environ.get("APPROVAL_RESUME_TIMEOUT", "120"))
 # 后台 worker 轮询间隔（秒）。决议端点会主动唤醒，此值只是兜底上限。
 APPROVAL_WORKER_INTERVAL = float(os.environ.get("APPROVAL_WORKER_INTERVAL", "30"))
+# 多节点部署时，纯 API 节点可关闭调度选主；默认参与。
+SCHEDULER_ENABLED = os.environ.get(
+    "SCHEDULER_ENABLED", "true").lower() in ("1", "true", "yes")
 
 # ---- API 认证与多用户（v0.14.0，设计见 AUTH_DESIGN.md）----
 # 默认值联动运行模式（v0.17.6）：Mock 模式（MOCK_LLM=true）= 开发者模式，

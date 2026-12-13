@@ -19,12 +19,14 @@ STATE_TABLES = (
     "login_fails", "audit_log", "session_locks", "workflow_instances",
     "workflow_schedules", "workflow_trigger_attempts", "disabled_packs",
     "user_memories", "session_notifications", "context_summaries",
+    "cluster_instances", "cluster_leases",
 )
 USAGE_TABLES = ("usage_records", "run_records")
 TABLE_SOURCES = {table: "state" for table in STATE_TABLES}
 TABLE_SOURCES.update({table: "usage" for table in USAGE_TABLES})
 OPTIONAL_TABLES = frozenset({
     "user_memories", "session_notifications", "context_summaries"})
+TRANSIENT_TABLES = frozenset({"cluster_instances", "cluster_leases"})
 IDENTITY_TABLES = ("messages", "audit_log", "usage_records")
 COPY_BATCH_SIZE = 500
 
@@ -80,7 +82,8 @@ def _assert_sources(paths: dict[str, Path]) -> None:
             missing = [
                 table for table, source in TABLE_SOURCES.items()
                 if (source == name and table not in tables
-                    and table not in OPTIONAL_TABLES)]
+                    and table not in OPTIONAL_TABLES
+                    and table not in TRANSIENT_TABLES)]
             if missing:
                 raise RuntimeError(
                     f"{name} SQLite 源库缺少表：{', '.join(missing)}")
@@ -100,7 +103,7 @@ def _assert_empty_target(connection: psycopg.Connection) -> None:
                 raise RuntimeError(f"PostgreSQL 目标库缺少表：{table}")
             cursor.execute(f"SELECT COUNT(*) FROM {table}")
             (count,) = cursor.fetchone()
-            if count:
+            if count and table not in TRANSIENT_TABLES:
                 raise RuntimeError("PostgreSQL 目标库已有数据，拒绝覆盖迁移")
 
 
@@ -142,6 +145,8 @@ def migrate(state_source: str | Path, usage_source: str | Path,
             }
             try:
                 for table in db.PG_TABLES:
+                    if table in TRANSIENT_TABLES:
+                        continue
                     source_name = TABLE_SOURCES[table]
                     source = sources[source_name]
                     if not _table_exists(source, table):

@@ -28,7 +28,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import audit, auth, config, custom_tools, db
+from . import audit, auth, config, custom_tools, db, instance
 from . import orchestration as orch, usage
 from .state import STATE
 
@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 MIN_INTERVAL_SECONDS = 60        # interval_seconds 生产下限（注入时钟不影响）
 SCHED_LOOP_INTERVAL = 30.0      # 调度循环轮询周期
 STALE_RUNNING_GRACE = 3600.0    # 启动清扫：running 超过该时长视为重启遗留
+RUN_LEASE_TTL = instance.RUN_LEASE_TTL
 ATTEMPT_CAPACITY = 100_000      # 触发尝试表容量上限（对齐 audit 10 万条先例）
 ATTEMPT_TRIM_RATIO = 0.9        # 超限后保留比例（裁最旧 10%）
 
@@ -83,6 +84,8 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             claimed_at         REAL,
             running_since      REAL,
             running_trigger_id TEXT NOT NULL DEFAULT '',
+            running_owner      TEXT NOT NULL DEFAULT '',
+            running_heartbeat  REAL,
             created_at         REAL NOT NULL
         )
     """)
@@ -99,6 +102,7 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             outcome        TEXT NOT NULL DEFAULT '',
             finished_at    REAL,
             run_id         TEXT NOT NULL DEFAULT '',
+            owner_id       TEXT NOT NULL DEFAULT '',
             payload_json   TEXT NOT NULL DEFAULT '{}',
             created_at     REAL NOT NULL
         )
@@ -106,11 +110,14 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     # v0.17.49 补丁：运行租约（P1-1）与尝试终态（P2-3）列
     _ensure_columns(conn, "workflow_schedules", (
         ("running_since", "REAL"),
-        ("running_trigger_id", "TEXT NOT NULL DEFAULT ''")))
+        ("running_trigger_id", "TEXT NOT NULL DEFAULT ''"),
+        ("running_owner", "TEXT NOT NULL DEFAULT ''"),
+        ("running_heartbeat", "REAL")))
     _ensure_columns(conn, "workflow_trigger_attempts", (
         ("outcome", "TEXT NOT NULL DEFAULT ''"),
         ("finished_at", "REAL"),
-        ("run_id", "TEXT NOT NULL DEFAULT ''")))
+        ("run_id", "TEXT NOT NULL DEFAULT ''"),
+        ("owner_id", "TEXT NOT NULL DEFAULT ''")))
     # 事件 × 调度唯一触发键（幂等）
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_wf_attempt_key"
                  " ON workflow_trigger_attempts(schedule_id, trigger_id)")
@@ -449,11 +456,12 @@ def _insert_attempt(conn: sqlite3.Connection, schedule: dict, trigger_id: str,
     cursor = conn.execute(
         "INSERT OR IGNORE INTO workflow_trigger_attempts (attempt_id,"
         " schedule_id, trigger_id, trigger_source, definition_name, creator,"
-        " result, reason, payload_json, created_at)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?)",
+        " result, reason, payload_json, owner_id, created_at)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (attempt_id, schedule["schedule_id"], trigger_id, source,
          schedule["definition_name"], schedule["creator"], result, reason,
-         json.dumps(payload, ensure_ascii=False, default=str), at))
+         json.dumps(payload, ensure_ascii=False, default=str),
+         instance.INSTANCE_ID, at))
     inserted = cursor.rowcount > 0
     if inserted:
         _trim_attempts(conn)
@@ -629,13 +637,7 @@ def _dispatch(job: dict) -> asyncio.Task:
 
 def _acquire_run(schedule_id: str, definition_name: str, trigger_id: str,
                  now: float) -> bool:
-    """领取定义级运行租约（P1-1/P1-2 复核整改）：有活跃租约即拒绝。
-
-    租约落在调度行，按 definition_name 互斥——不同调度引用同一定义同样
-    互斥；同一触发重复派发同样拒绝（普通执行无重入续租语义）。运行期
-    不按固定时长自动接管（无心跳语义，长任务不会被误判遗留）；进程
-    遗留租约仅由启动清扫 sweep_stale_running 清空（单进程前提，方案 1）。
-    """
+    """领取定义级运行租约；活动租约互斥，过期租约可原子接管。"""
     with _SCHED_LOCK:
         conn = _connect()
         try:
@@ -644,27 +646,47 @@ def _acquire_run(schedule_id: str, definition_name: str, trigger_id: str,
             if db.is_postgres(conn):
                 conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
                               (definition_name,))
-                row = conn.execute(
-                    "SELECT 1 FROM workflow_schedules"
-                    " WHERE definition_name = %s"
-                    " AND running_trigger_id != '' LIMIT 1",
-                    (definition_name,)).fetchone()
-                if row is not None:
+            rows = conn.execute(
+                "SELECT schedule_id, running_since, running_trigger_id,"
+                " running_owner, running_heartbeat FROM workflow_schedules"
+                " WHERE definition_name = ? AND running_trigger_id != ''",
+                (definition_name,)).fetchall()
+            for row in rows:
+                owner = row["running_owner"] or ""
+                hb = row["running_heartbeat"]
+                if owner:
+                    active = hb is not None and hb >= now - instance.RUN_LEASE_TTL
+                else:
+                    active = (row["running_since"] is not None
+                              and row["running_since"] >= now - STALE_RUNNING_GRACE)
+                if active:
                     conn.rollback()
                     return False
-            else:
-                row = conn.execute(
-                    "SELECT 1 FROM workflow_schedules WHERE definition_name = ?"
-                    " AND running_trigger_id != '' LIMIT 1",
-                    (definition_name,)).fetchone()
-                if row is not None:
-                    conn.rollback()
-                    return False
+                # 过期租约：同一事务内清租约，并把旧实例/尝试判终态。
+                conn.execute(
+                    "UPDATE workflow_schedules SET running_since = NULL,"
+                    " running_trigger_id = '', running_owner = '',"
+                    " running_heartbeat = NULL WHERE schedule_id = ?"
+                    " AND running_trigger_id = ?",
+                    (row["schedule_id"], row["running_trigger_id"]))
+                conn.execute(
+                    "UPDATE workflow_instances SET status = 'failed',"
+                    " error = '运行租约被接管', finished_at = ?"
+                    " WHERE schedule_id = ? AND trigger_id = ?"
+                    " AND status = 'running'",
+                    (now, row["schedule_id"], row["running_trigger_id"]))
+                conn.execute(
+                    "UPDATE workflow_trigger_attempts SET outcome = 'abandoned',"
+                    " reason = '运行租约被接管，执行结果未知', finished_at = ?"
+                    " WHERE schedule_id = ? AND trigger_id = ?"
+                    " AND outcome = ''",
+                    (now, row["schedule_id"], row["running_trigger_id"]))
             cur = conn.execute(
                 "UPDATE workflow_schedules SET running_since = ?,"
-                " running_trigger_id = ? WHERE schedule_id = ?"
+                " running_trigger_id = ?, running_owner = ?,"
+                " running_heartbeat = ? WHERE schedule_id = ?"
                 " AND running_trigger_id = ''",
-                (now, trigger_id, schedule_id))
+                (now, trigger_id, instance.INSTANCE_ID, now, schedule_id))
             if cur.rowcount != 1:
                 conn.rollback()
                 return False
@@ -674,7 +696,35 @@ def _acquire_run(schedule_id: str, definition_name: str, trigger_id: str,
             conn.close()
 
 
-def _release_run(schedule_id: str, trigger_id: str) -> None:
+def _heartbeat_run(schedule_id: str, trigger_id: str, owner: str,
+                   now: float | None = None) -> bool | None:
+    return _heartbeat_run_at(schedule_id, trigger_id, owner, now)
+
+
+def _heartbeat_run_at(schedule_id: str, trigger_id: str, owner: str,
+                      now: float | None) -> bool | None:
+    try:
+        with _SCHED_LOCK:
+            conn = _connect()
+            try:
+                _ensure_schema(conn)
+                ts = instance.clock(conn) if now is None else now
+                cur = conn.execute(
+                    "UPDATE workflow_schedules SET running_heartbeat = ?"
+                    " WHERE schedule_id = ? AND running_trigger_id = ?"
+                    " AND running_owner = ?",
+                    (ts, schedule_id, trigger_id, owner))
+                conn.commit()
+                return cur.rowcount > 0
+            finally:
+                conn.close()
+    except Exception as e:
+        logger.error("[scheduler] 运行租约续约失败（%s）", type(e).__name__)
+        return None
+
+
+def _release_run(schedule_id: str, trigger_id: str,
+                 owner: str | None = None) -> None:
     """释放运行租约；仅当租约仍属本次触发时清空（防误清他轮）。"""
     try:
         with _SCHED_LOCK:
@@ -683,8 +733,12 @@ def _release_run(schedule_id: str, trigger_id: str) -> None:
                 _ensure_schema(conn)
                 conn.execute(
                     "UPDATE workflow_schedules SET running_since = NULL,"
-                    " running_trigger_id = '' WHERE schedule_id = ?"
-                    " AND running_trigger_id = ?", (schedule_id, trigger_id))
+                    " running_trigger_id = '', running_owner = '',"
+                    " running_heartbeat = NULL WHERE schedule_id = ?"
+                    " AND running_trigger_id = ?"
+                    + (" AND running_owner = ?" if owner else ""),
+                    ((schedule_id, trigger_id, owner) if owner
+                     else (schedule_id, trigger_id)))
                 conn.commit()
             finally:
                 conn.close()
@@ -693,7 +747,8 @@ def _release_run(schedule_id: str, trigger_id: str) -> None:
 
 
 def _finish_attempt(schedule_id: str, trigger_id: str, outcome: str,
-                    reason: str = "", run_id: str = "") -> None:
+                    reason: str = "", run_id: str = "",
+                    owner: str | None = None) -> None:
     """回写触发尝试终态（P2-3/P2-1）：completed/failed/cancelled/skipped/denied。
 
     只回写尚未终结（outcome 为空）的尝试，避免覆盖启动清扫的 abandoned；
@@ -704,13 +759,22 @@ def _finish_attempt(schedule_id: str, trigger_id: str, outcome: str,
             conn = _connect()
             try:
                 _ensure_schema(conn)
-                conn.execute(
+                sql = (
                     "UPDATE workflow_trigger_attempts SET outcome = ?,"
                     " reason = ?, finished_at = ?, run_id = ?"
                     " WHERE schedule_id = ? AND trigger_id = ?"
-                    " AND outcome = ''",
-                    (outcome, reason, time.time(), run_id,
-                     schedule_id, trigger_id))
+                    " AND outcome = ''")
+                params = [outcome, reason, time.time(), run_id,
+                          schedule_id, trigger_id]
+                if owner:
+                    sql += (
+                        " AND owner_id = ?"
+                        " AND EXISTS (SELECT 1 FROM workflow_schedules s"
+                        " WHERE s.schedule_id = ?"
+                        " AND s.running_trigger_id = ?"
+                        " AND s.running_owner = ?)")
+                    params.extend((owner, schedule_id, trigger_id, owner))
+                conn.execute(sql, tuple(params))
                 conn.commit()
             finally:
                 conn.close()
@@ -733,7 +797,7 @@ async def execute_job(job: dict) -> str:
         _finish_attempt(schedule_id, trigger_id, "denied", uerr)
         return f"自动触发未执行：{uerr}"
     if not _acquire_run(schedule_id, job.get("definition_name", ""),
-                        trigger_id, time.time()):
+                        trigger_id, instance.db_now()):
         reason = "运行中互斥：同名流程上一轮仍在执行，本次跳过"
         logger.warning("[scheduler] 触发跳过（%s）：%s", schedule_id, reason)
         _finish_attempt(schedule_id, trigger_id, "skipped", reason)
@@ -744,6 +808,27 @@ async def execute_job(job: dict) -> str:
     # P2-1：本次执行独立 run_id，终态/取消补偿按它精确定位，不用
     # trigger_id 全局推断（接管/重入场景下会误读他轮实例）
     run_id = "wfr-" + secrets.token_hex(6)
+    owner = instance.INSTANCE_ID
+    lease_lost = {"value": False}
+    main_task = asyncio.current_task()
+
+    async def _lease_heartbeat() -> None:
+        while True:
+            await asyncio.sleep(instance.RUN_HEARTBEAT_INTERVAL)
+            ok = await asyncio.to_thread(
+                _heartbeat_run, schedule_id, trigger_id, owner)
+            if ok is None:
+                continue
+            if not ok:
+                lease_lost["value"] = True
+                logger.warning(
+                    "[scheduler] 运行租约已被接管 schedule=%s trigger=%s",
+                    schedule_id, trigger_id)
+                if main_task is not None:
+                    main_task.cancel()
+                return
+
+    heartbeat_task = asyncio.create_task(_lease_heartbeat())
     try:
         out = await orch.run_triggered(
             job["definition_name"], job.get("params") or {}, identity,
@@ -755,24 +840,33 @@ async def execute_job(job: dict) -> str:
         if status == "completed" or (not status and
                                      out.startswith("多角色编排完成")):
             _finish_attempt(schedule_id, trigger_id, "completed",
-                            run_id=run_id)
+                            run_id=run_id, owner=owner)
         else:
             _finish_attempt(schedule_id, trigger_id, "failed",
                             f"执行失败（实例状态：{status or '未知'}）",
-                            run_id=run_id)
+                            run_id=run_id, owner=owner)
         return out
     except asyncio.CancelledError:
-        orch.abort_instance_for_run(run_id, "停机取消")
-        _finish_attempt(schedule_id, trigger_id, "cancelled", "停机取消",
-                        run_id=run_id)
+        reason = "运行租约被接管" if lease_lost["value"] else "停机取消"
+        orch.abort_instance_for_run(run_id, reason)
+        if lease_lost["value"]:
+            # 租约已被接管：即使 schedule 行已换主，也要给旧尝试落终态。
+            _finish_attempt(schedule_id, trigger_id, "abandoned", reason,
+                            run_id=run_id)
+        else:
+            _finish_attempt(schedule_id, trigger_id, "cancelled", reason,
+                            run_id=run_id, owner=owner)
         raise
     except Exception as e:
         logger.error("[scheduler] 自动触发执行失败（%s）", type(e).__name__)
         _finish_attempt(schedule_id, trigger_id, "failed",
-                        f"执行异常（{type(e).__name__}）", run_id=run_id)
+                        f"执行异常（{type(e).__name__}）", run_id=run_id,
+                        owner=owner)
         return f"自动触发执行失败（{type(e).__name__}）"
     finally:
-        _release_run(schedule_id, trigger_id)
+        heartbeat_task.cancel()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
+        _release_run(schedule_id, trigger_id, owner)
 
 
 async def dispatch_upload_event(*, rel_path: str, uploader: str,
@@ -799,45 +893,118 @@ async def dispatch_upload_event(*, rel_path: str, uploader: str,
 
 def sweep_stale_running(now: float | None = None,
                         grace: float = STALE_RUNNING_GRACE) -> int:
-    """启动清扫：超龄 running 实例标 failed（进程重启中断）；清空运行租约，
-    并把上一进程未回写终态的 triggered 尝试标 abandoned。"""
+    """兼容旧调用：按失联实例语义恢复孤儿运行。"""
+    return recover_orphaned_runs(now=now, grace=grace)["instances"]
+
+
+def recover_orphaned_runs(now: float | None = None, dead: set[str] | None = None,
+                          grace: float = STALE_RUNNING_GRACE) -> dict[str, int]:
+    """只恢复已停止/心跳过期实例拥有的运行，绝不全局清扫。
+
+    legacy 空 owner 行只在超过 ``grace`` 后回收；活动实例的租约保持不动。
+    """
     if now is None:
-        now = time.time()
-    n = 0
+        now = instance.db_now()
+    if dead is None:
+        dead = instance.dead_ids(now) - {instance.INSTANCE_ID}
+    dead = set(dead)
+    result = {"instances": 0, "schedules": 0, "attempts": 0}
+    if not dead and not _has_legacy_stale(now, grace):
+        return result
     try:
         with orch._WF_LOCK:
             conn = orch._wf_connect()
             try:
                 orch._wf_ensure_schema(conn)
-                cur = conn.execute(
-                    "UPDATE workflow_instances SET status = 'failed',"
-                    " error = '进程重启中断', finished_at = ?"
-                    " WHERE status = 'running' AND started_at <= ?",
-                    (now, now - grace))
-                n = cur.rowcount
+                if dead:
+                    placeholders = ",".join("?" for _ in dead)
+                    cur = conn.execute(
+                        "UPDATE workflow_instances SET status = 'failed',"
+                        " error = '实例已失联', finished_at = ?"
+                        " WHERE status = 'running'"
+                        f" AND owner_id IN ({placeholders})",
+                        (now, *sorted(dead)))
+                    result["instances"] = cur.rowcount
                 conn.commit()
             finally:
                 conn.close()
     except Exception as e:
-        logger.error("[scheduler] stale 实例清扫失败（%s）", type(e).__name__)
+        logger.error("[scheduler] 失联实例恢复失败（%s）", type(e).__name__)
     try:
         with _SCHED_LOCK:
             conn = _connect()
             try:
                 _ensure_schema(conn)
-                conn.execute(
+                if dead:
+                    placeholders = ",".join("?" for _ in dead)
+                    cur = conn.execute(
+                        "UPDATE workflow_schedules SET running_since = NULL,"
+                        " running_trigger_id = '', running_owner = '',"
+                        " running_heartbeat = NULL"
+                        f" WHERE running_owner IN ({placeholders})",
+                        tuple(sorted(dead)))
+                    result["schedules"] += cur.rowcount
+                    cur = conn.execute(
+                        "UPDATE workflow_trigger_attempts SET"
+                        " outcome = 'abandoned',"
+                        " reason = '实例失联，执行结果未知', finished_at = ?"
+                        " WHERE result = 'triggered' AND outcome = ''"
+                        f" AND owner_id IN ({placeholders})",
+                        (now, *sorted(dead)))
+                    result["attempts"] += cur.rowcount
+                cur = conn.execute(
                     "UPDATE workflow_schedules SET running_since = NULL,"
-                    " running_trigger_id = '' WHERE running_since IS NOT NULL")
-                conn.execute(
+                    " running_trigger_id = '', running_owner = '',"
+                    " running_heartbeat = NULL"
+                    " WHERE running_trigger_id != ''"
+                    " AND (running_owner = '' OR running_owner IS NULL)"
+                    " AND running_since <= ?", (now - grace,))
+                result["schedules"] += cur.rowcount
+                cur = conn.execute(
                     "UPDATE workflow_trigger_attempts SET outcome = 'abandoned',"
                     " reason = '进程重启中断，执行结果未知', finished_at = ?"
-                    " WHERE result = 'triggered' AND outcome = ''", (now,))
+                    " WHERE result = 'triggered' AND outcome = ''"
+                    " AND (owner_id = '' OR owner_id IS NULL)"
+                    " AND NOT EXISTS (SELECT 1 FROM workflow_schedules s"
+                    "  WHERE s.schedule_id = workflow_trigger_attempts.schedule_id"
+                    "  AND s.running_trigger_id = workflow_trigger_attempts.trigger_id"
+                    "  AND s.running_trigger_id != '')"
+                    " AND created_at <= ?", (now, now - grace))
+                result["attempts"] += cur.rowcount
                 conn.commit()
             finally:
                 conn.close()
     except Exception as e:
-        logger.error("[scheduler] 启动清扫调度侧失败（%s）", type(e).__name__)
-    return n
+        logger.error("[scheduler] 孤儿调度恢复失败（%s）", type(e).__name__)
+    return result
+
+
+def _has_legacy_stale(now: float, grace: float) -> bool:
+    try:
+        conn = _connect()
+        try:
+            _ensure_schema(conn)
+            row = conn.execute(
+                "SELECT 1 FROM workflow_schedules WHERE running_trigger_id != ''"
+                " AND (running_owner = '' OR running_owner IS NULL)"
+                " AND running_since <= ? LIMIT 1", (now - grace,)).fetchone()
+            if row is not None:
+                return True
+            row = conn.execute(
+                "SELECT 1 FROM workflow_trigger_attempts a"
+                " WHERE a.result = 'triggered' AND a.outcome = ''"
+                " AND (a.owner_id = '' OR a.owner_id IS NULL)"
+                " AND a.created_at <= ?"
+                " AND NOT EXISTS (SELECT 1 FROM workflow_schedules s"
+                "  WHERE s.schedule_id = a.schedule_id"
+                "  AND s.running_trigger_id = a.trigger_id"
+                "  AND s.running_trigger_id != '') LIMIT 1",
+                (now - grace,)).fetchone()
+            return row is not None
+        finally:
+            conn.close()
+    except Exception:
+        return False
 
 
 # ---- 调度循环（lifespan 宿主，沿 _approval_scan_loop 先例）------------------
@@ -856,13 +1023,30 @@ def multi_worker() -> bool:
 
 
 async def scheduler_loop(interval: float = SCHED_LOOP_INTERVAL) -> None:
-    """调度循环壳：to_thread claim + create_task 派发；单轮异常不死亡。"""
+    """领导者协调循环：持续抢租约，仅领导者扫描到点调度与周期恢复。"""
+    next_scan = 0.0
+    next_recovery = 0.0
+    tick = min(interval, 10.0)
     while True:
-        await asyncio.sleep(interval)
+        await asyncio.sleep(tick)
         try:
-            jobs = await asyncio.to_thread(process_due, time.time())
-            for job in jobs:
-                _dispatch(job)
+            leader = await asyncio.to_thread(
+                instance.acquire_lease, "scheduler", instance.INSTANCE_ID,
+                instance.SCHEDULER_LEADER_TTL)
+            if not leader:
+                continue
+            now = await asyncio.to_thread(instance.db_now)
+            if now >= next_scan:
+                jobs = await asyncio.to_thread(process_due, now)
+                for job in jobs:
+                    _dispatch(job)
+                next_scan = now + interval
+            if now >= next_recovery:
+                await asyncio.to_thread(
+                    recover_orphaned_runs, now,
+                    instance.dead_ids(now) - {instance.INSTANCE_ID})
+                await asyncio.to_thread(instance.cleanup_instances, now)
+                next_recovery = now + instance.RECOVERY_INTERVAL
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -878,6 +1062,9 @@ def start_loop(interval: float = SCHED_LOOP_INTERVAL) -> None:
     本实例跳过启动并 WARNING——进程内始终保持单个调度循环。
     """
     global _LOOP_TASK
+    if not config.SCHEDULER_ENABLED:
+        logger.info("[scheduler] SCHEDULER_ENABLED=false，本节点不参与调度选主")
+        return
     if multi_worker():
         logger.warning(
             "[scheduler] 检测到多 worker 部署（WEB_CONCURRENCY>1），调度循环"
@@ -908,6 +1095,7 @@ async def stop_loop() -> None:
         _LOOP_TASK = None
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+        instance.release_lease("scheduler", instance.INSTANCE_ID)
     mine = [t for t in list(_TASKS) if t.get_loop() is loop]
     for t in mine:
         t.cancel()

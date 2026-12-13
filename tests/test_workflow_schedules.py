@@ -636,7 +636,7 @@ def test_ac8_registration_persists_no_catchup_after_downtime(monkeypatch):
     assert S2.process_due(5000.0) == []  # next_run 已推进，无重复
 
 
-def test_ac8_stale_running_swept_on_startup(monkeypatch):
+def test_ac8_orphaned_runs_recovered_for_dead_instances_only(monkeypatch):
     import time as _time
     _register_timer(monkeypatch)
     # 触发模块建表（schema 归 orchestration 管理，沿 4.1 测试先例）
@@ -649,26 +649,26 @@ def test_ac8_stale_running_swept_on_startup(monkeypatch):
             "INSERT INTO workflow_instances (instance_id, definition_name,"
             " definition_version, definition_hash, initiator, department,"
             " session_id, run_id, params_json, status, failed_step, error,"
-            " started_at, outputs_json, summary)"
+            " started_at, outputs_json, summary, owner_id)"
             " VALUES ('wfi-stale','sched-demo','1','h','carol','','','','{}',"
-            " 'running','','',?, '{}','')", (now - 7200,))
+            " 'running','','',?, '{}','','node-a')", (now - 7200,))
         conn.execute(
             "INSERT INTO workflow_instances (instance_id, definition_name,"
             " definition_version, definition_hash, initiator, department,"
             " session_id, run_id, params_json, status, failed_step, error,"
-            " started_at, outputs_json, summary)"
+            " started_at, outputs_json, summary, owner_id)"
             " VALUES ('wfi-live','sched-demo','1','h','carol','','','','{}',"
-            " 'running','','',?, '{}','')", (now - 10,))
+            " 'running','','',?, '{}','','node-b')", (now - 10,))
         conn.commit()
     finally:
         conn.close()
     S = _sched()
-    n = S.sweep_stale_running(now=now)
-    assert n == 1
+    result = S.recover_orphaned_runs(now=now, dead={"node-a"})
+    assert result["instances"] == 1
     by_id = {r["instance_id"]: r for r in _instance_rows()}
     assert by_id["wfi-stale"]["status"] == "failed"
-    assert by_id["wfi-stale"]["error"] == "进程重启中断"
-    assert by_id["wfi-live"]["status"] == "running"   # 未超龄不动
+    assert by_id["wfi-stale"]["error"] == "实例已失联"
+    assert by_id["wfi-live"]["status"] == "running"   # 活实例不动
 
 
 # ---------------------------------------------------------------- AC9 权限
@@ -1312,14 +1312,22 @@ def test_ac14_dispatch_failure_isolated_per_job(monkeypatch):
     assert len(calls) == 2
 
 
-def test_ac14_startup_sweep_clears_leases_and_pending_attempts(monkeypatch):
-    """启动清扫：清空运行租约，未执行完的尝试记 abandoned（终态可查）。"""
+def test_ac14_legacy_stale_lease_and_attempt_recovered(monkeypatch):
+    """legacy 空 owner 租约超过 grace 后回收，待执行尝试记 abandoned。"""
     _register_timer(monkeypatch)
     _prepare_llm(monkeypatch)
     S = _sched()
     sid = _schedule_rows()[0]["schedule_id"]
-    _set_lease(sid, time.time())
+    _set_lease(sid, time.time() - 7200)
     assert S.process_due(1060.0)[0]["trigger_id"]
+    conn = sqlite3.connect(config.STATE_DB)
+    try:
+        conn.execute(
+            "UPDATE workflow_trigger_attempts SET owner_id = '',"
+            " created_at = ? WHERE outcome = ''", (time.time() - 7200,))
+        conn.commit()
+    finally:
+        conn.close()
     S.sweep_stale_running(now=time.time(), grace=3600)
     row = _schedule_rows()[0]
     assert row["running_since"] is None and row["running_trigger_id"] == ""
@@ -1417,12 +1425,13 @@ def test_ac15_active_long_task_not_taken_over(monkeypatch):
     S = _sched()
     sid = _schedule_rows()[0]["schedule_id"]
     job = S.process_due(1060.0)[0]
-    _set_lease(sid, time.time() - 7200)  # 超过 grace，但任务可能仍活跃
+    _set_lease(sid, time.time())  # legacy 租约仍在 grace 内，视为活跃
     out = _run_job(job)
     assert "上一轮仍在执行" in out
     att = _attempt_rows()[-1]
     assert att["outcome"] == "skipped" and "运行中互斥" in att["reason"]
-    # 模拟进程重启：启动清扫清空遗留租约后，下一轮触发可正常执行
+    # 模拟进程重启：legacy 租约超龄后回收，下一轮触发可正常执行
+    _set_lease(sid, time.time() - 7200)
     S.sweep_stale_running(now=time.time(), grace=3600)
     out2 = _run_job(S.process_due(1120.0)[0])
     assert "多角色编排完成" in out2
@@ -1448,7 +1457,7 @@ def test_ac15_run_scoped_status_and_abort():
 
 
 def test_ac15_takeover_old_task_cancel_never_touches_new_run(monkeypatch):
-    """端到端（P1-1/P1-2/P2-1 组合）：旧任务被启动清扫接替后，其取消
+    """端到端：旧任务租约过期被接替后，其取消
     补偿只命中自己 run_id 的实例，新执行照常完成且不受影响。"""
     _register_timer(monkeypatch)
     _prepare_llm(monkeypatch)
@@ -1476,8 +1485,16 @@ def test_ac15_takeover_old_task_cancel_never_touches_new_run(monkeypatch):
         task1 = asyncio.create_task(S.execute_job(job1))
         for _ in range(3):
             await asyncio.sleep(0)
-        # 模拟进程重启：清扫清空租约（实例 1 在 grace 内不被标 failed）
-        S.sweep_stale_running(now=time.time(), grace=3600)
+        # 模拟旧节点失联：租约 owner 已死且心跳过期，新执行原子接管
+        conn = sqlite3.connect(config.STATE_DB)
+        try:
+            conn.execute(
+                "UPDATE workflow_schedules SET running_owner = 'dead-node',"
+                " running_heartbeat = ? WHERE schedule_id = ?",
+                (time.time() - 1000, _schedule_rows()[0]["schedule_id"]))
+            conn.commit()
+        finally:
+            conn.close()
         job2 = S.process_due(1120.0)[0]
         seen["trigger2"] = job2["trigger_id"]
         out2 = await S.execute_job(job2)
@@ -1491,7 +1508,7 @@ def test_ac15_takeover_old_task_cancel_never_touches_new_run(monkeypatch):
     assert len(rows) == 2
     old_inst, new_inst = rows[0], rows[1]
     assert old_inst["status"] == "failed"
-    assert "停机取消" in (old_inst["error"] or "")
+    assert old_inst["error"] == "运行租约被接管"
     # 新执行不被旧任务的取消补偿误伤，且尝试回写关联本次 run_id
     assert new_inst["status"] == "completed"
     assert new_inst["run_id"] != old_inst["run_id"]

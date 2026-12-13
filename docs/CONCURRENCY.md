@@ -127,3 +127,23 @@ v0.17.1 落地**分布式租约锁**（`server/session_lock.py`，STATE_DB 后�
 注意：SQLite 的 WAL + busy_timeout 只保证**同机多进程**共享同一库文件；
 跨机多节点须设置 `STATE_BACKEND=postgres`、`USAGE_BACKEND=postgres`
 （见 PRODUCTION.md 第六节）。
+
+## 八·六、多节点调度与恢复（v0.63 补充）
+
+v0.63 起，多节点不再依赖“启动时全局清扫”：
+
+- 每个进程启动登记到 `cluster_instances`，每 10s 心跳；45s 无心跳或已正常
+  停机视为死亡实例，其他节点才可接管其遗留状态；
+- 定时调度通过 `cluster_leases` 的 `scheduler` 租约选出单一领导者（TTL 60s，
+  20s 续约）；仅领导者执行 `process_due` 与周期恢复，上传事件仍由所有节点
+  即时认领；
+- 调度运行租约记录 `running_owner` + `running_heartbeat`（TTL 90s，15s
+  心跳）。过期接管会在同一事务内清除旧租约并标记旧实例失败，旧 owner 的
+  心跳续约、步骤写入与终态写入都会因 owner 条件更新失败而停止；
+- 启动恢复 `recover_orphaned_runs` 只处理死亡实例拥有的实例、调度租约与
+  attempt；旧版本空 owner 记录保留 3600s 宽限，避免升级瞬间误杀；
+- 审批 resume 同样带 `resume_heartbeat`（TTL 120s，30s 续约）。消息写回前
+  先原子占用终态；租约丢失或终态已被接管时，旧 worker 不再写会话。
+
+限制：调度领导者失联后，最长约 60s 内定时触发会延迟；事件触发不受影响。
+跨版本混跑不支持，滚动升级仅适用于 v0.63+ 且集群协议一致的节点。

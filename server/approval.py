@@ -25,14 +25,13 @@
 """
 import asyncio
 import os
-import socket
 import sqlite3
 import threading
 import time
 import uuid
 from pathlib import Path
 
-from . import config, db
+from . import config, db, instance
 from .usage import current_session, current_user
 
 # 兼容常量：Mock 演示剧本与少量单测仍同步等待。异步化后生产路径不再用它，
@@ -43,7 +42,9 @@ POLL_INTERVAL = 0.4     # 等待方轮询数据库的间隔（跨进程协作的
 # 本进程标识（hostname:pid）：审批记录的创建者，即负责等待并 resume 图的 worker。
 # 单节点 MemorySaver 下 resume 只能由创建它的进程完成（README 已声明），
 # 该标识用于审计定位「批准了但没人执行」是哪台机哪个进程的责任。
-WORKER_ID = f"{socket.gethostname()}:{os.getpid()}"
+WORKER_ID = instance.INSTANCE_ID
+APPROVAL_RESUME_HEARTBEAT = instance.APPROVAL_RESUME_HEARTBEAT
+APPROVAL_RESUME_LEASE_TTL = instance.APPROVAL_RESUME_LEASE_TTL
 
 _lock = threading.Lock()
 
@@ -97,6 +98,8 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     # 而 SQLite 里 REAL 与 TEXT 比较恒小于，`resumed_at <= ?` 会永远不成立。
     if "resumed_at" not in cols:
         conn.execute("ALTER TABLE approvals ADD COLUMN resumed_at REAL")
+    if "resume_heartbeat" not in cols:
+        conn.execute("ALTER TABLE approvals ADD COLUMN resume_heartbeat REAL")
 
 
 def _execute(sql: str, params: tuple = ()) -> int:
@@ -297,38 +300,56 @@ def mark_executed(aid: str) -> None:
         (time.time(), aid))
 
 
-def claim_for_resume(aid: str) -> bool:
+def claim_for_resume(aid: str, now: float | None = None,
+                     worker_id: str | None = None) -> bool:
     """后台 worker 认领一条待执行审批（v0.35.0）。
 
     单条原子 UPDATE：只有把 resume_state 从空置为 'resuming' 的那次调用返回
     True，多 worker / 多进程并发时天然互斥。认领失败即放弃（不排队重试）。
     """
+    ts = time.time() if now is None else now
     n = _execute(
-        "UPDATE approvals SET resume_state = 'resuming', worker_id = ?, resumed_at = ?"
+        "UPDATE approvals SET resume_state = 'resuming', worker_id = ?,"
+        " resumed_at = ?, resume_heartbeat = ?"
         " WHERE aid = ? AND status = 'approved'"
         " AND (resume_state IS NULL OR resume_state = '')",
-        (WORKER_ID, time.time(), aid))
+        (worker_id or WORKER_ID, ts, ts, aid))
     return n > 0
 
 
-def mark_resume_done(aid: str) -> None:
+def renew_resume(aid: str, now: float | None = None,
+                 worker_id: str | None = None) -> bool:
+    """续约审批 resume 所有权；0 行表示已被接管/判死。"""
+    ts = time.time() if now is None else now
+    n = _execute(
+        "UPDATE approvals SET resume_heartbeat = ?"
+        " WHERE aid = ? AND status = 'approved'"
+        " AND resume_state = 'resuming' AND worker_id = ?",
+        (ts, aid, worker_id or WORKER_ID))
+    return n > 0
+
+
+def mark_resume_done(aid: str, worker_id: str | None = None) -> bool:
     """后台 resume 正常结束：done + executed_at（与 mark_executed 同口径）。"""
     now = time.time()
-    _execute(
+    n = _execute(
         "UPDATE approvals SET resume_state = 'done', executed_at = ?"
-        " WHERE aid = ? AND resume_state = 'resuming'",
-        (now, aid))
+        " WHERE aid = ? AND resume_state = 'resuming' AND worker_id = ?",
+        (now, aid, worker_id or WORKER_ID))
+    return n > 0
 
 
-def mark_resume_failed(aid: str, reason: str = "") -> None:
+def mark_resume_failed(aid: str, reason: str = "",
+                       worker_id: str | None = None) -> bool:
     """后台 resume 失败（异常/超时）：终态 failed，绝不自动重试。
 
     reason 只进日志与审计，不落库——args 列已截断 2000 字，塞异常文本会污染展示。
     """
-    _execute(
+    n = _execute(
         "UPDATE approvals SET resume_state = 'failed'"
-        " WHERE aid = ? AND resume_state = 'resuming'",
-        (aid,))
+        " WHERE aid = ? AND resume_state = 'resuming' AND worker_id = ?",
+        (aid, worker_id or WORKER_ID))
+    return n > 0
 
 
 def list_resumable(limit: int = 20) -> list[dict]:
@@ -366,18 +387,35 @@ def has_open_approval(session_id: str) -> bool:
     return bool(rec and rec["n"])
 
 
-def reset_stale_resuming(grace: float) -> int:
+def reset_stale_resuming(grace: float, now: float | None = None,
+                         dead_workers: set[str] | None = None) -> int:
     """收尾悬挂的 resuming（worker 进程崩溃留下的租约态）。
 
     改判 failed 而非重新入队：无法判断原 resume 是否已产生副作用，重放不安全。
     grace 应大于 APPROVAL_RESUME_TIMEOUT，避免误伤正在跑的长任务。
     计时基准是 resumed_at（认领时刻），不是 decided（审批通过时刻）。
     """
+    ts = time.time() if now is None else now
+    clauses = [
+        "(resume_heartbeat IS NOT NULL AND resume_heartbeat <= ?)",
+        "((worker_id IS NULL OR worker_id = '') AND resumed_at <= ?)",
+        "(resume_heartbeat IS NULL AND resumed_at <= ?)",
+    ]
+    params: list[float | str] = [
+        ts - instance.APPROVAL_RESUME_LEASE_TTL,
+        ts - grace,
+        ts - grace,
+    ]
+    dead = sorted(dead_workers or ())
+    if dead:
+        placeholders = ",".join("?" for _ in dead)
+        clauses.insert(0, f"worker_id IN ({placeholders})")
+        params = list(dead) + params
     return _execute(
         "UPDATE approvals SET resume_state = 'failed'"
         " WHERE status = 'approved' AND resume_state = 'resuming'"
-        " AND (resumed_at IS NULL OR resumed_at <= ?)",
-        (time.time() - grace,))
+        f" AND ({' OR '.join(clauses)})",
+        tuple(params))
 
 
 def requeue_failed(aid: str) -> bool:
@@ -389,7 +427,8 @@ def requeue_failed(aid: str) -> bool:
     残留旧值会让下一次认领立刻被判成失败。
     """
     n = _execute(
-        "UPDATE approvals SET resume_state = NULL, resumed_at = NULL"
+        "UPDATE approvals SET resume_state = NULL, resumed_at = NULL,"
+        " resume_heartbeat = NULL"
         " WHERE aid = ? AND status = 'approved' AND resume_state = 'failed'",
         (aid,))
     return n > 0

@@ -271,6 +271,48 @@ DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agent_poc
 > Windows 开发机请保持 `CHECKPOINTER=memory`。
 > POC 默认口令 postgres/postgres 仅用于演示，**生产必改**（同步改 DATABASE_URL）。
 
+### 步骤 5b：多节点部署与滚动升级（v0.63+）
+
+多节点前提：
+
+- 所有节点共享同一 PostgreSQL，并设置
+  `STATE_BACKEND=postgres`、`USAGE_BACKEND=postgres`、
+  `CHECKPOINTER=postgres`；
+- 每个节点只跑一个应用进程（`WEB_CONCURRENCY=1`）。同一节点内多 worker
+  仍被启动检查拒绝；
+- 各节点时钟用 NTP 对齐；跨机部署必须用 PostgreSQL，SQLite 只适合同机
+  多进程。
+
+启动后每个进程登记为独立 `cluster_instances` 行，并竞争 `scheduler`
+领导者租约。只允许领导者跑定时触发与周期恢复；上传事件、普通 chat、
+审批执行可在任意节点发生。运行租约与审批 resume 都有 owner 心跳，活节点
+的在途任务不会被重启节点清理。
+
+滚动升级步骤（仅限 v0.63+ 且集群协议一致的版本）：
+
+1. 记录当前 `cluster_instances`、`cluster_leases` 与运行中的
+   `workflow_schedules.running_owner` 快照；
+2. 一次只停一台节点，等待其正常退出（释放领导者租约、标记实例 stopped）；
+3. 升级该节点并启动，确认日志出现实例登记成功；
+4. 观察至少一个 `RECOVERY_INTERVAL`（30s），确认另一台在途任务未变化；
+5. 重复下一台。任意时刻至少保留一台旧协议节点在线。
+
+禁止事项：
+
+- 从 v0.62 及更早版本直接滚动到 v0.63：旧代码启动时会全局清租约，必须
+  先停全部旧节点，再升级并以空闲状态启动；
+- 同时停两台节点，或让多台节点共用同一个 `INSTANCE_ID`；
+- 在滚动过程中修改集群协议（实例/租约表结构、owner/heartbeat 语义、
+  恢复规则或审批 resume 心跳语义）。
+
+故障演练：
+
+- 对持有运行租约的进程执行 `kill -9`，等待超过 90s，另一节点应接管并
+  将旧实例标记为“运行租约被接管”；旧进程若恢复，不得再写步骤或终态；
+- 停掉领导者进程，另一节点应在 60s 内接任并继续定时触发；
+- 审批 resume 进程被杀后，超过 120s 无心跳才允许其他节点转 failed，
+  期间不得重复执行同一审批。
+
 ### 步骤 6（可选）：天气数据源
 
 默认可用，无需配置。降级链：Open-Meteo（主源，全球城市，免 key）→
@@ -576,6 +618,7 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 二次挂起留痕 | 后台续跑途中再遇审批门时不静默中断：落一条会话说明 + 生成新审批单 + 审计「审批续跑再次挂起」+ 属主通知 `approval_resumed_pending:<tool>:<new_aid>`；原审批单标 `resume_state='done'` |
 | 审批与会话互斥 | 会话存在未完成审批（`pending` 或 `approved` 且 `resume_state` 未终态）时，`POST /api/chat` 与连接器入站均拒绝新消息——否则 LangGraph 会静默覆盖挂起的中断现场 |
 | 审批现场持久化 | 跨重启可靠执行要求 `CHECKPOINTER=postgres`；`memory` 模式下进程重启会丢失中断现场，待执行记录会被 worker 判 `failed`（属已知限制，非静默降级） |
+| 多节点恢复边界 | v0.63+ 使用实例心跳、调度领导者租约、运行租约与审批 resume 心跳。只接管已死亡/已停机且租约过期的 owner 记录；活节点的在途任务不被其他节点清理 |
 | 工作区边界 | 文件类工具禁止访问 `TOOL_WORKSPACE` 以外的路径 |
 | 自定义工具静态校验 | 落盘前 ast 校验：语法、同名函数、docstring、20KB 上限、禁止 *args/**kwargs |
 | 自定义工具执行隔离 | 沙箱模式主进程零自定义代码执行（ast 提取签名 + `/run_tool` 隔离子进程）；强制 sandbox 模式不可达时 fail-closed |

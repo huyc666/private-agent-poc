@@ -92,7 +92,7 @@ def test_reset_stale_resuming_respects_grace():
     approval.claim_for_resume(aid)
     assert approval.reset_stale_resuming(grace=300) == 0, "刚认领的不误伤"
     conn = sqlite3.connect(config.STATE_DB)
-    conn.execute("UPDATE approvals SET resumed_at = ? WHERE aid = ?",
+    conn.execute("UPDATE approvals SET resume_heartbeat = ? WHERE aid = ?",
                  (time.time() - 1000, aid))
     conn.commit()
     conn.close()
@@ -202,6 +202,26 @@ def test_resume_once_timeout_marks_failed(monkeypatch):
 
     assert _run(approval_worker.resume_once(aid)) == "failed"
     assert _rec(aid)["resume_state"] == "failed"
+
+
+def test_resume_once_takeover_does_not_report_done(monkeypatch):
+    sid = "s-w-takeover"
+    sessions.register_session(sid, "alice")
+    aid = _create(sid)
+    _approve(aid)
+
+    async def _gen(*_a, **_kw):
+        yield {"type": "token", "content": "已删除 x.md"}
+        approval._execute(
+            "UPDATE approvals SET worker_id = 'node-other' WHERE aid = ?", (aid,))
+        yield {"type": "done", "usage": {}}
+
+    monkeypatch.setattr(agent, "stream_reply", _gen)
+    assert _run(approval_worker.resume_once(aid)) == "skipped"
+    assert _rec(aid)["resume_state"] == "resuming"
+    assert sessions.history(sid, limit=10) == []
+    notes = notifications.list_unread(sid, "alice")
+    assert not any("approval_done" in n["action"] for n in notes)
 
 
 def test_resume_once_deleted_session_fails_closed(monkeypatch):

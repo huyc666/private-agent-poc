@@ -25,14 +25,21 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from server import (agent, approval, approval_worker, audit, auth, config, db,
-                    connectors, custom_tools, errorlog, memories, packs,
-                    telemetry)
+                    connectors, custom_tools, errorlog, instance, memories,
+                    packs, telemetry)
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
 
 
 APPROVAL_SCAN_INTERVAL = 300.0  # 周期扫描间隔（秒）：收尾悬挂 resuming + 失败转 abandoned
+
+
+async def _instance_heartbeat_loop() -> None:
+    while True:
+        await asyncio.sleep(instance.INSTANCE_HEARTBEAT_INTERVAL)
+        if not await asyncio.to_thread(instance.heartbeat):
+            logger.error("[instance] 心跳写入失败（实例 %s）", instance.INSTANCE_ID)
 
 
 async def _approval_scan_loop() -> None:
@@ -63,17 +70,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log_path = errorlog.setup()
     if log_path is not None:
         logger.info(f"[errorlog] 文件日志已启用：{log_path}")
-    # 启动清理：超过 APPROVAL_TTL 的 pending → expired；执行失败的 approved → abandoned。
-    # 「approved 且未执行」是待执行队列（v0.35.0），不再在启动时判为丢失。
-    cleaned = approval.cleanup_stale(grace=0.0)
-    if cleaned:
-        logger.info(f"[approval] 启动清理：{cleaned} 条残留审批已处理"
-                    "（pending 超 TTL→expired，执行失败→abandoned）")
-    # 悬挂的 resuming（上次进程崩溃留下的）改判 failed：无法判断是否已产生副作用，
-    # 重放不安全，交人工判断
-    stale = approval.reset_stale_resuming(config.APPROVAL_RESUME_TIMEOUT * 2)
-    if stale:
-        logger.warning(f"[approval] 启动收尾：{stale} 条悬挂的后台执行标记为 failed")
+    cluster_ok = instance.register()
+    if not cluster_ok:
+        logger.error("[instance] 集群登记失败：调度与审批后台执行器保持关闭（fail-closed）")
+    heartbeat_task = (
+        asyncio.create_task(
+            _instance_heartbeat_loop(), name="instance-heartbeat")
+        if cluster_ok else None)
     auth.bootstrap_admin()  # 认证模式首启：创建引导 admin 并打印一次性 Key
     audit.init()  # PLAN 6.3：审计表建表 + 存量容量裁剪（失败不阻断启动）
     memories.cleanup_expired()  # PLAN 8.3：启动清理过期记忆（失败不阻断启动）
@@ -137,22 +140,29 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception as e:
             logger.warning(f"[sandbox] 自动构建异常（忽略）: {e}")
     await agent.build_agent()
-    # 4.2（PLAN #16）：启动 stale 清扫 + 调度循环（单进程守护，多 worker
-    # 拒启在 schedulers.start_loop 内 fail-closed 处理）
     from server import schedulers
-    swept = await asyncio.to_thread(schedulers.sweep_stale_running)
-    if swept:
-        logger.info(f"[scheduler] 启动清扫：{swept} 条 running 实例标记为"
-                    " failed（进程重启中断）")
-    schedulers.start_loop()
-    scan_task = asyncio.create_task(_approval_scan_loop())
-    # v0.35.0：审批后台执行器——批准后由它认领并 resume 中断现场，
-    # 执行不再依赖发起请求的 SSE 连接存活
-    approval_worker.start_loop()
+    scan_task = (
+        asyncio.create_task(_approval_scan_loop()) if cluster_ok else None)
+    if cluster_ok:
+        now = instance.db_now()
+        dead = instance.dead_ids(now) - {instance.INSTANCE_ID}
+        await asyncio.to_thread(schedulers.recover_orphaned_runs, now, dead)
+        schedulers.start_loop()
+        # v0.35.0：审批后台执行器——批准后由它认领并 resume 中断现场，
+        # 执行不再依赖发起请求的 SSE 连接存活
+        approval_worker.start_loop()
     yield
     await approval_worker.stop_loop()  # 先停执行器，再关 checkpointer
     await schedulers.stop_loop()  # 4.2：取消并等待在途触发任务
-    scan_task.cancel()  # 周期扫描随服务退出结束
+    await asyncio.to_thread(instance.release_lease, "scheduler", instance.INSTANCE_ID)
+    if heartbeat_task is not None:
+        heartbeat_task.cancel()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
+    if cluster_ok:
+        await asyncio.to_thread(instance.stop)
+    if scan_task is not None:
+        scan_task.cancel()  # 周期扫描随服务退出结束
+        await asyncio.gather(scan_task, return_exceptions=True)
     telemetry.flush()  # 关闭前冲刷 Langfuse 缓冲的观测数据
     await agent.close_checkpointer()  # 关闭 PostgresSaver 连接（若启用）
     errorlog.shutdown()

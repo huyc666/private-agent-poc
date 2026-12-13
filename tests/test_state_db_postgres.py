@@ -27,7 +27,7 @@ PG_TABLES = (
     "login_fails", "audit_log", "session_locks", "workflow_instances",
     "workflow_schedules", "workflow_trigger_attempts", "disabled_packs",
     "usage_records", "run_records", "user_memories", "session_notifications",
-    "context_summaries",
+    "context_summaries", "cluster_instances", "cluster_leases",
 )
 PG_AUTOINCREMENT_TABLES = ("messages", "audit_log", "usage_records")
 LATE_STATE_TABLES = (
@@ -123,7 +123,7 @@ def test_ac6_sqlite_behavior_unchanged(tmp_path):
 
 @PG_TEST_MARK
 def test_ac7_postgres_schema_inventory_exact():
-    """AC7：PG schema 必须逐张包含 17 表。"""
+    """AC7：PG schema 必须逐张包含 19 表。"""
     schema_url, _ = _create_test_schema()
     _configure_postgres(schema_url)
     app_db = db.connect("state")
@@ -133,7 +133,7 @@ def test_ac7_postgres_schema_inventory_exact():
             "SELECT table_name FROM information_schema.tables"
             " WHERE table_schema = current_schema()").fetchall()
     assert set(PG_TABLES) <= {row[0] for row in rows}
-    assert len(PG_TABLES) == 17
+    assert len(PG_TABLES) == 19
 
 
 @PG_TEST_MARK
@@ -155,6 +155,7 @@ def test_ac8_sqlite_to_postgres_migration_roundtrip(tmp_path):
             "disabled_packs": 0, "usage_records": 1, "run_records": 1,
             "user_memories": 1, "session_notifications": 1,
             "context_summaries": 1,
+            "cluster_instances": 0, "cluster_leases": 0,
         }
         for table, expected in expected_counts.items():
             assert conn.execute(
@@ -191,10 +192,10 @@ def test_ac8_sqlite_to_postgres_migration_roundtrip(tmp_path):
 
 
 def test_ac13_migration_sources_cover_all_pg_tables():
-    """AC13：迁移来源映射必须覆盖全部 17 张 PG 业务表。"""
+    """AC13：迁移来源映射必须覆盖全部 19 张 PG 业务表。"""
     from tools import migrate_db
     assert set(migrate_db.TABLE_SOURCES) == set(db.PG_TABLES)
-    assert len(db.PG_TABLES) == 17
+    assert len(db.PG_TABLES) == 19
     for table in LATE_STATE_TABLES:
         assert migrate_db.TABLE_SOURCES[table] == "state"
 

@@ -34,7 +34,7 @@ PG_TABLES = (
     "login_fails", "audit_log", "session_locks", "workflow_instances",
     "workflow_schedules", "workflow_trigger_attempts", "disabled_packs",
     "usage_records", "run_records", "user_memories", "session_notifications",
-    "context_summaries",
+    "context_summaries", "cluster_instances", "cluster_leases",
 )
 
 PG_DDL = """
@@ -77,10 +77,12 @@ CREATE TABLE IF NOT EXISTS approvals (
     worker_id TEXT,
     executed_at TEXT,
     resume_state TEXT,
-    resumed_at DOUBLE PRECISION
+    resumed_at DOUBLE PRECISION,
+    resume_heartbeat DOUBLE PRECISION
 );
 ALTER TABLE approvals ADD COLUMN IF NOT EXISTS resume_state TEXT;
 ALTER TABLE approvals ADD COLUMN IF NOT EXISTS resumed_at DOUBLE PRECISION;
+ALTER TABLE approvals ADD COLUMN IF NOT EXISTS resume_heartbeat DOUBLE PRECISION;
 CREATE TABLE IF NOT EXISTS api_users (
     username TEXT PRIMARY KEY,
     key_hash TEXT NOT NULL,
@@ -137,10 +139,13 @@ CREATE TABLE IF NOT EXISTS workflow_instances (
     schedule_id TEXT NOT NULL DEFAULT '',
     trigger_id TEXT NOT NULL DEFAULT '',
     planned_at DOUBLE PRECISION,
-    steps_json TEXT NOT NULL DEFAULT '[]'
+    steps_json TEXT NOT NULL DEFAULT '[]',
+    owner_id TEXT NOT NULL DEFAULT ''
 );
 ALTER TABLE workflow_instances
     ADD COLUMN IF NOT EXISTS steps_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE workflow_instances
+    ADD COLUMN IF NOT EXISTS owner_id TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_wf_initiator
     ON workflow_instances(initiator);
 CREATE INDEX IF NOT EXISTS idx_wf_started
@@ -160,8 +165,14 @@ CREATE TABLE IF NOT EXISTS workflow_schedules (
     claimed_at DOUBLE PRECISION,
     running_since DOUBLE PRECISION,
     running_trigger_id TEXT NOT NULL DEFAULT '',
+    running_owner TEXT NOT NULL DEFAULT '',
+    running_heartbeat DOUBLE PRECISION,
     created_at DOUBLE PRECISION NOT NULL
 );
+ALTER TABLE workflow_schedules
+    ADD COLUMN IF NOT EXISTS running_owner TEXT NOT NULL DEFAULT '';
+ALTER TABLE workflow_schedules
+    ADD COLUMN IF NOT EXISTS running_heartbeat DOUBLE PRECISION;
 CREATE INDEX IF NOT EXISTS idx_wf_sched_due
     ON workflow_schedules(status, next_run);
 CREATE INDEX IF NOT EXISTS idx_wf_sched_event
@@ -178,9 +189,12 @@ CREATE TABLE IF NOT EXISTS workflow_trigger_attempts (
     outcome TEXT NOT NULL DEFAULT '',
     finished_at DOUBLE PRECISION,
     run_id TEXT NOT NULL DEFAULT '',
+    owner_id TEXT NOT NULL DEFAULT '',
     payload_json TEXT NOT NULL DEFAULT '{}',
     created_at DOUBLE PRECISION NOT NULL
 );
+ALTER TABLE workflow_trigger_attempts
+    ADD COLUMN IF NOT EXISTS owner_id TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX IF NOT EXISTS uq_wf_attempt_key
     ON workflow_trigger_attempts(schedule_id, trigger_id);
 CREATE TABLE IF NOT EXISTS disabled_packs (
@@ -248,6 +262,24 @@ CREATE TABLE IF NOT EXISTS session_notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_session_notifications_owner_unread
     ON session_notifications(owner_id, read_at);
+CREATE TABLE IF NOT EXISTS cluster_instances (
+    instance_id TEXT PRIMARY KEY,
+    hostname TEXT NOT NULL DEFAULT '',
+    pid INTEGER NOT NULL DEFAULT 0,
+    started_at DOUBLE PRECISION NOT NULL,
+    heartbeat_at DOUBLE PRECISION NOT NULL,
+    stopped_at DOUBLE PRECISION,
+    version TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_cluster_instances_heartbeat
+    ON cluster_instances(heartbeat_at);
+CREATE TABLE IF NOT EXISTS cluster_leases (
+    lease_name TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    acquired_at DOUBLE PRECISION NOT NULL,
+    heartbeat_at DOUBLE PRECISION NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
 """
 
 
