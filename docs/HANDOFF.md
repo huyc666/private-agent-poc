@@ -5,9 +5,9 @@
 ## 1. 现状
 
 - 版本：**v0.64**（2026-12-13），文件资产共享化。
-- 分支：`local/domain-packs`。v0.64 已实现、完成全量回归并**已本地提交**；
-  v0.63 已提交为 `2af9a20`，公开基线 `master` 已同步为 `9034d59`。
-  `local/domain-packs` 永不推送。
+- 分支：`master`（公开基线），跟踪 `origin/master`。v0.62 为 `22a796a`，
+  v0.63 为 `0d476de`，v0.64 为 `2fead1c`。
+- 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
 - 开发服务：`http://127.0.0.1:7100` 当前未监听。
 - 全量回归：**2147 passed / 30 skipped / 4 warnings**（632.33s），警告仅为
   ldap3 与 LangGraph 弃用提示。
@@ -62,7 +62,7 @@ Spec：`docs/specs/shared-file-assets-v0.64.md`
 
 ## 4. 待办
 
-- v0.64 已本地提交（含新增 spec、`server/file_assets.py`、
+- v0.64 已提交（含新增 spec、`server/file_assets.py`、
   `tests/test_file_assets_shared.py`、`tools/migrate_file_assets.py`）。
 - 下一项 PLAN **9.5：liveness/readiness 与流量治理**（依赖 9.2 + 9.4）。
 - 已知部署注意：两节点同时首次启动时，PG checkpointer 迁移可能因并发
@@ -96,13 +96,13 @@ Get-NetTCPConnection -LocalPort 7100 -State Listen
 kiri ps
 ```
 
-预期：分支 `local/domain-packs`；v0.64 已提交；7100 未启动。
+预期：分支 `master`；v0.64 已提交；7100 未启动。
 
 ## 7. 续接提示
 
 ```text
 先读 docs/HANDOFF.md。v0.64 文件资产共享化已实现并通过全量回归
 （2147 passed / 30 skipped），S10–S12 两节点共享目录、故障恢复与
-真实 NFS 验收均通过，已本地提交。下一步进入 PLAN 9.5。
-local/domain-packs 永不推送。
+真实 NFS 验收均通过，已同步到公开基线 master（2fead1c）。下一步进入
+PLAN 9.5。local/domain-packs 永不推送。
 ```
