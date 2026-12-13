@@ -5,9 +5,9 @@
 ## 1. 现状
 
 - 版本：**v0.63**（2026-12-13），多节点调度与滚动升级安全。
-- 分支：`local/domain-packs`。v0.62 已提交为 `301be76`；v0.63 已实现、
-  通过全量回归与两节点手工演练，**尚未提交**。
-- 公开基线：`master` 保持 v0.61（`4bdea83`）；`local/domain-packs` 永不推送。
+- 分支：`master`（公开基线），跟踪 `origin/master`。v0.62 为 `22a796a`，
+  v0.63 为 `0d476de`，两者均已提交。
+- 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
 - 开发服务：`http://127.0.0.1:7100` 当前未监听。
 - 全量回归：**2137 passed / 30 skipped / 4 warnings**（635.63s），警告仅为
   ldap3 与 LangGraph 弃用提示。
@@ -58,7 +58,6 @@ Spec：`docs/specs/multi-node-scheduling-v0.63.md`
 
 ## 4. 待办
 
-- v0.63 变更尚未提交；提交前可先审查 `git diff`，确认后再本地提交。
 - 下一项 PLAN 9.3：PostgreSQL 备份/灾备；需另写 spec 后评审。
 
 ## 5. 关键文件
@@ -88,14 +87,14 @@ Get-NetTCPConnection -LocalPort 7100 -State Listen
 kiri ps
 ```
 
-预期：分支 `local/domain-packs`；v0.63 变更尚未提交；7100 未启动。
+预期：分支 `master`；工作区干净；7100 未启动。
 M11 演练容器为临时环境，可按需用
 `kiri compose -f .runtime/m11/compose.yml -p m11 up -d` 复现。
 
 ## 7. 续接提示
 
 ```text
-先读 docs/HANDOFF.md。v0.63 已实现，全量回归 2137 passed / 30 skipped，
-M11/M12 两节点手工演练已通过，变更尚未提交。下一步审查 diff 后本地提交，
-或开始 PLAN 9.3（PostgreSQL 备份/灾备）spec；local/domain-packs 永不推送。
+先读 docs/HANDOFF.md。v0.63 已实现并同步到公开基线 master，全量回归
+2137 passed / 30 skipped，M11/M12 两节点手工演练已通过。下一步开始
+PLAN 9.3（PostgreSQL 备份/灾备）spec；local/domain-packs 永不推送。
 ```
