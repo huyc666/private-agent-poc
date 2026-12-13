@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.61.0**（2026-12-12）
+**版本：v0.64.0**（2026-12-13）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -569,6 +569,12 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 AD/LDAP 直连（7.2）。后续功能缺口盘点与执行优先级见 docs/PLAN.md。
 
 ## 版本记录
+
+- **v0.64.0**：文件资产共享化（spec：docs/specs/shared-file-assets-v0.64.md）——`UPLOADS_DIR`、`OUTPUTS_DIR`、`KB_HOME` 可指向 NFSv4.1+/SMB3 POSIX 共享挂载目录，上传、产出与知识库逻辑路径及原有 ACL/RBAC 保持不变；新增 `server/file_assets.py` 统一根目录校验与同目录原子写，新增最小 `GET /api/readiness`，`/api/health` 增加文件资产状态，共享根不可用时上传/下载返回明确 503；工作区外共享根不再启动时自动迁移，改用一次性 `tools/migrate_file_assets.py`。两节点共享目录、共享根故障恢复与真实 NFS 演练 S10–S12 通过；公开基线定向回归 62 passed。
+
+- **v0.63.0**：多节点调度与滚动升级安全（spec：docs/specs/multi-node-scheduling-v0.63.md）——新增实例心跳、调度领导者租约、运行租约/心跳与审批 resume 心跳，移除启动时全局清租约和全局审批重置；恢复只接管已死亡或已停机实例，旧实例回写由 owner 栅栏拒绝，过期运行租约接管时同事务收敛旧实例状态；滚动升级仅支持 v0.63+ 且同一集群协议的节点。两节点共享 PostgreSQL 完成逐台重启、leader 接任、`kill -9` 接管、审批恢复与滚动升级演练 M11/M12；公开基线定向回归 137 passed / 7 skipped。
+
+- **v0.62.0**：遗留匿名会话归属收紧与显式认领（spec：docs/specs/session-claim-v0.62.md）——认证模式不再隐式放行纯 anonymous 会话，列表/详情/对话/删除统一按 `session_meta.owner_id` 鉴权；新增 `POST /api/sessions/{id}/claim` 原子认领，普通用户只能认领给自己，管理员可指派给现有用户，成功写 `session_claim` 审计与通知；混合遗留会话归一最早非匿名发言者，删除后的会话不可复活。对话页新增 403 认领恢复入口，控制台支持未认领筛选、分页与管理员代领；公开基线定向回归通过。
 
 - **v0.61.0**：PostgreSQL 备份恢复与升级安全（spec：docs/specs/reliability-v0.61.md）——新增 `pg_backup` / `pg_restore` 工具，支持单实例逻辑备份、SHA-256 与 manifest、原子发布和保留策略；恢复只允许空库，`--verify-only` 使用临时库校验后清理，凭据不进入 argv；任一 PG 后端启用时 preflight 要求存在新近且已通过校验的备份，默认备份目录位于工作区外并拦截工具读取 dump/manifest。真实演练覆盖 RPO/RTO、两节点滚动重启、恢复新库并用 v0.60 回滚。新增 18 个用例，全量 **1709 passed / 30 skipped**。
 
