@@ -155,7 +155,7 @@
 | 会话已删除（tombstone / 代际过期） | 在途 chat 一切提交点 fail-closed：消息 / 审批 / checkpoint / 危险工具 resume 拒绝并中止，SSE error 收尾（v0.17.38） |
 | SSO 部门头为空（已配置 `AUTH_IDENTITY_DEPARTMENT_HEADER`） | 部门以空生效、不回退本地表——IdP 为部门权威，空部门不命中任何部门白名单（v0.17.39；opt-in 行为变更：配置该头即声明 IdP 权威，IdP 暂不发部门头的部署请勿配置） |
 | Mammoth 消毒器重复同名属性 | 校验与输出同取首次出现（浏览器 first-wins），同名属性只发首个——「危险在前、掩护在后」形态按危险值判定（v0.17.40 外部复验 N1） |
-| 存量会话存在非 anonymous 发言（meta 缺失回填） | owner 归最早非 anonymous 发言者，不归 anonymous——anonymous 宽恕不适用于混合会话，第三方读写 403（v0.17.40 外部复验 N4 用户裁决收紧；纯 anonymous 遗留会话宽恕保留） |
+| 存量匿名会话（meta 缺失或 owner=anonymous） | 认证模式下不再隐式放行：纯 anonymous 会话对普通用户/approver 的列表、详情、chat、删除均拒绝，须由本人或 admin 通过 `POST /api/sessions/{id}/claim` 显式认领，成功写 `session_claim` 审计；混合会话仍归最早非 anonymous 发言者，第三方读写 403（v0.17.40 N4；v0.62 收紧纯匿名遗留会话） |
 | 审批发起者本人决议（含发起者同为 admin/approver） | forbidden 拒绝、状态仍 pending——职责分离（v0.17.41）；豁免面与部署要求见 8.4 |
 | 连接器入站签名缺失/错误/过期 | 401 拒绝，不建会话、不调模型 |
 | 连接器入站未配置共享密钥 | 503 拒绝（视为未启用），不降级为无验签 |

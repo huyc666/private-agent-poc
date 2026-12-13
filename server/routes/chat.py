@@ -41,18 +41,14 @@ def _chat_session_denied(identity: dict, session_id: str) -> bool:
     终判以锁内 _chat_session_verdict 为准（锁外检查存在并发窗口，
     沿 v0.17.33 双查先例）。"""
     meta = sessions.get_meta(session_id)
-    if meta is not None:
-        if meta["deleted"] is not None:
-            return True                        # tombstone：删除即封禁（含 admin）
-        if identity["role"] == "admin":
-            return False
-        return meta["owner_id"] not in (identity["username"], "anonymous")
+    if meta is not None and meta["deleted"] is not None:
+        return True                            # tombstone：删除即封禁（含 admin）
     if identity["role"] == "admin":
         return False
     owner = sessions.resolve_owner(session_id)
     if owner is None:
         return False            # 空会话（新会话首轮）放行，终判负责原子抢注
-    return owner not in (identity["username"], "anonymous")
+    return owner != identity["username"]
 
 
 def _chat_session_verdict(identity: dict, session_id: str) -> bool:
@@ -60,7 +56,7 @@ def _chat_session_verdict(identity: dict, session_id: str) -> bool:
     - tombstone → 拒（删除 = 不可逆终局，含 admin——admin 治理语义保留在
       读/删端点，chat 不得复活已删除会话的模型上下文）；
     - admin 放行（不注册不改写归属——接入他人会话不漂移所有权，报告建议 5）；
-    - meta 有归属：本人或 anonymous 宽恕放行，否则拒；
+    - meta 有归属：仅本人放行（v0.62 移除 anonymous 宽恕）；
     - meta 无：messages 有 → resolve_owner 回填存量归属后按上判；皆无 →
       全新会话，register_session 原子抢注（并发恰一人成功，失败=被抢 → 拒）。"""
     meta = sessions.get_meta(session_id)
@@ -68,13 +64,11 @@ def _chat_session_verdict(identity: dict, session_id: str) -> bool:
         return False
     if identity["role"] == "admin":
         return True
-    if meta is not None:
-        return meta["owner_id"] in (identity["username"], "anonymous")
     owner = sessions.resolve_owner(session_id)
     if owner is None:
         return sessions.register_session(
             session_id, identity["username"]) == "ok"
-    return owner in (identity["username"], "anonymous")
+    return owner == identity["username"]
 
 
 @router.post("/api/chat")

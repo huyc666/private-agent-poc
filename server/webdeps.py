@@ -78,6 +78,10 @@ class ChatRequest(BaseModel):
     user_id: str = "anonymous"   # 用户标识（token 计量维度；API 认证落地后由网关/中间件注入）
 
 
+class SessionClaimRequest(BaseModel):
+    owner: str = ""
+
+
 class KbSanitizeRequest(BaseModel):
     html: str
 

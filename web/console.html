@@ -47,6 +47,13 @@
   .page-head h2 { font-size: 22px; margin-bottom: 6px; font-weight: 600; }
   .page-head p { color: var(--dim); font-size: 13px; line-height: 1.7; }
   .toolbar { display: flex; align-items: center; gap: 10px; margin: 24px 0 12px; }
+  .session-filter { display: inline-flex; align-items: center; gap: 5px; color: var(--dim);
+    font-size: 12.5px; white-space: nowrap; }
+  .session-claim-box { display: flex; align-items: center; gap: 6px; }
+  .session-claim-box input { width: 190px; border: 1.5px solid var(--border);
+    border-radius: var(--radius-s); padding: 6px 9px; font-size: 12.5px; outline: none; background: #fff; }
+  .session-claim-box input:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
+  #sessionPage { color: var(--dim); font-size: 12.5px; white-space: nowrap; }
   .btn { border: 1px solid var(--border); background: #fff; color: var(--text);
     border-radius: var(--radius-s); padding: 7px 14px; font-size: 13px; cursor: pointer;
     transition: all .15s; }
@@ -463,6 +470,16 @@
       </div>
       <div class="toolbar">
         <button class="btn primary" id="sessionRefresh">刷新</button>
+        <label class="session-filter" id="sessionAnonymousWrap">
+          <input type="checkbox" id="sessionAnonymousOnly"> 仅看未认领
+        </label>
+        <div class="session-claim-box" id="sessionClaimBox">
+          <input id="sessionClaimId" placeholder="会话 ID 或链接" aria-label="要认领的会话 ID 或链接">
+          <button class="btn sm" id="sessionClaimBtn">认领</button>
+        </div>
+        <button class="btn sm" id="sessionPrev">上一页</button>
+        <span id="sessionPage"></span>
+        <button class="btn sm" id="sessionNext">下一页</button>
         <span class="audit-count" id="sessionCount"></span>
       </div>
       <div class="card">
@@ -1014,6 +1031,26 @@
     <div class="btns">
       <button class="btn" data-close="revokeMask">取消</button>
       <button class="btn danger" id="revokeOk">确认吊销</button>
+    </div>
+  </div>
+</div>
+
+<!-- 认领会话模态（v0.62） -->
+<div class="modal-mask" id="sessionClaimMask">
+  <div class="modal">
+    <h3>认领会话 <button class="close" data-close="sessionClaimMask" aria-label="关闭认领确认">✕</button></h3>
+    <div class="consequence" id="sessionClaimTarget"></div>
+    <div class="field">
+      <label>目标用户</label>
+      <input id="sessionClaimUser" list="sessionClaimUsers" maxlength="64"
+             placeholder="留空 = 认领给自己">
+      <datalist id="sessionClaimUsers"></datalist>
+      <div class="help">仅可认领给未吊销账号；同一会话只能认领一次，认领后归属不可再转移。</div>
+    </div>
+    <div class="err" id="sessionClaimErr"></div>
+    <div class="btns">
+      <button class="btn" data-close="sessionClaimMask">取消</button>
+      <button class="btn primary" id="sessionClaimConfirm">确认认领</button>
     </div>
   </div>
 </div>
@@ -2303,15 +2340,42 @@ $('approvalRows').addEventListener('click', async e => {
 
 /* ================= 会话记录（v0.33.0）：清单 + 回放 + 删除 ================= */
 const ROLE_TEXT = { user: '用户', assistant: '助手', system: '系统' };
-async function loadSessions() {
-  const { ok, status, data } = await api('/api/sessions?limit=200');
+const SESSION_PAGE_SIZE = 200;
+let sessionOffset = 0;
+let sessionClaimTargetId = '';
+
+function normalizeSessionId(raw) {
+  let value = String(raw || '').trim();
+  if (!value) return '';
+  try {
+    const url = new URL(value, location.origin);
+    const fromQuery = url.searchParams.get('session') || url.searchParams.get('session_id');
+    if (fromQuery) return String(fromQuery).trim();
+    value = url.pathname;
+  } catch (e) {}
+  value = value.split(/[?#]/)[0];
+  const parts = value.split('/').filter(Boolean);
+  return (parts[parts.length - 1] || '').trim();
+}
+
+async function loadSessions(opts) {
+  if (opts && opts.reset) sessionOffset = 0;
+  const isAdmin = me && me.role === 'admin';
+  $('sessionClaimBox').style.display = isAdmin ? '' : 'none';
+  $('sessionAnonymousWrap').style.display = isAdmin ? '' : 'none';
+  const anonymousOnly = isAdmin && $('sessionAnonymousOnly').checked;
+  let url = '/api/sessions?limit=200';
+  if (sessionOffset > 0) url += `&offset=${sessionOffset}`;
+  if (anonymousOnly) url += '&owner=anonymous';
+  const { ok, status, data } = await api(url);
   if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
   if (!ok) { toast('加载会话列表失败'); return; }
-  renderSessions(data.sessions || []);
+  renderSessions(data.sessions || [], anonymousOnly);
 }
-function renderSessions(rows) {
+function renderSessions(rows, anonymousOnly) {
   const tb = $('sessionRows');
   tb.innerHTML = '';
+  const isAdmin = me && me.role === 'admin';
   for (const s of rows) {
     const first = String(s.first_message || '');
     const tr = document.createElement('tr');
@@ -2323,12 +2387,72 @@ function renderSessions(rows) {
       `<td class="detail-cell" title="${esc(first)}">${esc(first || '—')}</td>` +
       `<td><div class="ops">` +
         `<button class="btn sm" data-session="${esc(s.session_id)}">查看</button>` +
+        (isAdmin ? `<button class="btn sm" data-session-claim="${esc(s.session_id)}">认领</button>` : '') +
         `<button class="btn sm danger-text" data-session-del="${esc(s.session_id)}">删除</button>` +
       `</div></td>`;
     tb.appendChild(tr);
   }
   $('sessionEmpty').style.display = rows.length ? 'none' : 'block';
-  $('sessionCount').textContent = `共 ${rows.length} 个会话（单次上限 200）`;
+  const scope = anonymousOnly ? '当前页未认领会话' : '当前页会话';
+  $('sessionCount').textContent = `${scope} ${fmtInt(rows.length)} 个（单次上限 200）`;
+  $('sessionPage').textContent = `第 ${Math.floor(sessionOffset / SESSION_PAGE_SIZE) + 1} 页`;
+  $('sessionPrev').disabled = sessionOffset === 0;
+  $('sessionNext').disabled = rows.length < SESSION_PAGE_SIZE;
+}
+
+async function openSessionClaim(rawId) {
+  if (!me || me.role !== 'admin') { toast('仅管理员可认领会话'); return; }
+  const id = normalizeSessionId(rawId);
+  if (!id) { toast('请输入有效的会话 ID 或链接'); return; }
+  sessionClaimTargetId = id;
+  $('sessionClaimTarget').textContent =
+    `会话 ${id}：认领后归属目标账号，anonymous 不再可访问。`;
+  $('sessionClaimUser').value = '';
+  $('sessionClaimErr').textContent = '';
+  const dl = $('sessionClaimUsers');
+  dl.innerHTML = '';
+  const { ok, status, data } = await api('/api/admin/users');
+  if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (ok) {
+    for (const u of (data.users || [])) {
+      if (u.revoked) continue;
+      const opt = document.createElement('option');
+      opt.value = u.username;
+      opt.label = u.role || '';
+      dl.appendChild(opt);
+    }
+  }
+  openModal('sessionClaimMask');
+  setTimeout(() => $('sessionClaimUser').focus(), 50);
+}
+
+async function confirmSessionClaim() {
+  if (!sessionClaimTargetId || !me) return;
+  const rawOwner = $('sessionClaimUser').value.trim();
+  const target = rawOwner || me.username;
+  if (!confirm(`确认认领会话 ${sessionClaimTargetId}？\n\n目标用户：${target}`)) return;
+  const btn = $('sessionClaimConfirm');
+  btn.disabled = true;
+  $('sessionClaimErr').textContent = '';
+  try {
+    const { ok, status, data } = await api(
+      `/api/sessions/${encodeURIComponent(sessionClaimTargetId)}/claim`,
+      { method: 'POST', body: JSON.stringify({ owner: rawOwner }) });
+    if (status === 401) { apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+    if (status === 403) { $('sessionClaimErr').textContent = '无权认领给其他用户'; return; }
+    if (status === 404) {
+      $('sessionClaimErr').textContent = '会话不存在，或目标用户不存在/已吊销';
+      return;
+    }
+    if (status === 409) { $('sessionClaimErr').textContent = '该会话已归属其他账号，无法重复认领'; return; }
+    if (!ok) { $('sessionClaimErr').textContent = data.error || '认领失败，请稍后重试'; return; }
+    closeModal('sessionClaimMask');
+    toast(`会话已认领给 ${data.owner || target}`);
+    $('sessionDetail').innerHTML = '';
+    loadSessions();
+  } finally {
+    btn.disabled = false;
+  }
 }
 function citeText(c) {
   const doc = String(c.doc || c.kb || '来源');
@@ -2428,11 +2552,30 @@ async function deleteSession(sessionId) {
   $('sessionDetail').innerHTML = '';
   loadSessions();
 }
-$('sessionRefresh').onclick = loadSessions;
+$('sessionRefresh').onclick = () => loadSessions();
+$('sessionAnonymousOnly').onchange = () => loadSessions({ reset: true });
+$('sessionPrev').onclick = () => {
+  sessionOffset = Math.max(0, sessionOffset - SESSION_PAGE_SIZE);
+  loadSessions();
+};
+$('sessionNext').onclick = () => {
+  sessionOffset += SESSION_PAGE_SIZE;
+  loadSessions();
+};
+$('sessionClaimBtn').onclick = () => {
+  const value = $('sessionClaimId').value;
+  openSessionClaim(value);
+};
+$('sessionClaimId').onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); openSessionClaim($('sessionClaimId').value); }
+};
+$('sessionClaimConfirm').onclick = confirmSessionClaim;
 $('sessionRows').addEventListener('click', e => {
   const viewBtn = e.target.closest('button[data-session]');
+  const claimBtn = e.target.closest('button[data-session-claim]');
   const delBtn = e.target.closest('button[data-session-del]');
   if (viewBtn) showSessionDetail(viewBtn.dataset.session);
+  else if (claimBtn) openSessionClaim(claimBtn.dataset.sessionClaim);
   else if (delBtn) deleteSession(delBtn.dataset.sessionDel);
 });
 

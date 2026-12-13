@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS session_meta (
     deleted DOUBLE PRECISION,
     generation INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS idx_session_meta_owner ON session_meta(owner_id);
 CREATE TABLE IF NOT EXISTS context_summaries (
     session_id TEXT PRIMARY KEY,
     summary TEXT NOT NULL,

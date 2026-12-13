@@ -7,9 +7,9 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import (agent, approval, audit, context_summary, notifications,
-                    session_lock, sessions)
-from server.webdeps import _acl_identity
+from server import (agent, approval, audit, auth, context_summary,
+                    notifications, session_lock, sessions)
+from server.webdeps import SessionClaimRequest, _acl_identity
 
 logger = logging.getLogger(__name__)
 
@@ -18,19 +18,11 @@ router = APIRouter()
 
 def _can_access_session(identity: dict, session_id: str) -> bool:
     """user/approver 角色只能访问归属自己的会话；admin 保留全局视图（管理职责）。
-    v0.17.29（PLAN 3.1）：approver 由全局视图收紧为仅本人（会话内容属用户隐私，
-    审批所需信息经审批单流转，无需读取会话原文）。
-    v0.17.37（P0-1）：归属判定升级 session_meta 口径（所有权表 + anonymous
-    宽恕），不再依赖消息记录推断——admin 接入他人会话不再漂移所有权
-    （报告建议 5）；meta 无记录的存量会话经 resolve_owner 回填（最早 user
-    消息属主）后判定，与 chat 端点同口径。"""
+    v0.62：认证模式下 anonymous 不再被隐式放行；非 admin 一律以
+    resolve_owner 归一化后的命名归属判定。"""
     if identity["role"] == "admin":
         return True
-    meta = sessions.get_meta(session_id)
-    if meta is not None:
-        return meta["owner_id"] in (identity["username"], "anonymous")
-    owner = sessions.resolve_owner(session_id)
-    return owner is not None and owner in (identity["username"], "anonymous")
+    return sessions.resolve_owner(session_id) == identity["username"]
 
 
 def _session_tombstoned(identity: dict | None, session_id: str) -> bool:
@@ -81,14 +73,92 @@ async def _purge_session(session_id: str) -> int:
 
 
 @router.get("/api/sessions")
-async def session_list(request: Request, limit: int = 50) -> dict:
+async def session_list(request: Request, limit: int = 50, offset: int = 0,
+                       owner: str = "") -> dict:
     """会话列表（对话记录来自 SQLite，重启后仍在）。
-    user/approver 只列自己的会话（v0.17.29 收紧）；admin 列全部。"""
+    user/approver 只列自己的会话；admin 列全部，并可用 owner=anonymous +
+    offset 分页发现未认领存量会话（v0.62）。"""
     ident = _acl_identity(request)
-    uid = ident["username"] if ident and ident["role"] in ("user", "approver") else ""
+    uid = ""
+    if ident and ident["role"] in ("user", "approver"):
+        uid = ident["username"]
+    elif ident and ident["role"] == "admin" and owner.strip() == "anonymous":
+        uid = "anonymous"
     # limit<=0 回退默认（全项目评审问题3：SQLite LIMIT 负数 = 全量返回，防绕过 200 条上限）
     return {"sessions": sessions.list_sessions(
-        limit=min(limit if limit > 0 else 50, 200), user_id=uid)}
+        limit=min(limit if limit > 0 else 50, 200), user_id=uid,
+        offset=max(offset, 0))}
+
+
+def _claim_conflict(identity: dict) -> JSONResponse:
+    """认领冲突响应：非 admin 隐藏存在性，admin 明确 409。"""
+    if identity["role"] == "admin":
+        return JSONResponse({"error": "会话已被认领"}, status_code=409)
+    return JSONResponse({"error": "not found"}, status_code=404)
+
+
+@router.post("/api/sessions/{session_id}/claim")
+async def session_claim(request: Request, session_id: str,
+                        req: SessionClaimRequest | None = None) -> Any:
+    """显式认领匿名会话（v0.62）：普通用户认领给自己，admin 可代认领。"""
+    ident = _acl_identity(request)
+    if not ident:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    actor = ident["username"]
+    is_admin = ident["role"] == "admin"
+    target = ((req.owner if req else "") or "").strip()[:64]
+    if is_admin:
+        target = target or actor
+        if target == "anonymous" or auth.user_by_name(target) is None:
+            return JSONResponse({"error": "目标用户不存在或已吊销"},
+                                status_code=404)
+    else:
+        if target and target != actor:
+            return JSONResponse({"error": "只能认领给自己"}, status_code=403)
+        target = actor
+
+    owner = await asyncio.to_thread(sessions.resolve_owner, session_id)
+    if owner is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    meta = sessions.get_meta(session_id)
+    if meta is not None and meta["deleted"] is not None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+
+    claimed_now = False
+    if owner != "anonymous":
+        if owner != target:
+            return _claim_conflict(ident)
+    else:
+        result = await asyncio.to_thread(
+            sessions.claim_session, session_id, target)
+        if result == "ok":
+            claimed_now = True
+        elif result == "taken":
+            latest = sessions.get_meta(session_id)
+            if latest is not None and latest["deleted"] is not None:
+                return JSONResponse({"error": "not found"}, status_code=404)
+            if latest is None or latest["owner_id"] != target:
+                return _claim_conflict(ident)
+        else:
+            return JSONResponse({"error": "not found"}, status_code=404)
+
+    latest = sessions.get_meta(session_id)
+    if latest is None or latest["deleted"] is not None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+
+    if claimed_now:
+        audit.log(actor, ident["role"], "session_claim", target=target,
+                  detail=f"session:{session_id}")
+        if target != actor:
+            try:
+                notifications.create(
+                    session_id=session_id, owner_id=target,
+                    admin_id=actor, action="claim")
+            except Exception as e:
+                logger.warning(
+                    f"[sessions] 认领通知写入失败，不阻塞主链路"
+                    f"（{type(e).__name__}）")
+    return {"ok": True, "owner": target}
 
 
 @router.get("/api/sessions/{session_id}/history")
@@ -103,16 +173,16 @@ async def session_history(request: Request, session_id: str, limit: int = 0) -> 
             return JSONResponse({"error": "forbidden"}, status_code=403)
         # PLAN 8.4：admin 查看他人会话时创建通知 + 审计
         if ident["role"] == "admin":
-            meta = sessions.get_meta(session_id)
-            if meta and meta["owner_id"] not in (ident["username"], "anonymous"):
+            owner = sessions.resolve_owner(session_id)
+            if owner and owner not in (ident["username"], "anonymous"):
                 notifications.create(
                     session_id=session_id,
-                    owner_id=meta["owner_id"],
+                    owner_id=owner,
                     admin_id=ident["username"],
                     action="view"
                 )
-                audit.log(ident["username"], session_id,
-                          "admin_view_session", target=meta["owner_id"])
+                audit.log(ident["username"], ident["role"],
+                          "admin_view_session", target=owner)
     return {"session_id": session_id, "messages": sessions.history(session_id, limit)}
 
 
@@ -138,8 +208,8 @@ async def get_session_notifications(request: Request, session_id: str):
     ident = _acl_identity(request)
     if not ident:
         return JSONResponse({"error": "unauthorized"}, status_code=401)
-    meta = sessions.get_meta(session_id)
-    if not meta or meta["owner_id"] != ident["username"]:
+    owner = sessions.resolve_owner(session_id)
+    if owner != ident["username"]:
         return JSONResponse({"error": "仅会话归属用户可见"}, status_code=403)
     return notifications.list_unread(session_id, ident["username"])
 

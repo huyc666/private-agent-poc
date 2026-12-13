@@ -72,6 +72,9 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE session_meta ADD COLUMN generation"
             " INTEGER NOT NULL DEFAULT 0")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_session_meta_owner"
+        " ON session_meta(owner_id)")
 
 
 def append(session_id: str, user_id: str, role: str, content: str,
@@ -118,24 +121,85 @@ def history(session_id: str, limit: int = 0) -> list[dict]:
             conn.close()
 
 
-def list_sessions(limit: int = 50, user_id: str = "") -> list[dict]:
+def list_sessions(limit: int = 50, user_id: str = "",
+                  offset: int = 0) -> list[dict]:
     """会话列表（按最后活跃倒序）：供管理界面/审计使用。
-    user_id 非空时只返回该用户拥有消息的会话（资源级 ACL，v0.14.1）。"""
+
+    user_id 非空时按有效归属过滤（v0.62）：优先 session_meta.owner_id；
+    meta 缺失或为 anonymous 的存量会话先归一化为最早非 anonymous 发言者。
+    过滤在 SQL 聚合后、LIMIT 前完成，避免他人会话挤掉本人结果。
+    offset 仅作用于过滤后的结果，供管理台按页发现匿名存量会话。
+    """
+    offset = max(int(offset or 0), 0)
+    # 归属表达式基于已 JOIN 的 sm；只有 anonymous/缺失 meta 才需要回看消息，
+    # 命名 meta 直接命中 session_meta(owner_id) 索引。
+    owner_expr = (
+        "CASE WHEN sm.owner_id IS NOT NULL AND sm.owner_id != 'anonymous'"
+        " THEN sm.owner_id"
+        " ELSE COALESCE("
+        "  (SELECT mu.user_id FROM messages mu"
+        "   WHERE mu.session_id = m.session_id AND mu.role = 'user'"
+        "     AND mu.user_id != 'anonymous' ORDER BY mu.id LIMIT 1),"
+        "  (SELECT mu.user_id FROM messages mu"
+        "   WHERE mu.session_id = m.session_id AND mu.role = 'user'"
+        "   ORDER BY mu.id LIMIT 1),"
+        "  'anonymous')"
+        " END"
+    )
+    base_cols = (
+        "m.session_id AS session_id, COUNT(*) AS messages,"
+        " MAX(m.ts) AS last_active, MAX(m.id) AS last_id,"
+        " (SELECT content FROM messages m2"
+        "  WHERE m2.session_id = m.session_id AND m2.role = 'user'"
+        "  ORDER BY m2.id LIMIT 1) AS first_message,"
+        f" {owner_expr} AS user_id"
+    )
+    from_join = (
+        " FROM messages m LEFT JOIN session_meta sm"
+        " ON sm.session_id = m.session_id"
+    )
     with _lock:
         conn = _connect()
         conn.row_factory = sqlite3.Row
         try:
             _ensure_schema(conn)
-            cond = " WHERE m.user_id = ?" if user_id else ""
-            params = (user_id, limit) if user_id else (limit,)
-            rows = conn.execute(
-                "SELECT session_id, MAX(user_id) AS user_id, COUNT(*) AS messages,"
-                " MAX(ts) AS last_active,"
-                " (SELECT content FROM messages m2"
-                "  WHERE m2.session_id = m.session_id AND m2.role = 'user'"
-                "  ORDER BY m2.id LIMIT 1) AS first_message"
-                f" FROM messages m{cond} GROUP BY session_id"
-                " ORDER BY MAX(id) DESC LIMIT ?", params).fetchall()
+            if not user_id:
+                rows = conn.execute(
+                    f"SELECT {base_cols}{from_join}"
+                    " GROUP BY m.session_id, sm.owner_id"
+                    " ORDER BY last_id DESC LIMIT ? OFFSET ?",
+                    (limit, offset)).fetchall()
+            else:
+                # 命名 meta 分支可走 owner 索引；anonymous/缺失 meta 分支
+                # 只扫描候选存量，再按归一化后的有效归属过滤。
+                legacy_branch = (
+                    f"SELECT {base_cols}{from_join}"
+                    " WHERE sm.owner_id IS NULL OR sm.owner_id = 'anonymous'"
+                    " GROUP BY m.session_id, sm.owner_id"
+                )
+                if user_id == "anonymous":
+                    rows = conn.execute(
+                        "SELECT * FROM ("
+                        f" {legacy_branch}"
+                        ") WHERE user_id = ?"
+                        " ORDER BY last_id DESC LIMIT ? OFFSET ?",
+                        (user_id, limit, offset)).fetchall()
+                else:
+                    # 命名 meta 分支可走 owner 索引；anonymous/缺失 meta 分支
+                    # 只扫描候选存量，再按归一化后的有效归属过滤。
+                    named_branch = (
+                        f"SELECT {base_cols}"
+                        " FROM messages m JOIN session_meta sm"
+                        " ON sm.session_id = m.session_id"
+                        " WHERE sm.owner_id = ?"
+                        " GROUP BY m.session_id, sm.owner_id"
+                    )
+                    rows = conn.execute(
+                        "SELECT * FROM ("
+                        f" {named_branch} UNION ALL {legacy_branch}"
+                        ") WHERE user_id = ?"
+                        " ORDER BY last_id DESC LIMIT ? OFFSET ?",
+                        (user_id, user_id, limit, offset)).fetchall()
             return [dict(r) for r in rows]
         finally:
             conn.close()
@@ -298,9 +362,10 @@ def get_meta(session_id: str) -> dict | None:
 
 def register_session(session_id: str, owner_id: str) -> str:
     """新会话所有权原子抢注。返回 "ok" / "taken" / "deleted"：
-    - "ok"：注册成功，或本人幂等重注，或既有归属为 anonymous（开放态宽恕）；
+    - "ok"：注册成功，或本人幂等重注；
     - "taken"：已被他人注册；
     - "deleted"：tombstone——删除是封禁依据，该 ID 永不再注册。
+    v0.62：anonymous 不再视为可复用归属，必须经 claim_session 显式认领。
     INSERT OR IGNORE + 冲突回读：并发争抢同一新 ID 时恰一人 "ok"
     （SQLite 写锁原子性，多进程共享同一 STATE_DB 亦成立）。"""
     with _lock:
@@ -322,7 +387,37 @@ def register_session(session_id: str, owner_id: str) -> str:
         return "taken"   # 理论不可达（冲突回读必有行）；fail-closed 口径
     if meta["deleted"] is not None:
         return "deleted"
-    return "ok" if meta["owner_id"] in (owner_id, "anonymous") else "taken"
+    return "ok" if meta["owner_id"] == owner_id else "taken"
+
+
+def claim_session(session_id: str, owner_id: str) -> str:
+    """显式认领匿名会话（v0.62）：atomic conditional UPDATE。
+
+    返回 "ok" / "taken" / "deleted" / "missing"：
+    - 只有 owner_id='anonymous' 且未删除的会话可被认领；
+    - 已命名归属永不被覆盖；
+    - 并发认领由数据库条件更新裁决，恰一人 "ok"。
+    """
+    with _lock:
+        conn = _connect()
+        try:
+            _ensure_schema(conn)
+            cur = conn.execute(
+                "UPDATE session_meta SET owner_id = ?"
+                " WHERE session_id = ? AND owner_id = 'anonymous'"
+                "   AND deleted IS NULL", (owner_id, session_id))
+            changed = cur.rowcount > 0
+            conn.commit()
+            if changed:
+                return "ok"
+            row = conn.execute(
+                "SELECT deleted FROM session_meta WHERE session_id = ?",
+                (session_id,)).fetchone()
+            if row is None:
+                return "missing"
+            return "deleted" if row[0] is not None else "taken"
+        finally:
+            conn.close()
 
 
 def mark_deleted(session_id: str) -> None:
@@ -360,17 +455,38 @@ def mark_deleted(session_id: str) -> None:
 
 
 def resolve_owner(session_id: str) -> str | None:
-    """会话归属解析（存量回填）：meta 有则返回其 owner；无记录而 messages
-    有 → owner = 最早一条 user 消息的 user_id，INSERT OR IGNORE 回填后回读
-    （并发他方已抢注则以回读为准）；消息亦无 → None（全新会话，归属由
-    调用方 register_session 抢注）。
-    v0.17.40（外部复验 N4，用户裁决收紧）：混合存量会话——存在非 anonymous
-    发言时 owner 归「最早非 anonymous 发言者」，不归 anonymous——否则
-    anonymous 宽恕会让任意登录用户读写含真人内容的会话（授权放宽方向）。
-    全部发言均为 anonymous 的纯开放遗留会话仍归 anonymous（宽恕保留）。"""
+    """会话归属解析与归一化。
+
+    - meta 缺失：按存量规则回填最早非 anonymous 发言者（无则最早 user
+      消息），并发抢注以回读为准；无消息 → None。
+    - meta 已命名或已删除：原样返回。
+    - meta 为 anonymous 且存在非 anonymous user 消息：条件更新为最早非
+      anonymous 发言者后回读（v0.62 统一 v0.17.40 的混合会话收紧）；
+      纯 anonymous 保持 anonymous，但不再产生隐式访问权。
+    """
     meta = get_meta(session_id)
     if meta is not None:
-        return meta["owner_id"]
+        if meta["deleted"] is not None or meta["owner_id"] != "anonymous":
+            return meta["owner_id"]
+        with _lock:
+            conn = _connect()
+            try:
+                _ensure_schema(conn)
+                row = conn.execute(
+                    "SELECT user_id FROM messages"
+                    " WHERE session_id = ? AND role = 'user'"
+                    "   AND user_id != 'anonymous' ORDER BY id LIMIT 1",
+                    (session_id,)).fetchone()
+                if row is not None:
+                    conn.execute(
+                        "UPDATE session_meta SET owner_id = ?"
+                        " WHERE session_id = ? AND owner_id = 'anonymous'"
+                        "   AND deleted IS NULL", (row[0], session_id))
+                    conn.commit()
+            finally:
+                conn.close()
+        updated = get_meta(session_id)
+        return updated["owner_id"] if updated is not None else "anonymous"
     owner = None
     with _lock:
         conn = _connect()

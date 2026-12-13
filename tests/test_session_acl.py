@@ -93,11 +93,14 @@ def test_ac1_chat_open_mode_unchecked(api, monkeypatch):
     assert r.status_code == 200
 
 
-def test_ac1_chat_anonymous_legacy_session_allowed(api):
-    """开放模式遗留会话（owners 仅含 anonymous）：认证用户可接续——
-    anonymous 属于双方共同的开放态语义（与 _can_access_session 同口径）。"""
+def test_ac1_chat_anonymous_legacy_denied_until_claim(api):
+    """v0.62：纯匿名遗留会话不再隐式放行，显式认领后本人可续聊。"""
     tok = _login(api, _mk_user("alice"))
     sessions.append("s-legacy", "anonymous", "user", "旧消息")
+    r = api.post("/api/chat", headers=_hdr(tok),
+                 json={"session_id": "s-legacy", "message": "继续"})
+    assert r.status_code == 403
+    assert sessions.claim_session("s-legacy", "alice") == "ok"
     r = api.post("/api/chat", headers=_hdr(tok),
                  json={"session_id": "s-legacy", "message": "继续"})
     assert r.status_code == 200
