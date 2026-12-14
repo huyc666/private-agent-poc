@@ -45,6 +45,11 @@ services:
       SANDBOX_TOOLS_DIR: /tools
       SANDBOX_PACKS_DIR: /packs
       SANDBOX_HELPER_DIR: /app
+      KB_COMMON_DIR: /kb/common
+      KB_HR_DIR: /kb/hr
+      KB_FINANCE_DIR: /kb/finance
+      EMBED_CACHE_DIR: /opt/fastembed-cache
+      HF_HUB_OFFLINE: "1"
       # Agent 侧 .env 配置同一个 SANDBOX_AUTH_TOKEN 才启用鉴权。
       # v0.17.4 起未配置令牌 = 拒绝执行（fail-closed），生产必须配置；
       # 兼容存量未鉴权部署需显式设 SANDBOX_OPEN_MODE=true
@@ -55,5 +60,7 @@ services:
       - ../custom_tools:/tools:ro
       # 领域包工具（/run_tool 带 pack 字段时从 /packs/<pack>/tools/ 取）
       - ../packs:/packs:ro
+      # 知识库只读挂载：沙箱内 KB 检索工具直接读取 /kb/<name>/kb.db
+      - ../kb:/kb:ro
       # 生成工具共享的安全公式求值器；G4 以源码直传试跑时也能导入
       - ../server/formula_eval.py:/app/formula_eval.py:ro

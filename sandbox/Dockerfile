@@ -2,6 +2,10 @@ FROM python:3.12-slim
 
 # 构建期 pip 源可覆盖（内网部署指向内部镜像源）
 ARG SANDBOX_PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+# 构建期预置的向量模型；失败不阻断构建（工具保留 BM25 检索）
+ARG SANDBOX_EMBED_MODEL=BAAI/bge-small-zh-v1.5
+# 构建期 HuggingFace 下载端点可覆盖（内网部署指向内部镜像）
+ARG SANDBOX_HF_ENDPOINT=https://hf-mirror.com
 
 # 出网封锁需要 iptables（见 entrypoint.sh）
 RUN apt-get update && apt-get install -y --no-install-recommends iptables \
@@ -11,6 +15,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends iptables \
 COPY requirements.base.txt .
 RUN pip install --no-cache-dir -r requirements.base.txt \
     -i ${SANDBOX_PIP_INDEX_URL}
+
+ENV EMBED_CACHE_DIR=/opt/fastembed-cache
+ENV EMBED_MODEL=${SANDBOX_EMBED_MODEL}
+RUN mkdir -p /opt/fastembed-cache && \
+    HF_ENDPOINT=${SANDBOX_HF_ENDPOINT} HF_HUB_OFFLINE=0 \
+    python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='${SANDBOX_EMBED_MODEL}', cache_dir='/opt/fastembed-cache')" \
+    || echo "WARNING: embedding model preload failed; BM25 remains available"
+ENV HF_HUB_OFFLINE=1
 
 WORKDIR /app
 

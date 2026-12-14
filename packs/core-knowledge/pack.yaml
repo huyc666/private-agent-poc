@@ -6,7 +6,9 @@ core_version: ">=0.12.0"
 platform: true
 
 requires_env: []
-requires_modules: []
+requires_modules:
+  - numpy
+  - fastembed
 
 permissions:
   - "读取公司通用知识库（kb/common，只读）"

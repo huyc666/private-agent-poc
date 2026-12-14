@@ -141,15 +141,16 @@ def test_sandbox_run_basic(sbx_live):
 
 
 def test_sandbox_egress_blocked(sbx_live):
-    """出网封锁：容器内访问外网失败（iptables 规则真实生效）。"""
-    code = ("import urllib.request\n"
-            "try:\n"
-            "    urllib.request.urlopen('https://www.baidu.com', timeout=4)\n"
-            "    print('NET_OK')\n"
-            "except Exception as e:\n"
-            "    print('NET_BLOCKED', type(e).__name__)\n")
-    out = sbx_live.run_python_code(code)
-    assert "NET_BLOCKED" in out and "NET_OK" not in out
+    """出网封锁：容器内 HTTP/HTTPS 直连外网均失败（iptables 真实生效）。"""
+    for url in ("http://example.com", "https://www.baidu.com"):
+        code = ("import urllib.request\n"
+                f"try:\n"
+                f"    urllib.request.urlopen({url!r}, timeout=4)\n"
+                "    print('NET_OK')\n"
+                "except Exception as e:\n"
+                "    print('NET_BLOCKED', type(e).__name__)\n")
+        out = sbx_live.run_python_code(code)
+        assert "NET_BLOCKED" in out and "NET_OK" not in out, url
 
 
 def test_sandbox_child_env_stripped(sbx_live):
@@ -181,3 +182,24 @@ def test_sandbox_run_tool_pack(sbx_live):
     out = custom_tools._sandbox_run_tool(
         "calculator", {"expression": "6 * 7"}, pack="core-utils")
     assert "42" in out
+
+
+def test_sandbox_kb_modules_and_tools(sbx_live):
+    """沙箱镜像含 KB 依赖，三个知识库工具均从只读 `/kb` 成功检索。"""
+    token = config.SANDBOX_AUTH_TOKEN
+    req = urllib.request.Request(
+        SBX_URL + "/modules?names=numpy,fastembed",
+        headers={"X-Sandbox-Token": token})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        mods = json.loads(r.read().decode("utf-8"))["modules"]
+    assert mods == {"numpy": True, "fastembed": True}
+
+    cases = [
+        ("search_common_knowledge", "core-knowledge", "信息安全"),
+        ("search_hr_knowledge", "kb-demo", "请假"),
+        ("search_finance_knowledge", "kb-finance-demo", "报销"),
+    ]
+    for tool, pack, query in cases:
+        out = custom_tools._sandbox_run_tool(tool, {"query": query}, pack=pack)
+        assert "索引不存在" not in out, (tool, out)
+        assert "沙箱执行失败" not in out, (tool, out)

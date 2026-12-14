@@ -118,7 +118,7 @@ curl http://127.0.0.1:8000/v1/models
 
 ```bash
 docker compose -f docker/docker-compose.postgres.yml up -d
-docker compose -f docker/docker-compose.sandbox.yml  up -d   # 自动读 .env 的 SANDBOX_AUTH_TOKEN 注入容器
+docker compose -f docker/docker-compose.sandbox.yml  up -d --build   # 自动读 .env 的 SANDBOX_AUTH_TOKEN 注入容器
 docker compose -f docker/docker-compose.gateway.yml  up -d
 ```
 
@@ -129,8 +129,13 @@ docker compose -f docker/docker-compose.postgres.yml ps    # healthy
 curl http://127.0.0.1:9001/health                   # 沙箱 200
 curl -X POST http://127.0.0.1:9001/run -H 'Content-Type: application/json' \
   -d '{"code":"print(1)"}'                           # 无令牌 → 401/503 拒绝（fail-closed 生效）
+curl -H "X-Sandbox-Token: <K4>" 'http://127.0.0.1:9001/modules?names=numpy,fastembed'
+                                                     # 两项均为 true
 curl http://127.0.0.1:4000/health/liveliness        # 网关 200
 ```
+
+**知识库挂载验收**：确认容器内 `/kb/common/kb.db`、`/kb/hr/kb.db`、
+`/kb/finance/kb.db` 可读；构建日志中向量模型预热失败只告警，不影响 BM25 检索。
 
 ---
 

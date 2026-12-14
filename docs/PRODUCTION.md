@@ -161,7 +161,7 @@ python tools/preflight.py --json          # 机器可读，供 CI 消费
 | 认证 | `auth.enabled` `auth.admin_exists` `auth.bootstrap_admin` `auth.cookie_secure` `auth.sso_whitelist` `auth.dept_header` | 认证开启、至少一个 admin、引导管理员已下线、Cookie Secure、SSO 头必须有 IP 白名单、部门头依赖身份头 |
 | 密钥 | `secrets.pack_signing` `secrets.sandbox_token` `secrets.gateway_master_key` `residual.deepseek_key` `residual.gateway_fallback` | 三个密钥已配且非 POC 默认；无残留 `DEEPSEEK_API_KEY`；网关无云端 fallback |
 | 领域包 | `packs.status` `packs.trust` `packs.platform` | 无 `unavailable`/`error` 包；启用包均 `signed`；平台包齐全 |
-| 沙箱 | `sandbox.reachable` `sandbox.auth` `sandbox.exec_mode` `sandbox.deps` | `/health` 可达；未带令牌调 `/run` 被拒；`CUSTOM_TOOLS_EXEC=sandbox`；包依赖在沙箱内齐全 |
+| 沙箱 | `sandbox.reachable` `sandbox.auth` `sandbox.exec_mode` `sandbox.local_exec` `sandbox.local_packs` `sandbox.kb_deps` `sandbox.deps` | `/health` 可达；未带令牌调 `/run` 被拒；真实模式禁止 local/auto 与本地包例外；沙箱内含 `numpy/fastembed`；包依赖在沙箱内齐全 |
 | 连接器 | `connectors.inbound_secret` `connectors.outbound_url` | 启用入站的连接器都配了密钥；出站 URL 为 http/https |
 | 目录 | `ldap.tls` `ldap.config` `ldap.tls_validate` | LDAP 必须是 ldaps；配置完整；生产不建议关证书校验 |
 | 数据库 | `db.state_backend` `db.checkpointer` `db.reachable` | 多节点必须 postgres；checkpointer 与部署形态匹配；能连上 |
@@ -198,6 +198,8 @@ admin 专属，结果结构同 CLI，并写审计 `action="生产自检"`。
 | 18 | 包市场（v0.23.0/v0.25.0） | `python tools/pack_market_publish.py` 发一个包 → 对话中安装 | 安装走审批；签名不匹配/版本非法被拒；安装后可启用 |
 | 19 | 系统错误日志（v0.29.0） | 触发一次未处理异常，然后 `GET /api/admin/logs?level=ERROR&size=5` | 返回该 `CRITICAL` 记录（含 traceback）；`audit.query(action="系统错误")` 命中；重启后日志文件追加不清空 |
 | 20 | 上线前自检（v0.30.0） | `python tools/preflight.py` | 0 失败；每项失败/警告都带可执行的修复提示 |
+| 21 | 沙箱知识库（v0.66） | `docker compose -f docker/docker-compose.sandbox.yml up -d --build` 后问一个 KB 问题 | 三个 KB 工具均在沙箱执行并返回结果；`GET :9001/modules?names=numpy,fastembed` 均为 true |
+| 22 | 沙箱出网封锁（v0.66） | 在沙箱 `/run` 中请求 `http://example.com` 与 `https://www.baidu.com` | 两者均被阻断；HTTP/HTTPS 直连无例外 |
 
 ## 七、上线后运维要点
 

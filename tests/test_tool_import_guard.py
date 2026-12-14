@@ -90,8 +90,8 @@ def test_syntax_error_reported():
 
 # ---------------------------------------------------------------- P1：KB 包本地执行
 
-def test_sandbox_local_packs_route_to_local_exec(tmp_path, monkeypatch):
-    """SANDBOX_LOCAL_PACKS 命中的包在 sandbox 模式下改走主进程本地执行。"""
+def test_sandbox_local_packs_only_allowed_in_mock_mode(tmp_path, monkeypatch):
+    """v0.66：本地包白名单只保留在 Mock 开发模式，真实模式强制走沙箱。"""
     tool_file = tmp_path / "echo_tool.py"
     tool_file.write_text(
         'def echo_tool(x: str = "") -> str:\n'
@@ -99,11 +99,30 @@ def test_sandbox_local_packs_route_to_local_exec(tmp_path, monkeypatch):
         '    return x\n', encoding="utf-8")
     monkeypatch.setattr(custom_tools, "exec_mode", lambda: "sandbox")
     monkeypatch.setattr(config, "SANDBOX_LOCAL_PACKS", {"kb-demo"})
-    # 命中白名单：不触碰沙箱即构建成功（本地导入执行）
+    # Mock 模式：命中白名单不触碰沙箱即构建成功（本地导入执行）
+    monkeypatch.setattr(config, "MOCK_LLM", True)
     tool = custom_tools.build_tool(tool_file, pack="kb-demo")
     assert tool is not None
     assert tool.func("ok") == "ok"
-    # 未命中白名单：沙箱模式下 _sandbox_up 不可达时按原逻辑走签名提取
+    # 真实模式：即使命中白名单也不得在主进程执行，必须走沙箱构建路径
+    monkeypatch.setattr(config, "MOCK_LLM", False)
+    seen = {}
+
+    def _no_signature(_path):
+        raise AssertionError("真实模式不应走本地构建")
+
+    def _sandbox_tool(meta, pack="", env=None, code=""):
+        seen["pack"] = pack
+        return "sandbox-tool"
+
+    monkeypatch.setattr(custom_tools, "_extract_signature",
+                        lambda _p: {"name": "echo_tool", "description": "回显",
+                                    "params": []})
+    monkeypatch.setattr(custom_tools, "_make_sandbox_tool", _sandbox_tool)
+    monkeypatch.setattr(custom_tools, "make_local_tool", _no_signature)
+    assert custom_tools.build_tool(tool_file, pack="kb-demo") == "sandbox-tool"
+    assert seen["pack"] == "kb-demo"
+    # 未命中白名单：沙箱模式下按原逻辑走签名提取
     monkeypatch.setattr(config, "SANDBOX_LOCAL_PACKS", set())
     monkeypatch.setattr(custom_tools, "_extract_signature", lambda p: None)
     assert custom_tools.build_tool(tool_file, pack="other-pack") is None

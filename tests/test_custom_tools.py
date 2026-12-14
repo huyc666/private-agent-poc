@@ -134,11 +134,14 @@ def test_ac3_default_real_mode_sandbox_fail_closed(monkeypatch):
 def test_ac3_explicit_config_overrides_default(monkeypatch):
     monkeypatch.setattr(config, "MOCK_LLM", False)
     monkeypatch.setattr(config, "SANDBOX_URL", "")
-    expect = {"auto": "local", "local": "local", "sandbox": "sandbox-down"}
+    # v0.66：真实模型模式下 local/auto 不再回退主进程，统一 fail-closed。
+    expect = {"auto": "sandbox-down", "local": "sandbox-down",
+              "sandbox": "sandbox-down"}
     for explicit in ("auto", "local", "sandbox"):
         monkeypatch.setattr(config, "CUSTOM_TOOLS_EXEC", explicit)
         custom_tools._up_cache["t"] = 0.0
         assert custom_tools.exec_mode() == expect[explicit]
+        assert custom_tools.exec_mode_config() == "sandbox"
 
 
 def test_ac3_auto_fallback_local_warns_rate_limited(monkeypatch, caplog):

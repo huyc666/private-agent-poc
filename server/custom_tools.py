@@ -417,6 +417,16 @@ def exec_mode_config() -> str:
                            "合法值（auto/local/sandbox），已按 sandbox 处理（fail-closed）："
                            "沙箱不可达时工具拒绝执行，请修正配置。")
         mode = "sandbox"
+    if not config.MOCK_LLM and mode in ("auto", "local"):
+        import time
+        now = time.time()
+        if now - _auto_warn_cache["t"] >= 60:
+            _auto_warn_cache["t"] = now
+            logger.warning(
+                f"[custom-tools] WARNING: CUSTOM_TOOLS_EXEC={mode!r} 在真实"
+                "模型模式下不生效，已强制按 sandbox 处理（fail-closed）；"
+                "如需主进程执行仅限 Mock 开发模式。")
+        mode = "sandbox"
     return mode
 
 
@@ -628,10 +638,9 @@ def build_tool(path: Path, pack: str = "", env: dict | None = None,
     if mode == "sandbox-down":
         return None
     if mode == "sandbox":
-        if pack and pack in config.SANDBOX_LOCAL_PACKS:
-            # v0.48.0 P1：白名单包改走主进程本地执行——沙箱镜像无
-            # numpy/fastembed，KB 检索包在沙箱内必失败；这些工具只读本地
-            # kb/*/kb.db、无外部输入，隔离收益远小于可用性损失。
+        if config.MOCK_LLM and pack and pack in config.SANDBOX_LOCAL_PACKS:
+            # v0.48.0 P1 / v0.66：白名单仅保留给 Mock 开发模式；真实模型
+            # 模式即使配置了包名也不得把工具代码放进主进程执行。
             return _guard_pack_tool(make_local_tool(path), pack,
                                     allowed_roles, allowed_departments)
         meta = _extract_signature(path)

@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from server import audit, auth, config, connectors, preflight
+from server import audit, auth, config, connectors, packsign, preflight
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CLI = PROJECT_ROOT / "tools" / "preflight.py"
@@ -244,18 +244,31 @@ def test_gateway_default_key_fails(prod_env, gateway):
     assert _one("secrets.gateway_master_key")["status"] == "fail"
 
 
+def test_gateway_empty_master_key_fails(prod_env, gateway):
+    gateway({"general_settings": {"master_key": ""}})
+    assert _one("secrets.gateway_master_key")["status"] == "fail"
+
+
 def test_gateway_missing_config_skips(prod_env, gateway):
     gateway(None)
     assert _one("secrets.gateway_master_key")["status"] == "skip"
     assert _one("residual.gateway_fallback")["status"] == "skip"
 
 
-def test_gateway_cloud_fallback_warns(prod_env, gateway):
+def test_gateway_cloud_fallback_fails(prod_env, gateway):
     gateway({"general_settings": {"master_key": "real-key"},
              "model_list": [{"model_name": "qwen-27b"},
                             {"model_name": "deepseek-chat"}],
              "router_settings": {"fallbacks": [{"qwen-27b": ["deepseek-chat"]}]}})
-    assert _one("residual.gateway_fallback")["status"] == "warn"
+    assert _one("residual.gateway_fallback")["status"] == "fail"
+
+
+def test_gateway_fallback_only_fails(prod_env, gateway):
+    gateway({"general_settings": {"master_key": "real-key"},
+             "model_list": [{"model_name": "qwen-27b"},
+                            {"model_name": "qwen-72b"}],
+             "router_settings": {"fallbacks": [{"qwen-27b": ["qwen-72b"]}]}})
+    assert _one("residual.gateway_fallback")["status"] == "fail"
 
 
 def test_residual_cloud_key_fails(prod_env, monkeypatch):
@@ -302,6 +315,21 @@ def test_packs_trust_flags_unsigned_pack(prod_env):
     item = _one("packs.trust")
     assert item["status"] == "fail"
     assert "unsigned" in item["detail"]
+
+
+def test_packs_trust_flags_tampered_pack(prod_env):
+    d = _mk_pack(Path(config.PACKS_DIR), "tampered",
+                 {"name": "tampered", "version": "0.1.0",
+                  "description": "签名后篡改", "core_version": ">=0.1.0"})
+    packsign.sign_pack_files(d)
+    (d / "pack.yaml").write_text(
+        (d / "pack.yaml").read_text(encoding="utf-8")
+        + "\n# tampered after signing\n", encoding="utf-8")
+    from server import packs
+    packs.invalidate_scan_cache()
+    item = _one("packs.trust")
+    assert item["status"] == "fail"
+    assert "tampered" in item["detail"]
 
 
 def test_no_platform_pack_warns(prod_env):
@@ -461,12 +489,52 @@ def test_sandbox_reachable_and_auth(prod_env, monkeypatch, stub_server):
     assert _one("sandbox.auth", network=True)["status"] == "pass"
 
 
+def test_sandbox_local_packs_must_be_empty(prod_env, monkeypatch):
+    monkeypatch.setattr(config, "SANDBOX_LOCAL_PACKS", set(), raising=False)
+    assert _one("sandbox.local_packs")["status"] == "pass"
+    monkeypatch.setattr(config, "SANDBOX_LOCAL_PACKS", {"kb-demo"},
+                        raising=False)
+    item = _one("sandbox.local_packs")
+    assert item["status"] == "fail"
+    assert "kb-demo" in item["detail"]
+
+
+def test_sandbox_local_exec_rejects_local_and_auto(prod_env, monkeypatch):
+    monkeypatch.setattr(config, "MOCK_LLM", False, raising=False)
+    for raw in ("local", "auto"):
+        monkeypatch.setattr(config, "CUSTOM_TOOLS_EXEC", raw, raising=False)
+        item = _one("sandbox.local_exec")
+        assert item["status"] == "fail", raw
+        assert raw in item["detail"]
+    monkeypatch.setattr(config, "CUSTOM_TOOLS_EXEC", "sandbox", raising=False)
+    assert _one("sandbox.local_exec")["status"] == "pass"
+    monkeypatch.setattr(config, "MOCK_LLM", True, raising=False)
+    monkeypatch.setattr(config, "CUSTOM_TOOLS_EXEC", "local", raising=False)
+    assert _one("sandbox.local_exec")["status"] == "skip"
+
+
+def test_sandbox_kb_deps_checks_sandbox_modules(prod_env, monkeypatch):
+    scanned = [{"name": "kb-demo", "status": "ok",
+                "knowledge_bases": ["hr"]}]
+    monkeypatch.setattr(preflight.packs, "scan_packs", lambda: scanned)
+    monkeypatch.setattr(preflight.packs, "is_enabled", lambda _p: True)
+    monkeypatch.setattr(preflight.sandbox_build, "sandbox_modules",
+                        lambda _names: {"numpy": True, "fastembed": False})
+    item = _one("sandbox.kb_deps", network=True)
+    assert item["status"] == "fail"
+    assert "fastembed" in item["detail"]
+
+    monkeypatch.setattr(preflight.sandbox_build, "sandbox_modules",
+                        lambda _names: {"numpy": True, "fastembed": True})
+    assert _one("sandbox.kb_deps", network=True)["status"] == "pass"
+
+
 def test_network_checks_skipped_without_network(prod_env, monkeypatch):
     monkeypatch.setattr(config, "SANDBOX_URL", "http://127.0.0.1:1",
                         raising=False)
     _Stub.seen = []
     for cid in ("llm.reachable", "sandbox.reachable", "sandbox.auth",
-                "sandbox.exec_mode", "db.reachable"):
+                "sandbox.exec_mode", "sandbox.kb_deps", "db.reachable"):
         assert _one(cid, network=False)["status"] == "skip", cid
 
 

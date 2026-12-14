@@ -5,7 +5,9 @@ description: HR 领域知识库样例包：请假/考勤制度检索工具与领
 core_version: ">=0.12.0"
 
 requires_env: []
-requires_modules: []
+requires_modules:
+  - numpy
+  - fastembed
 
 permissions:
   - "读取 HR 知识库（kb/hr，只读）"

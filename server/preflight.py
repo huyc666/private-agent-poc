@@ -266,9 +266,9 @@ def _check_gateway_master_key(network: bool) -> dict:
                      "未找到网关配置，跳过", str(_GATEWAY_CONFIG))
     master = str((data.get("general_settings") or {}).get("master_key") or "")
     if not master:
-        return _warn("secrets.gateway_master_key", "密钥",
+        return _fail("secrets.gateway_master_key", "密钥",
                      "网关未配置 master_key", "general_settings.master_key 为空",
-                     "网关暴露在网络上时必配")
+                     "生产必须配置随机 master key，并同步 .env 的 LLM_API_KEY")
     if master == _GATEWAY_DEFAULT_KEY:
         return _fail("secrets.gateway_master_key", "密钥",
                      "网关仍使用 POC 默认 master key",
@@ -297,11 +297,11 @@ def _check_gateway_fallback(network: bool) -> dict:
     fallbacks = (data.get("router_settings") or {}).get("fallbacks") or []
     cloud = [n for n in names if "deepseek" in n.lower() or "gpt" in n.lower()]
     if cloud or fallbacks:
-        return _warn("residual.gateway_fallback", "密钥",
+        return _fail("residual.gateway_fallback", "密钥",
                      "网关配置含云端模型或回退链",
                      f"模型：{', '.join(cloud) or '—'} · fallbacks={len(fallbacks)}",
-                     "生产应删除云端回退或换第二套自建模型")
-    return _pass("residual.gateway_fallback", "密钥", "warn",
+                     "生产应删除云端模型与回退链，仅保留已批准的自建模型")
+    return _pass("residual.gateway_fallback", "密钥", "fail",
                  "网关仅含自建模型，无云端回退")
 
 
@@ -404,6 +404,58 @@ def _check_sandbox_exec_mode(network: bool) -> dict:
         return _pass("sandbox.exec_mode", "沙箱", "fail", "自定义工具在沙箱执行")
     return _fail("sandbox.exec_mode", "沙箱", "自定义工具未走沙箱",
                  f"exec_mode={mode}", "沙箱不可达或 CUSTOM_TOOLS_EXEC 配置错误")
+
+
+def _check_sandbox_local_exec(network: bool) -> dict:
+    if config.MOCK_LLM:
+        return _skip("sandbox.local_exec", "沙箱", "fail", "Mock 模式不执行自定义代码")
+    raw = (config.CUSTOM_TOOLS_EXEC or "").strip().lower()
+    if raw in ("local", "auto"):
+        return _fail("sandbox.local_exec", "沙箱", "真实模式允许主进程执行",
+                     f"CUSTOM_TOOLS_EXEC={raw}",
+                     "生产必须设置 CUSTOM_TOOLS_EXEC=sandbox")
+    return _pass("sandbox.local_exec", "沙箱", "fail",
+                 "真实模式仅允许沙箱执行", f"CUSTOM_TOOLS_EXEC={raw or '未显式配置'}")
+
+
+def _check_sandbox_local_packs(network: bool) -> dict:
+    packs_local = sorted(config.SANDBOX_LOCAL_PACKS)
+    if not packs_local:
+        return _pass("sandbox.local_packs", "沙箱", "fail",
+                     "未配置主进程执行例外")
+    return _fail("sandbox.local_packs", "沙箱", "存在主进程执行例外",
+                 "、".join(packs_local),
+                 "清空 SANDBOX_LOCAL_PACKS 并重建包含 KB 依赖的沙箱镜像")
+
+
+def _check_sandbox_kb_deps(network: bool) -> dict:
+    try:
+        kb_packs = [p for p in packs.scan_packs()
+                    if p.get("status") == "ok" and packs.is_enabled(p)
+                    and p.get("knowledge_bases")]
+    except Exception as e:  # noqa: BLE001
+        return _fail("sandbox.kb_deps", "沙箱", "知识库包扫描失败",
+                     f"{type(e).__name__}", "检查 PACKS_DIR 与包清单")
+    if not kb_packs:
+        return _skip("sandbox.kb_deps", "沙箱", "fail", "没有启用的知识库包")
+    if not config.SANDBOX_URL:
+        return _fail("sandbox.kb_deps", "沙箱", "知识库包缺少沙箱",
+                     "SANDBOX_URL 为空", "部署沙箱后才能验证 KB 检索")
+    if not network:
+        return _skip("sandbox.kb_deps", "沙箱", "fail", "跳过沙箱模块探测")
+    required = ["numpy", "fastembed"]
+    found = sandbox_build.sandbox_modules(required)
+    if found is None:
+        return _fail("sandbox.kb_deps", "沙箱", "无法确认沙箱 KB 依赖",
+                     "沙箱不可达或镜像版本过旧",
+                     "启动沙箱并确认 /modules 端点可用后重试")
+    missing = [m for m in required if not found.get(m)]
+    if missing:
+        return _fail("sandbox.kb_deps", "沙箱", "沙箱缺少知识库依赖",
+                     "、".join(missing),
+                     "重建沙箱镜像（基础镜像已锁定 numpy/fastembed）")
+    return _pass("sandbox.kb_deps", "沙箱", "fail",
+                 "沙箱知识库依赖齐备", "numpy、fastembed")
 
 
 def _check_sandbox_deps(network: bool) -> dict:
@@ -670,6 +722,9 @@ CHECKS = [
     ("sandbox.reachable", "沙箱", "fail", _check_sandbox_reachable),
     ("sandbox.auth", "沙箱", "fail", _check_sandbox_auth),
     ("sandbox.exec_mode", "沙箱", "fail", _check_sandbox_exec_mode),
+    ("sandbox.local_exec", "沙箱", "fail", _check_sandbox_local_exec),
+    ("sandbox.local_packs", "沙箱", "fail", _check_sandbox_local_packs),
+    ("sandbox.kb_deps", "沙箱", "fail", _check_sandbox_kb_deps),
     ("sandbox.deps", "沙箱", "warn", _check_sandbox_deps),
     ("connectors.inbound_secret", "连接器", "fail", _check_connectors_inbound),
     ("connectors.outbound_url", "连接器", "warn", _check_connectors_outbound),

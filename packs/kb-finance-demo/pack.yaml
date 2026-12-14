@@ -5,7 +5,9 @@ description: 财务领域知识库样例包：报销/差旅制度检索工具与
 core_version: ">=0.12.0"
 
 requires_env: []
-requires_modules: []
+requires_modules:
+  - numpy
+  - fastembed
 
 permissions:
   - "读取财务知识库（kb/finance，只读）"

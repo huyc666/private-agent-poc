@@ -14,7 +14,7 @@
 |---|---|---|---|
 | vLLM 推理服务 | 加载 Qwen 27B，提供 OpenAI 兼容接口 | 必需（真实模式；无 GPU 时可临时用 DeepSeek 云端，见步骤 2 附注） | 8000 |
 | Agent 服务 | 对话界面 + Agent 运行时 + 工具系统 + Skills + 自定义工具热加载 | 必需 | 7100 |
-| 代码沙箱 | 隔离执行 Python 代码与自定义工具 | 可选（不部署则 `run_python_code` 禁用、自定义工具回退本地执行）；v0.17.4 起需配 `SANDBOX_AUTH_TOKEN`，未配置默认拒绝执行（fail-closed） | 127.0.0.1:9001 |
+| 代码沙箱 | 隔离执行 Python 代码与自定义工具 | 真实模式必需（不部署则 `run_python_code` 禁用、自定义工具 fail-closed；Mock 模式 `auto` 可回退本地）；v0.17.4 起需配 `SANDBOX_AUTH_TOKEN`，未配置默认拒绝执行 | 127.0.0.1:9001 |
 | PostgreSQL | checkpointer 持久化（会话/审批现场重启不丢） | 可选（默认 memory 模式） | 127.0.0.1:5432 |
 | Langfuse 观测栈 | 调用链追踪（6 容器） | 可选 | 3000（可用 `LANGFUSE_WEB_PORT` 改宿主端口）, 9090-9091 |
 
@@ -177,13 +177,15 @@ SANDBOX_AUTH_TOKEN=<同一个令牌>
 沙箱容器锁定措施：只读文件系统、去掉全部 capabilities、禁提权、非 root、
 CPU 0.5 核 / 内存 256MB / PID 64 限额、仅监听 127.0.0.1。
 
-执行模式由 `CUSTOM_TOOLS_EXEC` 控制（默认 `auto`）：
+执行模式由 `CUSTOM_TOOLS_EXEC` 控制（默认 `auto`）。真实模型模式
+（`MOCK_LLM=false`）只允许沙箱执行，`auto`/`local` 会在运行时归一为
+`sandbox` 并告警；`local` 本地执行仅在 Mock 开发模式可用。
 
 | 取值 | 行为 |
 |---|---|
-| `auto` | 沙箱可达走沙箱，宕机自动回退本地执行，恢复后自动切回 |
+| `auto` | Mock 模式：沙箱可达走沙箱，宕机回退本地；真实模式：按 `sandbox` 处理 |
 | `sandbox` | 强制沙箱；不可达时 fail-closed，不加载任何自定义工具 |
-| `local` | 强制主进程本地执行（仅建议开发调试用） |
+| `local` | Mock 模式主进程本地执行；真实模式归一为 `sandbox` 并告警 |
 
 **领域包依赖自动构建（v0.28.0 起，PLAN 7.4）**：领域包在 `pack.yaml` 声明
 `requires_modules` 后，不再需要手工改 `sandbox/Dockerfile`。Agent 汇总全部
@@ -409,6 +411,11 @@ WEATHER_API_URL=http://<内部代理>/v1/forecast
   `python tools/manage_users.py setdept <用户> <部门>` 设置部门（SSO 部门头透传同一
   字段）。未分配部门的账号检索不到任何部门专属库，通用库不受影响；调岗后改部门
   的下一轮对话即生效，无需重启或重新登录
+- **沙箱内检索**（v0.66）：三个 KB 包均声明 `numpy`/`fastembed` 依赖，沙箱镜像
+  已内置对应版本；`docker-compose.sandbox.yml` 将 `../kb` 只读挂载到 `/kb` 并注入
+  `KB_COMMON_DIR`/`KB_HR_DIR`/`KB_FINANCE_DIR`。生产不再使用
+  `SANDBOX_LOCAL_PACKS` 主进程白名单（默认空，真实模型模式下不生效），检索全部在
+  沙箱执行；更新知识库后无需重建镜像，替换 `kb/<库名>/kb.db` 即可
 - **跨领域共享库**（v0.17.27）：同一知识库可被多个领域包同时声明（如公司制度库
   同时挂人事/财务包），账号在任一声明包的授权范围内即可检索与点击出处定位；
   共享库各包须用不同工具名——冲突时相关包拒绝加载并提示原因（fail-closed），

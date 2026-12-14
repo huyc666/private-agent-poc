@@ -171,14 +171,13 @@ SANDBOX_TOOL_ALLOWED_MODULES = {
     m.strip() for m in os.environ.get("SANDBOX_TOOL_ALLOWED_MODULES", "").split(",")
     if m.strip()
 }
-# 命中本清单的包在 sandbox 模式下改走主进程本地执行（v0.48.0 P1）：
-# 沙箱镜像无 numpy/fastembed，三个 KB 检索包在 sandbox 模式下必失败；
-# 这些工具只读本地 kb/*/kb.db、无外部输入，隔离收益远小于可用性损失。
-# 置空字符串可关闭该行为（全部走沙箱）。
+# 命中本清单的包在 Mock 开发模式下可走主进程本地执行（v0.48.0 P1）。
+# v0.66 起默认空集合：沙箱镜像已预装 numpy/fastembed 并挂载只读 kb，
+# 生产与真实模型模式一律走沙箱；该配置仅保留给离线开发环境。
 SANDBOX_LOCAL_PACKS = {
     p.strip()
     for p in os.environ.get(
-        "SANDBOX_LOCAL_PACKS", "core-knowledge,kb-demo,kb-finance-demo"
+        "SANDBOX_LOCAL_PACKS", ""
     ).split(",")
     if p.strip()
 }
