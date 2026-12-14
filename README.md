@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.67.0**（2026-12-14）
+**版本：v0.68**（2026-12-14）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -580,12 +580,17 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 18. ~~包市场~~：已交付 ✅（v0.25.0：内网私有索引 + 验签 + 审批 + 一键安装，远端索引同源约束与 fail-closed）
 19. ~~企业连接器~~：已交付 ✅（v0.26.0：声明式注册表，HTTP / MCP 两类 transport，出站工具 + RBAC + 审批 + 审计，入站 HMAC webhook 触发对话并回调，双向交互实测通过）
 
-生态与集成剩余（候选方向）：沙箱镜像按包依赖自动构建（7.4）、
-AD/LDAP 直连（7.2）。后续功能缺口盘点与执行优先级见 docs/PLAN.md。
+功能规划（P1–P8）与生产化整改（P9.1–9.8）已全部交付；剩余开放项为
+供应链治理（P9.9）与全面审核整改（P10，来源
+docs/reviews/2026-12-14-comprehensive-review.md）。执行优先级与依赖见
+docs/PLAN.md。
 
 ## 版本记录
 
+- **v0.68**：高复杂度模块治理（spec：docs/specs/module-governance-v0.68.md）——`server/orchestration.py`、`server/schedulers.py`、`server/agent.py` 按职责拆为子模块包（orchestration 9 个、schedulers 5 个、agent 4 个子模块），旧导入路径保留为薄 facade 并转发 monkeypatch，既有测试替换点继续生效；循环依赖显式消除（连接器入站对话迁到 `server/inbound_chat.py`，`connectors.py` 不再导入 `agent`）。前端 `web/index.html`/`web/console.html` 收敛为页面壳，CSS/JS 迁到 `web/assets/chat/`（7 个 JS + chat.css）与 `web/assets/console/`（7 个 JS + console.css），`server/main.py` 新增白名单 `GET /assets/{path}` 静态路由（拒 `..`/反斜杠/NUL/未知后缀/符号链接逃逸，`Cache-Control: no-store`）。新增模块边界契约测试，HTTP API、SSE 事件、配置默认值、DB schema 与前端 DOM 均无行为变更；全量 **2206 passed / 32 skipped**。
+
 - **v0.67.0**：容量、超时与配额治理（spec：docs/specs/capacity-timeout-quota-v0.67.md）——新增 9 项容量配置与 `server/limits.py`；消息超长在写库前返回 `413 message_too_long`；`STATE.llm` 显式设置请求超时与重试；整轮对话墙钟超时取消底层流并记 run `timeout`，断连记 `cancelled` 并可靠释放租约/槽位；全 API `/api/*` 固定 60s 窗口限流（用户或 IP，`/api/liveness`、`/api/readiness` 豁免）；跨节点并发槽（全局/单用户，TTL 60s + 心跳 15s，Postgres 事务咨询锁防抢槽），HTTP 与连接器超限 `429 concurrency_limit`，审批 worker 无槽时 `skipped` 不认领；滚动 24h 费用配额默认关闭、启用后入口与每次模型调用前检查（`429 quota_exceeded` / SSE `quota_exceeded`）；preflight 新增 `capacity.model_prices`（现 39 项 / 12 组）；新增 `tools/capacity_probe.py` 压测脚本与 `idx_usage_ts` 索引。验收 S1–S16 全部通过；S14 压测 PASS（24 请求、吞吐 7.46 req/s、ok p50 1490.3ms / p95 1533.2ms、峰值 global=8 / user=2、残留槽位 0、loop lag p95 31.7ms）；全量 **2197 passed / 31 skipped**。
+
 - **v0.66.0**：沙箱与部署安全门禁（spec：docs/specs/sandbox-deployment-gates-v0.66.md）——真实模型模式仅允许沙箱执行，`CUSTOM_TOOLS_EXEC=auto/local` 归一为 `sandbox` 并限频告警，沙箱不可达时 fail-closed；`SANDBOX_LOCAL_PACKS` 默认空且真实模式不生效；三个 KB 包 manifest 声明 `numpy`/`fastembed`，沙箱基础依赖锁定 `numpy==2.5.4`、`fastembed==0.9.1`、`onnxruntime==1.32.0`。preflight 新增 `sandbox.local_exec`、`sandbox.local_packs`、`sandbox.kb_deps`，空网关 master key 与云端模型/任意网关 fallback 均 fail；签名与 Secure Cookie 检查保留。沙箱镜像构建期预热 fastembed 模型到 `/opt/fastembed-cache`（失败仅 WARNING），运行期离线并使用只读挂载的 KB 目录；compose 同步注入目录与缓存变量。验收 S1–S16 全部通过：真实沙箱内 `/modules` 依赖齐全、三个 KB 工具检索成功、HTTP/HTTPS 出网封锁、错误令牌 401、包篡改 preflight fail；全量 **2175 passed / 31 skipped**。
 
 - **v0.65.0**：liveness/readiness 与流量治理（spec：docs/specs/health-readiness-v0.65.md）——新增免认证轻量 `GET /api/liveness`，不查 DB、文件、模型或沙箱；`GET /api/readiness` 改为按部署形态并发检查 8 项：`state_db`、`usage_db`、`checkpointer`、`file_assets`、`model`、`sandbox`、`scheduler`、`approval_worker`，每项只返回 `required` 与 `ok/unavailable/disabled`，任一必检项失败返回 503，探针响应不泄露 URL、路径、模型名或异常。Mock 模式不要求模型、`CHECKPOINTER=memory` 不要求 Postgres、本地沙箱不要求沙箱服务、`SCHEDULER_ENABLED=false` 不要求调度 worker；`WEB_CONCURRENCY>1` 且开启调度时 fail-closed 503。新增 `READINESS_CHECK_TIMEOUT=2.0`、`READINESS_TOTAL_TIMEOUT=5.0`、`LLM_READINESS_URL`；可选观测服务不进入 checks。新增 `docs/HEALTH_READINESS.md` 负载均衡探针契约与故障演练步骤。自动化 S1–S13、S15 通过，全量 **2165 passed / 30 skipped**；S14 两节点共享 PG + LB 真实演练通过。

@@ -6,6 +6,9 @@
 
 - 版本：**v0.68**（2026-12-14），高复杂度模块治理（PLAN 9.8）。
 - 分支：`local/domain-packs`，v0.68 已本地提交（`e1f4e07`）；该分支永不推送。
+- 2026-12-14 全面审核（架构/模块化/安全/高可用）已完成：报告
+  `docs/reviews/2026-12-14-comprehensive-review.md`，整改项列入
+  `docs/PLAN.md` P10（10.1–10.5，无高危项，10.1 auth 拆包先行）。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
 - 全量回归：**2206 passed / 32 skipped / 7 warnings**（650.02s），警告仅为
   ldap3 与 LangGraph 弃用提示。
