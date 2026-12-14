@@ -20,6 +20,8 @@ from . import (
     approval, audit, auth, config, db, instance, limits, session_lock,
     sessions, usage,
 )
+import server.agent.state as _agent_state
+import server.agent.streaming as _agent_streaming
 
 logger = logging.getLogger(__name__)
 _ACTIVE_RESUMES: set[str] = set()
@@ -166,13 +168,11 @@ async def _resume_once_claimed(aid: str) -> str:
     pending_aid = ""
     pending_tool = tool
     done_reserved = False
-    from . import agent  # 延迟导入：避免与 agent 的模块级循环依赖
-
     try:
         async with asyncio.timeout(config.APPROVAL_RESUME_TIMEOUT):
             # 与 chat 路径同口径：会话锁 + 租约 + 代际栅栏。会话已被删除时
             # fence_value 为 None，直接放弃（fail-closed，不写脏数据）。
-            async with agent.session_lock(session_id):
+            async with _agent_state.session_lock(session_id):
                 lease = session_lock.SessionLease(
                     session_id, f"{run_id}@{os.getpid()}")
                 await lease.__aenter__()
@@ -183,7 +183,7 @@ async def _resume_once_claimed(aid: str) -> str:
                         error_text = "会话已删除"
                     else:
                         fence_gen = gen
-                        async with contextlib.aclosing(agent.stream_reply(
+                        async with contextlib.aclosing(_agent_streaming.stream_reply(
                                 [], session_id=session_id, user_id=owner,
                                 run_id=run_id, generation=gen,
                                 identity=identity, resume_aid=aid)) as agen:

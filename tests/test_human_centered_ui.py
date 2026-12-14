@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 from html.parser import HTMLParser
 
@@ -20,9 +21,13 @@ class Elements(HTMLParser):
 
 
 def page(name):
-    source = (ROOT / "web" / name).read_text(encoding="utf-8")
+    raw = (ROOT / "web" / name).read_text(encoding="utf-8")
+    source = raw
+    if name.endswith(".html"):
+        for href in re.findall(r'(?:href|src)="/assets/([^"]+)"', raw):
+            source += "\n" + (ROOT / "web" / "assets" / href).read_text(encoding="utf-8")
     elements = Elements()
-    elements.feed(source)
+    elements.feed(raw)
     return source, elements
 
 

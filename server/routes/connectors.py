@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import auth, config, connectors
+from server import auth, config, connectors, inbound_chat
 from server.webdeps import _acl_identity
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ async def inbound(name: str, request: Request) -> Any:
     text = str(data.get("text") or "").strip()
     if not text:
         return JSONResponse({"error": "text required"}, status_code=400)
-    result = await connectors.deliver_inbound(
+    result = await inbound_chat.deliver_inbound(
         name, text, session_id=str(data.get("session_id") or ""),
         user=str(data.get("user") or ""))
     status = result.get("http_status")

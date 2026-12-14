@@ -4,76 +4,78 @@
 
 ## 1. 现状
 
-- 版本：**v0.67**（2026-12-14），容量、超时与配额治理（PLAN 9.7）。
-- 分支：`master`（公开基线），跟踪 `origin/master`。v0.65 为 `0c96997`，
-  v0.66 为 `7f0f5dc`，v0.67 为 `42a4304`；本次同步不含内部监管领域包与
-  取数代码。
-- 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
-- 开发服务：`http://127.0.0.1:7100` 当前未监听。
-- 全量回归（本地开发分支）：**2197 passed / 31 skipped / 7 warnings**
-  （648.50s），警告仅为 ldap3 与 LangGraph 弃用提示。
-- 公开基线（本工作树）定向回归：**443 passed / 7 skipped**（96.53s），覆盖
-  v0.67 容量/超时/配额、preflight、连接器、审批 worker、Agent、配置、认证、
-  会话租约、用量、Postgres 迁移、草稿确认及 v0.65/v0.66 资产门禁。
+- 版本：**v0.68**（2026-12-14），高复杂度模块治理（PLAN 9.8）。
+- 分支：`local/domain-packs`，v0.68 待本地提交；该分支永不推送。
+- 开发服务：`http://127.0.0.1:7100` 未监听。
+- 全量回归：**2206 passed / 32 skipped / 7 warnings**（650.02s），警告仅为
+  ldap3 与 LangGraph 弃用提示。
+- v0.68 验收 **S1–S15 全部通过**（含红/基线测试、定向回归、真实浏览器冒烟
+  与全量回归）。
 
-## 2. 已实现：v0.67
+## 2. 已实现：v0.68
 
-Spec：`docs/specs/capacity-timeout-quota-v0.67.md`
+Spec：`docs/specs/module-governance-v0.68.md`
 
-- 配置新增：`CHAT_MAX_MESSAGE_CHARS=8000`、`LLM_REQUEST_TIMEOUT=60.0`、
-  `LLM_MAX_RETRIES=2`、`CHAT_TURN_TIMEOUT=300.0`、
-  `API_RATE_LIMIT_PER_MINUTE=120`、`CHAT_GLOBAL_CONCURRENCY=8`、
-  `CHAT_USER_CONCURRENCY=2`、`USER_COST_QUOTA_24H=0`、
-  `GLOBAL_COST_QUOTA_24H=0`；非法值 WARNING 回退。
-- 消息超长：`/api/chat` 在写会话/审批/usage 前返回
-  `413 message_too_long` + `Cache-Control: no-store`；连接器入站返回 `400`。
-- 模型超时/重试：`STATE.llm` 显式传入 `timeout`/`max_retries`，超时映射 SSE
-  `model_timeout`。
-- 整轮墙钟：`stream_reply` 超时取消底层流并记 run `timeout`，SSE
-  `turn_timeout`；客户端断连记 `cancelled`，租约/并发槽可靠释放。
-- 全 API 限流：`server/limits.py` 固定 60 秒窗口 STATE_DB 原子 UPSERT；超限
-  `429 rate_limited`+`Retry-After`，探针 `/api/liveness`、`/api/readiness`
-  豁免；State DB 不可用 fail-closed `503 service_unavailable`。
-- 并发槽：全局/单用户双作用域原子申请，TTL 60s + 心跳 15s，Postgres 使用
-  事务咨询锁防多节点抢槽；HTTP/连接器超限 `429 concurrency_limit`；审批
-  worker 拿不到槽返回 `skipped` 不认领。
-- 费用配额：滚动 24h 汇总 `prompt_cost + completion_cost`；默认关闭零查询；
-  启用后入口与每次模型调用前复检，`429 quota_exceeded` / SSE
-  `quota_exceeded`；新增 `usage_records(ts)` 索引。
-- preflight 新增 `capacity.model_prices`（fail），现 39 项 / 12 组。
-- 新增 `tools/capacity_probe.py` 容量压测脚本；S14 结果 PASS（吞吐 7.46
-  req/s、ok p50 1490.3ms / p95 1533.2ms、峰值 global=8 / user=2、残留槽位 0、
-  loop lag p95 31.7ms）。
-- `tools/migrate_db.py` 将 `api_rate_limits`、`concurrency_slots` 列入 State
-  表并标记为瞬态表；`db.PG_TABLES` 现为 21 张。
+- 后端包拆分，旧导入路径保留为薄 facade（至少保留一个版本）：
+  - `server/orchestration/`：`constants`、`definitions`、`attachments`、
+    `human_tasks`、`tools`、`instances`、`execution`、`runners`、`drafts`；
+  - `server/schedulers/`：`schema`、`store`、`claims`、`executor`、`runtime`；
+  - `server/agent/`：`runtime`、`checkpointer`、`state`、`compaction`、
+    `streaming`。
+- 循环消除：连接器入站对话迁到 `server/inbound_chat.py`，`connectors.py`
+  不再导入 `agent`；`approval_worker.py` 只导入 `agent.state` 与
+  `agent.streaming`，不依赖 `agent` facade。
+- 兼容接缝：facade 的 `__getattribute__`/`__setattr__` 把 monkeypatch 转发到
+  属主子模块；`agent.*`、`schedulers.*`、`orchestration.*` 旧测试替换点继续
+  生效；`STATE` 仍归 `server/state.py`。
+- 前端拆分：`web/index.html` 与 `web/console.html` 只保留页面壳与
+  `<script type="module">` 引用；CSS/JS 迁到 `web/assets/chat/`（7 个 JS +
+  `chat.css`）与 `web/assets/console/`（7 个 JS + `console.css`）。
+- 静态资源路由：`server/main.py` 新增白名单 `GET /assets/{path:path}`，只
+  提供 `web/assets/` 下 `.js`/`.css` 常规文件；拒绝 `..`、反斜杠、NUL、
+  未知后缀、目录与符号链接逃逸；未知路径统一 404；`Cache-Control: no-store`。
+- 无行为变更：HTTP API、SSE 事件、配置默认值、DB schema/迁移、前端 DOM
+  标识与文案均未改变。
 
 ## 3. 验证
 
-- 本地开发分支红测试：`13 failed, 9 errors in 5.95s`。
-- 本地开发分支新增 + preflight：`69 passed, 3 warnings`。
-- 本地开发分支语义相邻回归 14 文件：`280 passed, 5 warnings in 80.68s`。
-- 本地开发分支最终全量：`2197 passed, 31 skipped, 7 warnings in 648.50s`。
-- 公开基线定向回归：`443 passed, 7 skipped, 5 warnings in 96.53s`。
+- 红/基线：`tests/test_module_boundaries_v068.py` 首次 `5 failed, 4 passed,
+  1 skipped`，缺口与预期一致；迁移后 `9 passed, 1 skipped`（本机不支持
+  符号链接）。
+- 编排回归 26 文件：`355 passed / 2 skipped`。
+- 调度/多节点/就绪/PG 套件：`101 passed / 7 skipped`。
+- Agent/审批/连接器/可靠性/容量/压缩/会话/引用套件：修复拆包遗漏的
+  `@asynccontextmanager` 与静态源码路径后通过；最终全量覆盖。
+- 前端静态 + 边界：`95 passed / 2 skipped`；`test_pack_draft.py -k
+  test_console_renders` `4 passed`。
+- 浏览器冒烟（S14）：本机 uvicorn（Mock LLM / 密钥登录 / memory
+  checkpointer）+ Playwright Edge；`/` 与 `/console` 登录、Mock 对话流、审批
+  卡片/面板、管理台 8 个主要视图可用；15 个静态资源全部 200，登录后
+  `console_errors=[]`、`page_errors=[]`、`failed_requests=[]`；截图在
+  `.screenshots/v068/`。
+- 全量：`python -m pytest -q` → `2206 passed, 32 skipped, 7 warnings in
+  650.02s (0:10:50)`。
 
 ## 4. 待办
 
-- v0.67 已同步到公开基线 `master`；如网络不可用尚未推送，执行
-  `git -C .sync-master -c http.proxy= -c https.proxy= push origin master`。
+- v0.68 本地提交后（不推送 `local/domain-packs`），按既有约定将非敏感平台
+  改动 cherry-pick/同步到 `master` 再推送公开基线。
 - 下一项按 `docs/PLAN.md` 继续推进。
 
 ## 5. 关键文件
 
 ```text
-server/limits.py                           限流、并发槽、滚动 24h 配额
-server/routes/chat.py                      长度/配额/并发预检与槽位生命周期
-server/agent.py                            LLM 超时/重试、墙钟、配额与取消
-server/approval_worker.py                  审批续跑并发槽
-server/connectors.py                       入站长度/配额/并发槽
-server/main.py                             全 API 限流中间件接入
-server/preflight.py                        capacity.model_prices
-tools/capacity_probe.py                    S14 容量压测脚本
-tests/test_capacity_timeout_quota_v067.py  v0.67 自动化验收
-docs/specs/capacity-timeout-quota-v0.67.md v0.67 spec 与验证记录
+server/orchestration/                     编排包（9 子模块 + facade）
+server/schedulers/                        调度包（5 子模块 + facade）
+server/agent/                             Agent 包（5 子模块 + facade）
+server/inbound_chat.py                    连接器入站对话编排
+server/connectors.py                      连接器存取/验签/回调/工具定义
+server/approval_worker.py                 只依赖 agent.state/streaming
+server/main.py                            /assets/{path:path} 白名单路由
+web/assets/chat/                          聊天页 CSS + ES Modules
+web/assets/console/                       管理台 CSS + ES Modules
+tests/test_module_boundaries_v068.py      边界/兼容/静态资源验收 S1–S12
+docs/specs/module-governance-v0.68.md     spec 与验证记录
 ```
 
 ## 6. 开工检查
@@ -81,16 +83,17 @@ docs/specs/capacity-timeout-quota-v0.67.md v0.67 spec 与验证记录
 ```powershell
 git branch --show-current
 git status --short
-git log --oneline -4
+git log --oneline -3
 Get-NetTCPConnection -LocalPort 7100 -State Listen
 ```
 
-预期：公开基线工作树分支 `master`；v0.67 已提交；7100 未监听。
+预期：分支 `local/domain-packs`；v0.68 已提交；7100 未监听。
 
 ## 7. 续接提示
 
 ```text
-先读 docs/HANDOFF.md。v0.67 容量、超时与配额治理已同步到公开基线 master
-（42a4304）；公开基线定向回归 443 passed / 7 skipped，本地开发分支全量
-2197 passed / 31 skipped。local/domain-packs 永不推送。
+先读 docs/HANDOFF.md。v0.68 高复杂度模块治理已实现并本地提交，
+全量回归 2206 passed / 32 skipped，S1–S15 全部通过；旧 facade 与
+monkeypatch 接缝保留，前端原生 ES Modules 无需构建链。
+local/domain-packs 永不推送。
 ```

@@ -230,7 +230,9 @@ def test_ac3_parse_citations_helper():
 
 def test_ac3_stream_emits_citations_event():
     """静态断言：stream_reply 的 on_tool_end 分支调用 parse_citations 并 yield citations 事件。"""
-    src = (PROJECT_ROOT / "server/agent.py").read_text(encoding="utf-8")
+    src = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((PROJECT_ROOT / "server/agent").glob("*.py")))
     assert 'yield {"type": "citations"' in src
     assert "parse_citations" in src
 
@@ -239,7 +241,8 @@ def test_ac3_stream_emits_citations_event():
 
 
 def test_ac4_frontend_static():
-    src = (PROJECT_ROOT / "web/index.html").read_text(encoding="utf-8")
+    src = (PROJECT_ROOT / "web/index.html").read_text(encoding="utf-8") + "\n" + (
+        PROJECT_ROOT / "web/assets/chat/main.js").read_text(encoding="utf-8")
     assert "'citations'" in src                      # SSE 事件分支
     assert "kb-card" in src                          # 卡片渲染
     assert "'_blank'" in src                         # 新标签打开（row.target 赋值）
@@ -434,7 +437,9 @@ def test_ac8_ac9_prompt_text():
 
 def test_ac9_prompt_assembled():
     """静态断言：系统提示词装配包含 KB_QA_PROMPT。"""
-    src = (PROJECT_ROOT / "server/agent.py").read_text(encoding="utf-8")
+    src = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((PROJECT_ROOT / "server/agent").glob("*.py")))
     assert "config.KB_QA_PROMPT" in src
 
 

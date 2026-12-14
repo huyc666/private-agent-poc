@@ -208,8 +208,9 @@ def test_ac5_stream_reply_only_wf_progress_whitelisted(monkeypatch):
 def test_ac5_progress_branch_does_not_precreate_bubble():
     # N5：progress 分支不得提前创建回答气泡——回答气泡仍在首个 token 时创建，
     # 保证工具调用标签显示在回答之前；进度行是独立容器（静态守护）
-    text = (Path(__file__).resolve().parent.parent / "web" / "index.html"
-            ).read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parent.parent
+    text = (root / "web" / "index.html").read_text(encoding="utf-8") + "\n" + (
+        root / "web" / "assets" / "chat" / "main.js").read_text(encoding="utf-8")
     start = text.index("ev.type === 'progress'")
     branch = text[start:text.index("else if", start)]
     assert "getBubble" not in branch

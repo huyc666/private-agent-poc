@@ -715,8 +715,9 @@ def test_v053_summary_exposes_run_status_and_wall_runs():
 
 def test_v053_usage_views_render_wall_without_inner_html():
     """前端展示：等待时长与模型耗时并列；未观测/取消文案存在；一律 textContent。"""
-    html = (Path(__file__).resolve().parent.parent
-            / "web" / "index.html").read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parent.parent
+    html = (root / "web" / "index.html").read_text(encoding="utf-8") + "\n" + (
+        root / "web" / "assets" / "chat" / "main.js").read_text(encoding="utf-8")
     assert "端到端等待未观测" in html
     assert "等待时长未观测" in html
     assert "已取消" in html

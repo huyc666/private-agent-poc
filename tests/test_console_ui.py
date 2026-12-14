@@ -10,6 +10,7 @@ v0.34.0：产出文件 / 流程草稿（通用页签，新增两个只读列表�
 """
 from html.parser import HTMLParser
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,9 +50,12 @@ class Elements(HTMLParser):
 
 
 def _page():
-    source = CONSOLE.read_text(encoding="utf-8")
+    raw = CONSOLE.read_text(encoding="utf-8")
+    source = raw
+    for href in re.findall(r'(?:href|src)="/assets/([^"]+)"', raw):
+        source += "\n" + (ROOT / "web" / "assets" / href).read_text(encoding="utf-8")
     parser = Elements()
-    parser.feed(source)
+    parser.feed(raw)
     return source, parser
 
 

@@ -558,6 +558,9 @@ def test_api_packs_endpoint(client_factory):
 
 def test_console_renders_gates_and_gaps():
     html = (config.PROJECT_ROOT / "web" / "console.html").read_text(
+        encoding="utf-8") + "\n" + (config.PROJECT_ROOT / "web" / "assets"
+        / "console" / "main.js").read_text(encoding="utf-8") + "\n" + (
+        config.PROJECT_ROOT / "web" / "assets" / "console" / "console.css").read_text(
         encoding="utf-8")
     assert "gates = d.gates" in html
     assert "缺口（${gaps.length}）" in html
@@ -721,6 +724,11 @@ def test_console_confirm_gate_failure_409(drafts_dir, monkeypatch):
 
 def test_console_renders_gap_tabs_and_confirm_dialog():
     html = (config.PROJECT_ROOT / "web" / "console.html").read_text(
+        encoding="utf-8") + "\n" + (config.PROJECT_ROOT / "web" / "assets"
+        / "console" / "packs.js").read_text(encoding="utf-8") + "\n" + (
+        config.PROJECT_ROOT / "web" / "assets" / "console" / "main.js").read_text(
+        encoding="utf-8") + "\n" + (
+        config.PROJECT_ROOT / "web" / "assets" / "console" / "console.css").read_text(
         encoding="utf-8")
     for marker in (
         "draft-tabs", "renderPackDraftGapList", "openPackDraftConfirmDialog",
@@ -1336,6 +1344,9 @@ def test_conversation_edit_tool_registered():
 
 def test_console_renders_pack_draft_editor():
     html = (config.PROJECT_ROOT / "web" / "console.html").read_text(
+        encoding="utf-8") + "\n" + (config.PROJECT_ROOT / "web" / "assets"
+        / "console" / "main.js").read_text(encoding="utf-8") + "\n" + (
+        config.PROJECT_ROOT / "web" / "assets" / "console" / "console.css").read_text(
         encoding="utf-8")
     assert "packDraftSaveSpec" in html
     assert "d.update_of" in html
@@ -1345,6 +1356,9 @@ def test_console_renders_pack_draft_editor():
 
 def test_console_renders_field_editor_and_approval_summary():
     html = (config.PROJECT_ROOT / "web" / "console.html").read_text(
+        encoding="utf-8") + "\n" + (config.PROJECT_ROOT / "web" / "assets"
+        / "console" / "main.js").read_text(encoding="utf-8") + "\n" + (
+        config.PROJECT_ROOT / "web" / "assets" / "console" / "console.css").read_text(
         encoding="utf-8")
     assert "packDraftSaveFields" in html
     assert "renderPackDraftFieldEditor" in html

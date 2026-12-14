@@ -297,6 +297,28 @@ async def tokens_css() -> FileResponse:
                         media_type="text/css")
 
 
+@app.get("/assets/{path:path}")
+async def frontend_asset(path: str) -> Any:
+    """前端 ES Module / CSS 白名单资源（v0.68）：只读 web/assets 下常规
+    .js/.css 文件，拒绝穿越、目录、未知后缀与符号链接逃逸，不做目录列举。"""
+    if not path or "\\" in path or ".." in path or "\x00" in path:
+        return JSONResponse({"error": "资源不存在"}, status_code=404)
+    suffix = Path(path).suffix.lower()
+    if suffix not in (".js", ".css"):
+        return JSONResponse({"error": "资源不存在"}, status_code=404)
+    base = (config.PROJECT_ROOT / "web" / "assets").resolve()
+    try:
+        target = (base / path).resolve()
+        target.relative_to(base)
+    except (OSError, ValueError):
+        return JSONResponse({"error": "资源不存在"}, status_code=404)
+    if not target.is_file():
+        return JSONResponse({"error": "资源不存在"}, status_code=404)
+    media = "application/javascript" if suffix == ".js" else "text/css"
+    return FileResponse(target, media_type=media,
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/health")
 async def health(request: Request) -> dict:
     file_ok = await asyncio.to_thread(file_assets.check_roots)
