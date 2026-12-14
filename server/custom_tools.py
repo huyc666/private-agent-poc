@@ -395,7 +395,29 @@ def _sandbox_up() -> bool:
     return _up_cache["v"]
 
 
+def sandbox_reachable(force: bool = False) -> bool:
+    """沙箱可达性（readiness 用 force 绕过 5 秒缓存，避免陈旧结果）。"""
+    if force:
+        _up_cache["t"] = 0.0
+    return _sandbox_up()
+
+
 _auto_warn_cache = {"t": 0.0}
+
+
+def exec_mode_config() -> str:
+    """解析配置的执行模式（不探测可达性；readiness 据此决定必检项）。"""
+    mode = config.CUSTOM_TOOLS_EXEC or ("auto" if config.MOCK_LLM else "sandbox")
+    if mode not in ("auto", "local", "sandbox"):
+        import time
+        now = time.time()
+        if now - _auto_warn_cache["t"] >= 60:
+            _auto_warn_cache["t"] = now
+            logger.warning(f"[custom-tools] WARNING: CUSTOM_TOOLS_EXEC={mode!r} 不是"
+                           "合法值（auto/local/sandbox），已按 sandbox 处理（fail-closed）："
+                           "沙箱不可达时工具拒绝执行，请修正配置。")
+        mode = "sandbox"
+    return mode
 
 
 def exec_mode() -> str:
@@ -411,16 +433,7 @@ def exec_mode() -> str:
     「未显式配置」时的默认值（宽松 auto），显式配了非法值不因开发模式
     放宽——沙箱不可达即 sandbox-down、本轮自定义工具全清空，这是本版
     有意的 fail-closed（评审 C4 明示，v0.17.32 该场景静默回退 local）。"""
-    mode = config.CUSTOM_TOOLS_EXEC or ("auto" if config.MOCK_LLM else "sandbox")
-    if mode not in ("auto", "local", "sandbox"):
-        import time
-        now = time.time()
-        if now - _auto_warn_cache["t"] >= 60:
-            _auto_warn_cache["t"] = now
-            logger.warning(f"[custom-tools] WARNING: CUSTOM_TOOLS_EXEC={mode!r} 不是"
-                           "合法值（auto/local/sandbox），已按 sandbox 处理（fail-closed）："
-                           "沙箱不可达时工具拒绝执行，请修正配置。")
-        mode = "sandbox"
+    mode = exec_mode_config()
     up = _sandbox_up()
     if mode == "local":
         return "local"

@@ -42,6 +42,12 @@ def wake() -> None:
         pass  # 无事件循环（测试/脚本）时忽略
 
 
+def is_running() -> bool:
+    """审批后台执行器是否存活（readiness 用）。"""
+    task = _loop_task
+    return task is not None and not task.done()
+
+
 async def _notify(session_id: str, owner: str, action: str) -> None:
     """落一条会话通知（复用 8.4 通知表），失败不阻塞执行结论。"""
     try:

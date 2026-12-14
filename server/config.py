@@ -23,6 +23,13 @@ MOCK_LLM = os.environ.get("MOCK_LLM", "true").lower() in ("1", "true", "yes")
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:8000/v1")
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "EMPTY")
 MODEL_NAME = os.environ.get("MODEL_NAME", "qwen-27b")
+# 就绪探针（v0.65）：真实模型默认探测 {LLM_BASE_URL}/models，可用网关健康
+# 端点覆盖；只验证 HTTP 2xx，不发送推理请求。
+LLM_READINESS_URL = os.environ.get("LLM_READINESS_URL", "").strip()
+READINESS_CHECK_TIMEOUT = float(
+    os.environ.get("READINESS_CHECK_TIMEOUT", "2.0"))
+READINESS_TOTAL_TIMEOUT = float(
+    os.environ.get("READINESS_TOTAL_TIMEOUT", "5.0"))
 TEMPERATURE = float(os.environ.get("TEMPERATURE", "0.7"))
 MAX_TOKENS = int(os.environ.get("MAX_TOKENS", "2048"))
 # 草稿生成默认关闭推理：DeepSeek 推理 token 会挤占 YAML 正文预算；

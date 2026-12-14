@@ -1022,6 +1022,12 @@ def multi_worker() -> bool:
         return False
 
 
+def is_running() -> bool:
+    """调度循环是否存活（readiness 用；不触发任何扫描）。"""
+    task = _LOOP_TASK
+    return task is not None and not task.done()
+
+
 async def scheduler_loop(interval: float = SCHED_LOOP_INTERVAL) -> None:
     """领导者协调循环：持续抢租约，仅领导者扫描到点调度与周期恢复。"""
     next_scan = 0.0

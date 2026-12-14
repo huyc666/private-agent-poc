@@ -423,6 +423,20 @@ def probe(database: str) -> bool:
         return False
 
 
+def probe_postgres(url: str, timeout: float = 2.0) -> bool:
+    """独立 PostgreSQL 探针（checkpointer 等非业务库）。失败不抛异常。"""
+    try:
+        connect_timeout = max(1, int(timeout))
+        with psycopg.connect(url, connect_timeout=connect_timeout) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        return True
+    except Exception as exc:
+        _log.debug("[db] postgres probe failed: %r", exc)
+        return False
+
+
 def close_pools() -> None:
     """关闭所有业务 PG 连接池；主要供进程退出与集成测试清理使用。"""
     global _POOLS

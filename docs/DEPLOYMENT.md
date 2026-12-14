@@ -361,6 +361,17 @@ curl http://127.0.0.1:7100/api/readiness
 `file_assets` 给出首个异常根（`uploads` / `outputs` / `kb`），不返回
 物理路径。登录后的 `/api/health` 也包含同一字段。
 
+### 步骤 5d：存活/就绪探针与负载均衡（v0.65+）
+
+负载均衡请使用 `/api/liveness` 与 `/api/readiness`，不要用人工诊断端点
+`/api/health` 摘流。readiness 会按部署形态检查状态库、checkpointer、文件根、
+模型、沙箱、调度与审批 worker；任一必检项不可用即 503。完整检查项、
+超时参数、Nginx 示例与故障演练见
+[HEALTH_READINESS.md](HEALTH_READINESS.md)。
+
+多 Web worker 必须设置 `SCHEDULER_ENABLED=false`，调度角色放单独单进程节点；
+否则 readiness 会 fail-closed 返回 503。
+
 ### 步骤 6（可选）：天气数据源
 
 默认可用，无需配置。降级链：Open-Meteo（主源，全球城市，免 key）→

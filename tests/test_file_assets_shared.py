@@ -242,7 +242,10 @@ def test_s6_storage_unavailable_returns_503(
     with client_factory() as api:
         ready = api.get("/api/readiness")
         assert ready.status_code == 503
-        assert ready.json() == {"status": "not_ready", "file_assets": "uploads"}
+        assert ready.json()["status"] == "not_ready"
+        assert ready.json()["file_assets"] == "uploads"
+        assert ready.json()["checks"]["file_assets"] == {
+            "required": True, "status": "unavailable"}
         assert str(tmp_path) not in ready.text
 
         listed = api.get("/api/uploads", headers=headers)
@@ -268,7 +271,10 @@ def test_s6_storage_unavailable_returns_503(
     with client_factory() as api:
         ready = api.get("/api/readiness")
         assert ready.status_code == 200
-        assert ready.json() == {"status": "ready", "file_assets": "ok"}
+        assert ready.json()["status"] == "ready"
+        assert ready.json()["file_assets"] == "ok"
+        assert ready.json()["checks"]["file_assets"] == {
+            "required": True, "status": "ok"}
 
 
 # ---------------------------------------------------------------- S7

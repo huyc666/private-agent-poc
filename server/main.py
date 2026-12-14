@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from server import (agent, approval, approval_worker, audit, auth, config, db,
                     connectors, custom_tools, errorlog, file_assets, instance,
-                    memories, packs, telemetry)
+                    memories, packs, readiness, telemetry)
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
@@ -187,6 +187,11 @@ async def auth_middleware(request: Request, call_next) -> Any:
     login/logout 豁免；Bearer/SSO 头凭据不自动随请求携带，免校验。"""
     request.state.user = None
     request.state.auth_via = ""  # header / bearer / cookie（v0.17.39 供端点构造身份快照）
+    path = request.url.path
+    # 探针必须在身份解析前放行：残留 Cookie / 失效 Bearer 不应触发认证库查询，
+    # 否则依赖故障时 liveness 会被认证链路连带拖垮（v0.65）。
+    if path in ("/api/liveness", "/api/readiness"):
+        return await call_next(request)
     if not auth.enabled():
         return await call_next(request)
     token = _bearer_token(request)
@@ -226,12 +231,12 @@ async def auth_middleware(request: Request, call_next) -> Any:
                 auth.resolve_identity, cookie_token, "", header_department)
             if request.state.user is not None:
                 auth_via = "cookie"
-    path = request.url.path
     # 连接器入站（PLAN 7.1）：外部系统没有 PAP 账号，端点自身用 HMAC 共享
     # 密钥验签（routes/connectors.py），故在此豁免用户凭据校验；其余
     # /api/connectors 端点仍要求登录身份。
     if path.startswith("/api/") \
-            and path not in ("/api/health", "/api/readiness", "/api/auth/login") \
+            and path not in ("/api/health", "/api/readiness", "/api/liveness",
+                             "/api/auth/login") \
             and not path.startswith("/api/connectors/inbound/") \
             and request.state.user is None:
         return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -319,20 +324,21 @@ async def health(request: Request) -> dict:
     return info
 
 
+@app.get("/api/liveness")
+async def liveness() -> JSONResponse:
+    """轻量存活探针（v0.65）：不查 DB/文件/模型/沙箱。"""
+    return JSONResponse(
+        {"status": "alive"},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.get("/api/readiness")
-async def readiness() -> JSONResponse:
-    """最小就绪探针（v0.64）：状态库与共享文件根可用即 200，否则 503。
-    不返回物理路径；完整就绪项由 PLAN 9.5 扩展。"""
-    state_ok = await asyncio.to_thread(db.probe, "state")
-    file_ok = await asyncio.to_thread(file_assets.check_roots)
-    bad_asset = next(
-        (p for p in file_assets.ASSET_PREFIXES if file_ok[p] != "ok"), "ok")
-    if state_ok and bad_asset == "ok":
-        return JSONResponse({"status": "ready", "file_assets": "ok"})
-    body: dict[str, Any] = {"status": "not_ready", "file_assets": bad_asset}
-    if not state_ok:
-        body["database"] = "unavailable"
-    return JSONResponse(body, status_code=503)
+async def readiness_endpoint() -> JSONResponse:
+    """就绪探针（v0.65）：按部署形态并发检查关键依赖，失败返回 503。"""
+    status_code, body = await readiness.snapshot()
+    return JSONResponse(
+        body, status_code=status_code, headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------- 文档上传（v0.17.7）

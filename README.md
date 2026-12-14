@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.64.0**（2026-12-13）
+**版本：v0.65.0**（2026-12-14）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -341,6 +341,9 @@ MODEL_NAME=deepseek-chat        # 或 deepseek-reasoner（R1 推理模型）
 | `LLM_BASE_URL` | `http://localhost:8000/v1` | OpenAI 兼容接口地址 |
 | `LLM_API_KEY` | `EMPTY` | 接口密钥（vLLM 默认不校验） |
 | `MODEL_NAME` | `qwen-27b` | vLLM `--served-model-name` |
+| `LLM_READINESS_URL` | 空（用 `{LLM_BASE_URL}/models`） | v0.65 模型探活地址覆盖；只验证 HTTP 2xx，不推理 |
+| `READINESS_CHECK_TIMEOUT` | `2.0` | v0.65 readiness 单项探测超时（秒） |
+| `READINESS_TOTAL_TIMEOUT` | `5.0` | v0.65 readiness 总超时（秒） |
 | `TEMPERATURE` / `MAX_TOKENS` | `0.7` / `2048` | 采样参数 |
 | `MCP_ENABLED` | `true` | 是否加载 MCP 工具服务 |
 | `TOOL_WORKSPACE` | 项目根目录 | `read_text_file` 的访问边界（防越权）；上传/产出文件按身份分域落 `uploads/<域>/`、`outputs/<域>/`（开放模式 shared/） |
@@ -569,6 +572,8 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 AD/LDAP 直连（7.2）。后续功能缺口盘点与执行优先级见 docs/PLAN.md。
 
 ## 版本记录
+
+- **v0.65.0**：liveness/readiness 与流量治理（spec：docs/specs/health-readiness-v0.65.md）——新增免认证轻量 `GET /api/liveness`，不查 DB、文件、模型或沙箱；`GET /api/readiness` 改为按部署形态并发检查 8 项：`state_db`、`usage_db`、`checkpointer`、`file_assets`、`model`、`sandbox`、`scheduler`、`approval_worker`，每项只返回 `required` 与 `ok/unavailable/disabled`，任一必检项失败返回 503，探针响应不泄露 URL、路径、模型名或异常。Mock 模式不要求模型、`CHECKPOINTER=memory` 不要求 Postgres、本地沙箱不要求沙箱服务、`SCHEDULER_ENABLED=false` 不要求调度 worker；`WEB_CONCURRENCY>1` 且开启调度时 fail-closed 503。新增 `READINESS_CHECK_TIMEOUT=2.0`、`READINESS_TOTAL_TIMEOUT=5.0`、`LLM_READINESS_URL`；可选观测服务不进入 checks。新增 `docs/HEALTH_READINESS.md` 负载均衡探针契约与故障演练步骤。自动化 S1–S13、S15 通过，全量 **2165 passed / 30 skipped**；S14 两节点共享 PG + LB 真实演练通过。
 
 - **v0.64.0**：文件资产共享化（spec：docs/specs/shared-file-assets-v0.64.md）——`UPLOADS_DIR`、`OUTPUTS_DIR`、`KB_HOME` 可指向 NFSv4.1+/SMB3 POSIX 共享挂载目录，上传、产出与知识库逻辑路径及原有 ACL/RBAC 保持不变；新增 `server/file_assets.py` 统一根目录校验与同目录原子写，新增最小 `GET /api/readiness`，`/api/health` 增加文件资产状态，共享根不可用时上传/下载返回明确 503；工作区外共享根不再启动时自动迁移，改用一次性 `tools/migrate_file_assets.py`。两节点共享目录、共享根故障恢复与真实 NFS 演练 S10–S12 通过；公开基线定向回归 62 passed。
 
