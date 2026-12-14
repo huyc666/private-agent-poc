@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.68**（2026-12-14）
+**版本：v0.69**（2026-12-14）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -586,6 +586,8 @@ docs/reviews/2026-12-14-comprehensive-review.md）。执行优先级与依赖见
 docs/PLAN.md。
 
 ## 版本记录
+
+- **v0.69**：auth 模块拆分与登录锁收窄（spec：docs/specs/auth-module-governance-v0.69.md）——`server/auth.py` 拆为 `server/auth/` 包（schema/users/tokens/directory/identity/login 六个子模块），旧导入路径保留为薄 facade 并转发 monkeypatch，`importlib.reload(auth)` 仍刷新代理白名单；登录失败限流、用户表写入按操作粒度使用短时锁，建连与 PBKDF2（20 万次迭代）移出锁外，不同用户并发登录不再串行；新增包边界、facade、锁外执行与并发登录/计数验收测试，HTTP API、配置默认值、表结构与登录语义均无变更；全量 **2213 passed / 32 skipped**。
 
 - **v0.68**：高复杂度模块治理（spec：docs/specs/module-governance-v0.68.md）——`server/orchestration.py`、`server/schedulers.py`、`server/agent.py` 按职责拆为子模块包（orchestration 9 个、schedulers 5 个、agent 4 个子模块），旧导入路径保留为薄 facade 并转发 monkeypatch，既有测试替换点继续生效；循环依赖显式消除（连接器入站对话迁到 `server/inbound_chat.py`，`connectors.py` 不再导入 `agent`）。前端 `web/index.html`/`web/console.html` 收敛为页面壳，CSS/JS 迁到 `web/assets/chat/`（7 个 JS + chat.css）与 `web/assets/console/`（7 个 JS + console.css），`server/main.py` 新增白名单 `GET /assets/{path}` 静态路由（拒 `..`/反斜杠/NUL/未知后缀/符号链接逃逸，`Cache-Control: no-store`）。新增模块边界契约测试，HTTP API、SSE 事件、配置默认值、DB schema 与前端 DOM 均无行为变更；全量 **2206 passed / 32 skipped**。
 
