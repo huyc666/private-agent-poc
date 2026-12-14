@@ -11,6 +11,7 @@ import asyncio
 import builtins
 import hashlib
 import json
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -236,7 +237,7 @@ def test_ac5_confirm_same_name_409_no_overwrite(client_factory):
     assert target.read_text(encoding="utf-8") == original, "不得静默覆盖"
 
 
-def test_ac5_concurrent_confirm_only_one_succeeds(client_factory):
+def test_ac5_concurrent_confirm_only_one_succeeds(client_factory, monkeypatch):
     info = _make_draft()
     key = auth.add_user("alice", role="user")
     assert key
@@ -245,6 +246,14 @@ def test_ac5_concurrent_confirm_only_one_succeeds(client_factory):
     for c in (c1, c2):
         c.headers.update({"Authorization": f"Bearer {key}"})
     url = f"{API}/{info['draft_id']}/confirm"
+    barrier = threading.Barrier(2)
+    real_confirm = orch.confirm_draft
+
+    def synchronized_confirm(*args, **kwargs):
+        barrier.wait(timeout=5)
+        return real_confirm(*args, **kwargs)
+
+    monkeypatch.setattr(orch, "confirm_draft", synchronized_confirm)
     with ThreadPoolExecutor(max_workers=2) as pool:
         codes = sorted(pool.map(lambda c: c.post(url).status_code, [c1, c2]))
     assert codes == [200, 409], f"并发确认只允许一个成功：{codes}"

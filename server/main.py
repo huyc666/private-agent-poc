@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from server import (agent, approval, approval_worker, audit, auth, config, db,
                     connectors, custom_tools, errorlog, file_assets, instance,
-                    memories, packs, readiness, telemetry)
+                    limits, memories, packs, readiness, telemetry)
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
@@ -174,6 +174,25 @@ app = FastAPI(title="Private Agent Platform", lifespan=lifespan)
 errorlog.install(app)  # PLAN 6.9：请求 ID + 全局异常处理器（不泄露栈）
 
 
+async def _rate_limit_guard(request: Request) -> JSONResponse | None:
+    """对 /api/* 做全局限流（探针已在前方豁免）。"""
+    if not request.url.path.startswith("/api/"):
+        return None
+    user = request.state.user or {}
+    username = user.get("username") if isinstance(user, dict) else None
+    host = request.client.host if request.client else "unknown"
+    try:
+        ok, retry_after = await asyncio.to_thread(
+            limits.check_rate_limit, username, host)
+    except db.DatabaseUnavailable:
+        return JSONResponse({"error": "service_unavailable"}, status_code=503)
+    if not ok:
+        return JSONResponse(
+            {"error": "rate_limited", "message": "请求过于频繁，请稍后重试"},
+            status_code=429, headers={"Retry-After": str(retry_after)})
+    return None
+
+
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next) -> Any:
     """认证中间件：开放模式放行（user=None，各端点按旧行为处理）；
@@ -193,6 +212,9 @@ async def auth_middleware(request: Request, call_next) -> Any:
     if path in ("/api/liveness", "/api/readiness"):
         return await call_next(request)
     if not auth.enabled():
+        limited = await _rate_limit_guard(request)
+        if limited is not None:
+            return limited
         return await call_next(request)
     token = _bearer_token(request)
     # SSO 钩子：身份解析唯一入口（身份头模式优先，其次 Bearer，最后 Cookie）。
@@ -231,6 +253,10 @@ async def auth_middleware(request: Request, call_next) -> Any:
                 auth.resolve_identity, cookie_token, "", header_department)
             if request.state.user is not None:
                 auth_via = "cookie"
+    # v0.67：身份解析后、401/CSRF 之前限流；未认证请求按来源 IP 计入。
+    limited = await _rate_limit_guard(request)
+    if limited is not None:
+        return limited
     # 连接器入站（PLAN 7.1）：外部系统没有 PAP 账号，端点自身用 HMAC 共享
     # 密钥验签（routes/connectors.py），故在此豁免用户凭据校验；其余
     # /api/connectors 端点仍要求登录身份。

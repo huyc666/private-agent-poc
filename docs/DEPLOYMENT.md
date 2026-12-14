@@ -374,6 +374,48 @@ curl http://127.0.0.1:7100/api/readiness
 多 Web worker 必须设置 `SCHEDULER_ENABLED=false`，调度角色放单独单进程节点；
 否则 readiness 会 fail-closed 返回 503。
 
+### 步骤 5e：容量、超时与配额治理（v0.67+）
+
+请求入口增加容量边界，默认值适用于单节点 8 路流式模型：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `CHAT_MAX_MESSAGE_CHARS` | `8000` | 单条消息 Unicode 码点上限；超限 `413 message_too_long`，在写会话/审批/usage 前拒绝 |
+| `LLM_REQUEST_TIMEOUT` | `60.0` | 单次模型请求超时（秒） |
+| `LLM_MAX_RETRIES` | `2` | SDK 瞬态错误最大重试次数（首次 + 2 次重试） |
+| `CHAT_TURN_TIMEOUT` | `300.0` | 单轮墙钟预算（秒，不含同会话排队）；超时 SSE `error.code=turn_timeout`，run 状态 `timeout` |
+| `API_RATE_LIMIT_PER_MINUTE` | `120` | 每认证用户（无身份按客户端 IP）固定 60s 窗口 `/api/*` 限流；`0` 显式关闭；`/api/liveness`、`/api/readiness` 豁免 |
+| `CHAT_GLOBAL_CONCURRENCY` | `8` | 对话全局并发槽上限（`/api/chat`、连接器入站、审批续跑共用） |
+| `CHAT_USER_CONCURRENCY` | `2` | 单用户并发槽上限 |
+| `USER_COST_QUOTA_24H` | `0` | 单用户滚动 24h 费用配额（元，`0` 关闭） |
+| `GLOBAL_COST_QUOTA_24H` | `0` | 全局滚动 24h 费用配额（元，`0` 关闭） |
+
+错误契约（响应不回显 URL、路径、密钥或异常原文）：
+
+- 消息超长：`413 {"error":"message_too_long","message":"消息过长，请缩短后重试或使用文件上传","max_chars":N}`，
+  `Cache-Control: no-store`；连接器入站同一上限，按连接器结构返回 `400`。
+- API 限流：`429 {"error":"rate_limited","message":"请求过于频繁，请稍后重试"}` +
+  `Retry-After`（距当前窗口结束的秒数）。
+- 并发超限：`429 {"error":"concurrency_limit","message":"当前请求过多，请稍后重试"}` +
+  `Retry-After: 1`；审批 worker 拿不到槽时保持 pending，下轮重试。
+- 费用配额：入口 `429 {"error":"quota_exceeded","message":"费用配额已用尽，请联系管理员"}`；
+  在途请求在下次模型调用前以 SSE `error.code=quota_exceeded` 中止。
+- 容量依赖库不可用：已启用的限流/并发/配额检查 fail-closed，
+  `/api/chat` 返回 `503 {"error":"service_unavailable"}`；连接器入站同样按 `503` 映射。
+
+费用配额启用时，`preflight` 的 `capacity.model_prices` 会在当前 `MODEL_NAME`
+缺少 `MODEL_PRICES` 单价时 fail。并发槽与限流计数存放在 `STATE_DB`
+（Postgres 部署自动建表），跨节点共享；正常结束、断连、超时都会释放槽位。
+
+压测可复现命令（临时库 + 本地假模型 + 真实 uvicorn）：
+
+```bash
+python tools/capacity_probe.py --users 4 --requests-per-user 6 --model-delay 0.25
+```
+
+输出包含吞吐、成功请求 p50/p95、429/5xx 计数、槽位峰值与残留、事件循环延迟；
+门槛为意外 5xx=0、并发峰值不超上限、结束后槽位归零、事件循环延迟 p95≤100ms。
+
 ### 步骤 6（可选）：天气数据源
 
 默认可用，无需配置。降级链：Open-Meteo（主源，全球城市，免 key）→
@@ -497,13 +539,13 @@ python tools/preflight.py --only auth.cookie_secure,secrets.pack_signing
 
 退出码：`0` 通过；`1` 有失败项（`--strict` 时警告也算）；`2` 参数错误。
 
-- **34 项检查，分 10 组**：模型（Mock 开关、`LLM_BASE_URL`、上下文窗口、`/v1/models` 可达）、
+- **39 项检查，分 12 组**：模型（Mock 开关、`LLM_BASE_URL`、上下文窗口、`/v1/models` 可达）、
   认证（是否启用、有无 admin、引导管理员、`AUTH_COOKIE_SECURE`、SSO 头与白名单、
   部门头）、密钥（包签名、沙箱令牌、网关 master key、残留 `DEEPSEEK_API_KEY`、
   网关 fallback）、领域包（状态、签名信任、平台包）、沙箱（可达、鉴权、执行模式、
   依赖口径）、连接器（入站密钥、出站 URL）、目录（LDAPS、配置完整性、证书校验）、
   数据库（`STATE_BACKEND`、`CHECKPOINTER`、连通性）、日志（文件开关、目录可写、保留天数）、
-  存储（`data/` 可写）。
+  存储（`data/` 可写）、备份（最新备份校验）、容量（启用费用配额时当前模型已配置单价）。
 - **只读**：不改 `.env`、不签包、不启停容器；网络探测单次超时 2s。
 - **不泄露密钥**：详情里只出现「已配置 / 未配置」与去 userinfo 的 URL，不回显密钥值。
 - **HTTP 入口**（便于控制台/巡检系统集成）：`POST /api/admin/preflight`，
@@ -520,7 +562,7 @@ python tools/preflight.py --only auth.cookie_secure,secrets.pack_signing
 全局开关）、**沙箱**（执行模式与 `SANDBOX_AUTO_BUILD` 状态；「预演依赖」只生成
 `sandbox/requirements.pack.txt`，「重建镜像」二次确认后调用
 `POST /api/admin/sandbox/rebuild`，会重启 `poc-sandbox`）、**系统日志**（按级别/
-关键字/起止时间过滤 + 50 条分页，traceback 保留换行）、**生产自检**（一键跑 34 项，
+关键字/起止时间过滤 + 50 条分页，traceback 保留换行）、**生产自检**（一键跑 39 项，
 可勾选跳过网络探测，按组展示详情与修复提示）。四个页签均只调用既有端点，不改变
 后端行为；连接器注册表仍以 `connectors/*.json` 为唯一写入点。
 

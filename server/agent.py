@@ -12,6 +12,7 @@
 Mock 模式：MOCK_LLM=true 时不依赖任何 GPU/模型，用于验证全链路。
 """
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -25,7 +26,7 @@ from typing import Any, AsyncIterator, Callable
 import anyio
 
 from . import (approval, config, connectors, context_summary, custom_tools, db,
-               packs, sessions, skills, telemetry, usage, tools_admin)
+               limits, packs, sessions, skills, telemetry, usage, tools_admin)
 from .state import STATE
 # FencedCheckpointer 继承基类以满足 langgraph 图编译期的 isinstance 校验
 # （ensure_valid_checkpointer）；langgraph 为服务端硬依赖（requirements 固定）
@@ -270,12 +271,30 @@ async def build_agent() -> None:
                     gen.message.additional_kwargs["reasoning_content"] = rc
             return gen
 
+        async def _check_quota_before_llm(self) -> None:
+            try:
+                await asyncio.to_thread(
+                    limits.check_quota, usage.current_user.get() or "anonymous")
+            except db.DatabaseUnavailable as exc:
+                raise limits.QuotaExceeded("quota store unavailable") from exc
+
+        async def _agenerate(self, *args, **kwargs):
+            await self._check_quota_before_llm()
+            return await super()._agenerate(*args, **kwargs)
+
+        async def _astream(self, *args, **kwargs):
+            await self._check_quota_before_llm()
+            async for chunk in super()._astream(*args, **kwargs):
+                yield chunk
+
     STATE.llm = _ReasoningChatOpenAI(
         model=config.MODEL_NAME,
         base_url=config.LLM_BASE_URL,
         api_key=config.LLM_API_KEY,
         temperature=config.TEMPERATURE,
         max_tokens=config.MAX_TOKENS,
+        timeout=config.LLM_REQUEST_TIMEOUT,
+        max_retries=config.LLM_MAX_RETRIES,
         streaming=True,
         stream_usage=True,  # 流式末帧携带 usage_metadata，token 计量依赖
         callbacks=[usage.UsageCallback().handler],  # 挂在 LLM 上：主 Agent 与 worker 全覆盖
@@ -702,6 +721,8 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
     started_at = time.time()
     started_mono = usage._mono()
     recorded = False
+    watchdog: asyncio.Task | None = None
+    timed_out = False
 
     async def _record_run(finished_mono: float, status: str) -> None:
         """终态落账：ok/error 在 yield 终态事件之前 await；内存标志保证一个 run
@@ -710,6 +731,8 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
         if recorded:
             return
         recorded = True
+        if watchdog is not None and not watchdog.done():
+            watchdog.cancel()
         if not run_id:
             return
         try:
@@ -723,6 +746,20 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                     max(0, int((finished_mono - started_mono) * 1000)), status)
         except Exception as e:
             logger.warning("[agent] run 墙钟落账失败: %s", type(e).__name__)
+
+    current_task = asyncio.current_task()
+
+    async def _wall_watchdog() -> None:
+        nonlocal timed_out
+        try:
+            await asyncio.sleep(config.CHAT_TURN_TIMEOUT)
+        except asyncio.CancelledError:
+            return
+        timed_out = True
+        if current_task is not None:
+            current_task.cancel()
+
+    watchdog = asyncio.create_task(_wall_watchdog())
 
     try:
         # 自定义工具有变化时免重启热加载；探测含同步网络 IO，放到线程执行避免阻塞事件循环
@@ -766,7 +803,9 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                 yield {"type": "error", "content": "会话已被删除，本轮回复已中止"}
                 return
             try:
-                async for event in STATE.agent.astream_events(payload, config=run_config, version="v2"):
+                async with contextlib.aclosing(STATE.agent.astream_events(
+                        payload, config=run_config, version="v2")) as events:
+                  async for event in events:
                     kind = event["event"]
                     if kind == "on_chat_model_stream":
                         if any(t in _INTERNAL_MODEL_TAGS
@@ -824,11 +863,26 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                 yield {"type": "error", "code": "database_unavailable",
                        "content": ("数据库暂不可用，本轮回复已中止，请稍后重试。")}
                 return
+            except limits.QuotaExceeded:
+                await _record_run(usage._mono(), "error")
+                yield {"type": "error", "code": "quota_exceeded",
+                       "content": "费用配额已用尽，请联系管理员"}
+                return
+            except TimeoutError:
+                await _record_run(usage._mono(), "error")
+                yield {"type": "error", "code": "model_timeout",
+                       "content": "模型请求超时，请稍后重试或缩短问题范围"}
+                return
             except Exception as e:
                 # resume 轮抛错：executed_at 不标记，记录保持「已批准但未执行」
                 # （审计可见，绝不让失败被误报为已执行）
                 # 全项目评审问题1：SSE 直达用户，不回显原始异常文本（P1-3 约定：
                 # 可能携带绝对路径/DATABASE_URL 等部署细节），细节仅进服务端日志
+                if type(e).__name__ == "APITimeoutError":
+                    await _record_run(usage._mono(), "error")
+                    yield {"type": "error", "code": "model_timeout",
+                           "content": "模型请求超时，请稍后重试或缩短问题范围"}
+                    return
                 if type(e).__name__ == "GraphRecursionError":
                     # 单轮工具调用轮次超限：记录最近工具链，便于定位循环
                     logger.error(
@@ -901,7 +955,21 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
             run_usage, session_usage = {}, {}
         yield {"type": "done", "usage": {
             "run": run_usage, "session": session_usage}}
-    except (GeneratorExit, asyncio.CancelledError):
+    except limits.QuotaExceeded:
+        await _record_run(usage._mono(), "error")
+        yield {"type": "error", "code": "quota_exceeded",
+               "content": "费用配额已用尽，请联系管理员"}
+    except asyncio.CancelledError:
+        if timed_out:
+            if current_task is not None and hasattr(current_task, "uncancel"):
+                current_task.uncancel()
+            await _record_run(usage._mono(), "timeout")
+            yield {"type": "error", "code": "turn_timeout",
+                   "content": "本轮处理超过时间上限，已中止，请缩小问题范围后重试。"}
+            return
+        await _record_run(usage._mono(), "cancelled")
+        raise
+    except GeneratorExit:
         # 生成器被显式 aclose()（客户端断连/租约接管）→ 取消终态
         await _record_run(usage._mono(), "cancelled")
         raise

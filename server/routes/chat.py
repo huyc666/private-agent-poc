@@ -11,8 +11,10 @@ from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
-from server import agent, approval, auth, db, session_lock, sessions, usage
+from server import (agent, approval, auth, config, db, limits, session_lock,
+                    sessions, usage)
 from server.webdeps import ChatRequest
 
 logger = logging.getLogger(__name__)
@@ -77,6 +79,12 @@ async def chat(req: ChatRequest, request: Request) -> Any:
     # 替代 uuid4().hex[:8]（可预测且空间小）；客户端自报 ID 仍兼容（续聊既有会话）
     session_id = req.session_id or secrets.token_hex(8)
     run_id = uuid.uuid4().hex[:12]  # 任务维度：一次请求的完整运行
+    if len(req.message) > config.CHAT_MAX_MESSAGE_CHARS:
+        return JSONResponse(
+            {"error": "message_too_long",
+             "message": "消息过长，请缩短后重试或使用文件上传",
+             "max_chars": config.CHAT_MAX_MESSAGE_CHARS},
+            status_code=413, headers={"Cache-Control": "no-store"})
     # 认证模式：user_id 只信中间件解析的身份（请求体 user_id 字段忽略，兼容旧客户端）；
     # 开放模式：沿用请求体自报（演示用）
     if auth.enabled():
@@ -109,6 +117,24 @@ async def chat(req: ChatRequest, request: Request) -> Any:
         # username 与自报 user_id 对齐，避免下游两口径分叉（评审 minor-1）
         identity = usage.Identity(username=user_id, role="admin",
                                   department="", auth_source="open")
+
+    try:
+        await asyncio.to_thread(limits.check_quota, user_id)
+    except limits.QuotaExceeded:
+        return JSONResponse(
+            {"error": "quota_exceeded", "message": "费用配额已用尽，请联系管理员"},
+            status_code=429)
+    except db.DatabaseUnavailable:
+        return JSONResponse({"error": "service_unavailable"}, status_code=503)
+    slot_lease = limits.SlotLease(user_id, run_id)
+    try:
+        await slot_lease.__aenter__()
+    except limits.ConcurrencyLimit:
+        return JSONResponse(
+            {"error": "concurrency_limit", "message": "当前请求过多，请稍后重试"},
+            status_code=429, headers={"Retry-After": "1"})
+    except db.DatabaseUnavailable:
+        return JSONResponse({"error": "service_unavailable"}, status_code=503)
 
     # 对话记录落库在下方锁内进行（顺序与执行顺序一致）；模型上下文由
     # checkpointer 接续，所以只把本轮新消息交给图，历史不再重复传入。
@@ -219,6 +245,13 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                             yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
                         else:
                             finished = True
+                except db.DatabaseUnavailable:
+                    raise
+                except Exception as e:
+                    logger.warning(
+                        f"[chat] 对话流异常中止（{type(e).__name__}）")
+                    yield _sse({"type": "error",
+                                "content": "本轮处理出现异常，请稍后重试。"})
                 finally:
                     # 客户端中途断连时生成器被 aclose()：已产出的部分回复也要落库，
                     # 保证对话记录成对（user 消息已先于流写入），并标注不完整供审计识别
@@ -253,4 +286,14 @@ async def chat(req: ChatRequest, request: Request) -> Any:
             finally:
                 await lease.__aexit__()  # 停心跳 + 释放租约（与 __aenter__ 配对）
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    async def stream_with_slots() -> AsyncIterator[str]:
+        try:
+            async with contextlib.aclosing(event_stream()) as inner:
+                async for chunk in inner:
+                    yield chunk
+        finally:
+            await slot_lease.__aexit__(None, None, None)
+
+    return StreamingResponse(
+        stream_with_slots(), media_type="text/event-stream",
+        background=BackgroundTask(slot_lease.__aexit__, None, None, None))

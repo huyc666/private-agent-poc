@@ -195,6 +195,7 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_run ON usage_records(run_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_date ON usage_records(date)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_task ON usage_records(task_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage_records(ts)")
 
 
 def _init_schema() -> None:
@@ -363,6 +364,18 @@ def _attach_total_cost(row: dict) -> dict:
     row["total_cost"] = round(row.get("prompt_cost", 0.0)
                               + row.get("completion_cost", 0.0), 6)
     return row
+
+
+def rolling_cost(since: float, user_id: str = "") -> float:
+    """滚动窗口费用合计（元）：ts >= since，空 user_id 表示全局限定。"""
+    sql = ("SELECT COALESCE(SUM(prompt_cost),0) + COALESCE(SUM(completion_cost),0)"
+           " AS cost FROM usage_records WHERE ts >= ?")
+    params: list = [float(since)]
+    if user_id:
+        sql += " AND user_id = ?"
+        params.append(user_id)
+    rows = _query(sql, tuple(params))
+    return float(rows[0]["cost"] or 0.0) if rows else 0.0
 
 
 def run_usage(run_id: str) -> dict:

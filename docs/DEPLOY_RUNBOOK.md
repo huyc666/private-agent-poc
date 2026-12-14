@@ -72,6 +72,17 @@ AUTH_ENABLED=true
 AUTH_BOOTSTRAP_ADMIN=admin
 AUTH_TOKEN_TTL_HOURS=12
 STATE_DB=./data/state.db
+# 容量治理（v0.67 默认值，按单节点 8 路模型估算；可按需调整）
+API_RATE_LIMIT_PER_MINUTE=120
+CHAT_GLOBAL_CONCURRENCY=8
+CHAT_USER_CONCURRENCY=2
+CHAT_MAX_MESSAGE_CHARS=8000
+LLM_REQUEST_TIMEOUT=60
+LLM_MAX_RETRIES=2
+CHAT_TURN_TIMEOUT=300
+# 费用配额默认关闭；启用前确认 MODEL_PRICES 已配置 MODEL_NAME 单价
+# USER_COST_QUOTA_24H=0
+# GLOBAL_COST_QUOTA_24H=0
 EOF
 chmod 600 .env
 ```
@@ -187,6 +198,10 @@ sleep 20 && tail -30 agent.log
 [SECURITY.md](SECURITY.md) 第七章「部署红线」过一遍。
 
 **验收点**：12 条用例全过 + 红线 6 项全勾 → 上线。
+容量边界另验：超长消息返回 `413 message_too_long` 且无会话写入；并发/限流
+超限返回 `429`（并发带 `Retry-After: 1`）；断连或超时后
+`concurrency_slots` 无残留；启用费用配额时 `preflight` 无
+`capacity.model_prices` 失败项。
 
 ---
 
@@ -209,3 +224,5 @@ kill $(pgrep -f "server/main.py")
 - **密钥轮换**：换 `PACK_SIGNING_KEY` 后必须 `tools/sign_pack.py --all` 重签
 - **用户轮换**：`manage_users.py rotate <用户名> --days N`，旧 Key 立即失效
 - **水平扩展**：前置负载均衡 + 多节点 Agent（状态已外置，见 CONCURRENCY.md 第六节）
+- **容量压测**：`python tools/capacity_probe.py --users 4 --requests-per-user 6 --model-delay 0.25`
+  （临时库 + 假模型，输出吞吐、p50/p95、429/5xx、槽位峰值/残留和事件循环延迟）

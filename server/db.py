@@ -35,6 +35,7 @@ PG_TABLES = (
     "workflow_schedules", "workflow_trigger_attempts", "disabled_packs",
     "usage_records", "run_records", "user_memories", "session_notifications",
     "context_summaries", "cluster_instances", "cluster_leases",
+    "api_rate_limits", "concurrency_slots",
 )
 
 PG_DDL = """
@@ -229,6 +230,20 @@ CREATE INDEX IF NOT EXISTS idx_usage_date
     ON usage_records(date);
 CREATE INDEX IF NOT EXISTS idx_usage_task
     ON usage_records(task_id);
+CREATE INDEX IF NOT EXISTS idx_usage_ts
+    ON usage_records(ts);
+CREATE TABLE IF NOT EXISTS api_rate_limits (
+    bucket_key TEXT PRIMARY KEY,
+    window_start DOUBLE PRECISION NOT NULL,
+    count INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS concurrency_slots (
+    scope TEXT NOT NULL,
+    slot INTEGER NOT NULL,
+    owner TEXT NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (scope, slot)
+);
 CREATE TABLE IF NOT EXISTS run_records (
     run_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,

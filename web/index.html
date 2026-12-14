@@ -1436,7 +1436,14 @@ async function send() {
       headers: authHdr({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ message: text, session_id: sessionId, user_id: userId })
     });
-    if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
+    if (!resp.ok || !resp.body) {
+      let detail = '';
+      try {
+        const body = await resp.json();
+        detail = body && body.message ? String(body.message) : '';
+      } catch (_) { /* 非 JSON 响应 */ }
+      throw new Error(detail || ('HTTP ' + resp.status));
+    }
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -2369,6 +2376,7 @@ async function renderPanel() {
         };
         for (const x of runs) {
           const st = x.status === 'cancelled' ? '已取消'
+            : x.status === 'timeout' ? '超时'
             : x.status === 'error' ? '失败'
             : x.status === 'ok' ? '完成'
             : (x.failed_calls ? '有失败调用' : '状态未记录');

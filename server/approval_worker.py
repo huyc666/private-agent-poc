@@ -17,7 +17,8 @@ import logging
 import os
 
 from . import (
-    approval, audit, auth, config, instance, session_lock, sessions, usage,
+    approval, audit, auth, config, db, instance, limits, session_lock,
+    sessions, usage,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,6 +84,32 @@ def _resolve_identity_scope(owner: str) -> tuple[str, str]:
 
 
 async def resume_once(aid: str) -> str:
+    """在并发槽保护下认领并执行一条审批；无槽位时不认领。"""
+    try:
+        rec = await asyncio.to_thread(
+            approval._query_one,
+            "SELECT aid, user_id FROM approvals WHERE aid = ?", (aid,))
+    except Exception as exc:
+        logger.info("[approval-worker] 审批 %s 查询失败，稍后重试（%s）",
+                    aid, type(exc).__name__)
+        return "skipped"
+    if not rec:
+        return "skipped"
+    owner = rec.get("user_id") or "anonymous"
+    slot_lease = limits.SlotLease(owner, f"apr-{aid}")
+    try:
+        await slot_lease.__aenter__()
+    except (limits.ConcurrencyLimit, db.DatabaseUnavailable) as e:
+        logger.info("[approval-worker] 审批 %s 未获得并发槽（%s）",
+                    aid, type(e).__name__)
+        return "skipped"
+    try:
+        return await _resume_once_claimed(aid)
+    finally:
+        await slot_lease.__aexit__(None, None, None)
+
+
+async def _resume_once_claimed(aid: str) -> str:
     """认领并执行一条审批。返回 "done" / "failed" / "skipped"。"""
     if not await asyncio.to_thread(approval.claim_for_resume, aid):
         return "skipped"

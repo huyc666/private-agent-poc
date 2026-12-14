@@ -192,10 +192,10 @@ def test_ac8_sqlite_to_postgres_migration_roundtrip(tmp_path):
 
 
 def test_ac13_migration_sources_cover_all_pg_tables():
-    """AC13：迁移来源映射必须覆盖全部 19 张 PG 业务表。"""
+    """AC13：迁移来源映射必须覆盖全部 21 张 PG 业务表。"""
     from tools import migrate_db
     assert set(migrate_db.TABLE_SOURCES) == set(db.PG_TABLES)
-    assert len(db.PG_TABLES) == 19
+    assert len(db.PG_TABLES) == 21
     for table in LATE_STATE_TABLES:
         assert migrate_db.TABLE_SOURCES[table] == "state"
 

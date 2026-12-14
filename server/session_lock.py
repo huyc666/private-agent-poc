@@ -20,6 +20,8 @@ import threading
 import time
 from pathlib import Path
 
+import anyio
+
 from . import config, db
 
 logger = logging.getLogger(__name__)
@@ -174,12 +176,13 @@ class SessionLease:
         if self._hb is not None:
             self._hb.cancel()
         if self.acquired:
-            try:
-                await asyncio.to_thread(
-                    release, self.session_id, self.owner)
-            except Exception as e:
-                # 断库时释放失败不再反向破坏本轮收尾；租约按 TTL 自然过期。
-                logger.warning(
-                    f"[session_lock] 租约释放失败（等待过期）: "
-                    f"{self.session_id}: {e}")
+            with anyio.CancelScope(shield=True):
+                try:
+                    await asyncio.to_thread(
+                        release, self.session_id, self.owner)
+                except Exception as e:
+                    # 断库时释放失败不再反向破坏本轮收尾；租约按 TTL 自然过期。
+                    logger.warning(
+                        f"[session_lock] 租约释放失败（等待过期）: "
+                        f"{self.session_id}: {e}")
             self.acquired = False

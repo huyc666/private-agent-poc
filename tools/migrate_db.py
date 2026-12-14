@@ -20,13 +20,17 @@ STATE_TABLES = (
     "workflow_schedules", "workflow_trigger_attempts", "disabled_packs",
     "user_memories", "session_notifications", "context_summaries",
     "cluster_instances", "cluster_leases",
+    "api_rate_limits", "concurrency_slots",
 )
 USAGE_TABLES = ("usage_records", "run_records")
 TABLE_SOURCES = {table: "state" for table in STATE_TABLES}
 TABLE_SOURCES.update({table: "usage" for table in USAGE_TABLES})
 OPTIONAL_TABLES = frozenset({
     "user_memories", "session_notifications", "context_summaries"})
-TRANSIENT_TABLES = frozenset({"cluster_instances", "cluster_leases"})
+TRANSIENT_TABLES = frozenset({
+    "cluster_instances", "cluster_leases",
+    "api_rate_limits", "concurrency_slots",
+})
 IDENTITY_TABLES = ("messages", "audit_log", "usage_records")
 COPY_BATCH_SIZE = 500
 

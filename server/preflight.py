@@ -699,6 +699,21 @@ def _check_paths_data(network: bool) -> dict:
                  "、".join(str(d) for d in sorted(targets)))
 
 
+def _check_capacity_model_prices(network: bool) -> dict:
+    from . import usage
+
+    user_quota = float(config.USER_COST_QUOTA_24H or 0)
+    global_quota = float(config.GLOBAL_COST_QUOTA_24H or 0)
+    if user_quota <= 0 and global_quota <= 0:
+        return _skip("capacity.model_prices", "容量", "fail", "未启用费用配额")
+    if config.MODEL_NAME in usage._PRICES:
+        return _pass("capacity.model_prices", "容量", "fail",
+                     "当前模型已配置单价")
+    return _fail("capacity.model_prices", "容量", "费用配额已启用但当前模型无单价",
+                 f"MODEL_NAME={config.MODEL_NAME}",
+                 "在 MODEL_PRICES 中补充当前模型单价，或关闭费用配额")
+
+
 # id → (分组, 级别, 函数)。级别只用于渲染，实际状态由函数返回。
 CHECKS = [
     ("llm.mock", "模型", "fail", _check_llm_mock),
@@ -739,6 +754,7 @@ CHECKS = [
     ("logs.dir_writable", "日志", "fail", _check_logs_dir_writable),
     ("logs.retention", "日志", "warn", _check_logs_retention),
     ("paths.data", "存储", "fail", _check_paths_data),
+    ("capacity.model_prices", "容量", "fail", _check_capacity_model_prices),
 ]
 
 CHECK_IDS = tuple(c[0] for c in CHECKS)

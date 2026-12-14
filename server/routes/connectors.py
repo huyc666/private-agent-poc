@@ -59,7 +59,9 @@ async def inbound(name: str, request: Request) -> Any:
     if not text:
         return JSONResponse({"error": "text required"}, status_code=400)
     result = await connectors.deliver_inbound(
-        name, text[:4000], session_id=str(data.get("session_id") or ""),
+        name, text, session_id=str(data.get("session_id") or ""),
         user=str(data.get("user") or ""))
-    status = 200 if result.get("status") in ("ok", "approval_pending") else 400
+    status = result.get("http_status")
+    if status is None:
+        status = 200 if result.get("status") in ("ok", "approval_pending") else 400
     return JSONResponse(result, status_code=status)

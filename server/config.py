@@ -15,6 +15,22 @@ logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+
+def _env_num(name: str, default, cast, *, minimum=None, zero_ok=True):
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        val = cast(raw)
+    except (TypeError, ValueError):
+        logger.warning("[config] %s 非法，回退默认值 %s", name, default)
+        return default
+    if (minimum is not None and val < minimum) or (not zero_ok and val == 0):
+        logger.warning("[config] %s 越界，回退默认值 %s", name, default)
+        return default
+    return val
+
+
 # ---- LLM ----
 # 直连 vLLM：LLM_BASE_URL=http://<GPU机器>:8000/v1, LLM_API_KEY=EMPTY
 # 走 LiteLLM 网关（生产推荐，限流/审计/fallback）：LLM_BASE_URL=http://127.0.0.1:4000/v1,
@@ -32,6 +48,15 @@ READINESS_TOTAL_TIMEOUT = float(
     os.environ.get("READINESS_TOTAL_TIMEOUT", "5.0"))
 TEMPERATURE = float(os.environ.get("TEMPERATURE", "0.7"))
 MAX_TOKENS = int(os.environ.get("MAX_TOKENS", "2048"))
+# v0.67 容量治理：单次模型请求超时/重试、消息长度、整轮墙钟。
+LLM_REQUEST_TIMEOUT = _env_num(
+    "LLM_REQUEST_TIMEOUT", 60.0, float, minimum=0.001)
+LLM_MAX_RETRIES = _env_num(
+    "LLM_MAX_RETRIES", 2, int, minimum=0)
+CHAT_MAX_MESSAGE_CHARS = _env_num(
+    "CHAT_MAX_MESSAGE_CHARS", 8000, int, minimum=1)
+CHAT_TURN_TIMEOUT = _env_num(
+    "CHAT_TURN_TIMEOUT", 300.0, float, minimum=0.001)
 # 草稿生成默认关闭推理：DeepSeek 推理 token 会挤占 YAML 正文预算；
 # 非 DeepSeek 模型默认不传该字段，避免不兼容网关拒绝未知参数。
 DRAFT_REASONING_EFFORT = os.environ.get(
@@ -310,6 +335,20 @@ USAGE_DATABASE_URL = os.environ.get("USAGE_DATABASE_URL", "")
 # 模型单价（元/百万 tokens）：JSON {"模型名": {"input": 输入单价, "output": 输出单价}}。
 # 落账时按当时单价折算金额并固化；缺单价模型仅记 token 不折算；自建 vLLM 可配 0。
 MODEL_PRICES = os.environ.get("MODEL_PRICES", "")
+# v0.67 费用配额（人民币元，滚动 24h 软上限；0 = 关闭）。
+USER_COST_QUOTA_24H = _env_num(
+    "USER_COST_QUOTA_24H", 0.0, float, minimum=0.0)
+GLOBAL_COST_QUOTA_24H = _env_num(
+    "GLOBAL_COST_QUOTA_24H", 0.0, float, minimum=0.0)
+
+# ---- 容量与限流（v0.67，PLAN 9.7）----
+# 每用户/IP 每分钟请求上限；0 = 显式关闭（启动告警一次）。
+API_RATE_LIMIT_PER_MINUTE = _env_num(
+    "API_RATE_LIMIT_PER_MINUTE", 120, int, minimum=0)
+CHAT_GLOBAL_CONCURRENCY = _env_num(
+    "CHAT_GLOBAL_CONCURRENCY", 8, int, minimum=1)
+CHAT_USER_CONCURRENCY = _env_num(
+    "CHAT_USER_CONCURRENCY", 2, int, minimum=1)
 
 # ---- 领域包（Domain Pack）：通用内核 + 可插拔领域能力 ----
 # 每个包是 packs/ 下的一个目录（pack.yaml + tools/ + skills/ + prompt.md），

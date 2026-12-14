@@ -431,7 +431,7 @@ async def deliver_inbound(name: str, text: str, session_id: str = "",
     复用 chat 端点的会话串行化与代际栅栏：session_lock + SessionLease +
     fence_value + append_fenced；审批中断立即终止（不自动批准）。
     """
-    from . import agent, session_lock
+    from . import agent, db, limits, session_lock
 
     conn = get(name)
     if conn is None or not conn["enabled"]:
@@ -444,6 +444,13 @@ async def deliver_inbound(name: str, text: str, session_id: str = "",
     denied = _scope_denied(conn, role=role, department=department)
     if denied:
         return {"status": "error", "error": denied}
+    if len(text) > config.CHAT_MAX_MESSAGE_CHARS:
+        return {
+            "status": "error",
+            "error": "消息过长，请缩短后重试或使用文件上传",
+            "code": "message_too_long",
+            "http_status": 400,
+        }
 
     sid = session_id.strip()[:64] or \
         f"{inbound.get('session_prefix') or 'conn'}-{secrets.token_hex(6)}"
@@ -452,6 +459,52 @@ async def deliver_inbound(name: str, text: str, session_id: str = "",
     owner = f"connector:{name}"
     if user.strip():
         owner = f"{owner}:{user.strip()}"[:64]
+    try:
+        await asyncio.to_thread(limits.check_quota, owner)
+    except limits.QuotaExceeded:
+        return {
+            "status": "error",
+            "error": "费用配额已用尽，请联系管理员",
+            "code": "quota_exceeded",
+            "http_status": 429,
+        }
+    except db.DatabaseUnavailable:
+        return {
+            "status": "error",
+            "error": "service_unavailable",
+            "code": "service_unavailable",
+            "http_status": 503,
+        }
+    run_id = f"conn-{secrets.token_hex(6)}"
+    slot_lease = limits.SlotLease(owner, run_id)
+    try:
+        await slot_lease.__aenter__()
+    except limits.ConcurrencyLimit:
+        return {
+            "status": "error",
+            "error": "当前请求过多，请稍后重试",
+            "code": "concurrency_limit",
+            "http_status": 429,
+        }
+    except db.DatabaseUnavailable:
+        return {
+            "status": "error",
+            "error": "service_unavailable",
+            "code": "service_unavailable",
+            "http_status": 503,
+        }
+    try:
+        return await _deliver_inbound_with_slot(
+            name, conn, text, sid, owner, role, department, run_id)
+    finally:
+        await slot_lease.__aexit__(None, None, None)
+
+
+async def _deliver_inbound_with_slot(
+        name: str, conn: dict, text: str, sid: str, owner: str, role: str,
+        department: str, run_id: str) -> dict:
+    from . import agent, session_lock
+
     verdict = sessions.register_session(sid, owner)
     if verdict == "deleted":
         return {"status": "error", "error": "会话已删除"}
@@ -462,7 +515,6 @@ async def deliver_inbound(name: str, text: str, session_id: str = "",
 
     identity = usage.Identity(username=owner, role=role,
                               department=department, auth_source="connector")
-    run_id = f"conn-{secrets.token_hex(6)}"
     collected: list[str] = []
     approval_id = ""
     status = "ok"
