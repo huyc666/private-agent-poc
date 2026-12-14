@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from server import (agent, approval, approval_worker, audit, auth, config, db,
                     connectors, custom_tools, errorlog, file_assets, instance,
-                    limits, memories, packs, readiness, telemetry)
+                    limits, memories, pack_market, packs, readiness, telemetry)
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
@@ -111,6 +111,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                        "pap_token Cookie 未带 Secure，HTTP 明文链路上凭据有窃取风险。"
                        "生产 HTTPS 部署（含反向代理终止 TLS 的场景）请在 .env 设置"
                        " AUTH_COOKIE_SECURE=true；仅本地 HTTP 开发可忽略本告警。")
+    if (getattr(config, "PACK_MARKET_ALLOW_INSECURE_HTTP", False)
+            and pack_market.remote_index_uses_insecure_http()):
+        logger.warning(
+            "[pack_market] WARNING: PACK_MARKET_ALLOW_INSECURE_HTTP=true 且"
+            " PACK_MARKET_REMOTE_INDEX_URL 使用明文 http——索引与同源包下载"
+            "链路可被监听/篡改（仍受 sha256、签名与审批保护）。生产环境请"
+            "改用 https，仅内网兼容场景可忽略本告警。")
     if config.CONNECTORS_ENABLED:
         try:
             conns = await asyncio.to_thread(connectors.list_connectors)

@@ -147,8 +147,25 @@ def invalidate_index_cache() -> None:
 
 def _check_scheme(url: str) -> None:
     scheme = urlsplit(url).scheme.lower()
-    if scheme not in ("http", "https"):
-        raise ValueError(f"远端索引仅支持 http/https，拒绝 scheme: {scheme!r}")
+    if scheme == "https":
+        return
+    if scheme == "http":
+        if not getattr(config, "PACK_MARKET_ALLOW_INSECURE_HTTP", False):
+            raise ValueError(
+                "远端索引默认仅支持 https，已拒绝明文 http；"
+                "如确需内网 HTTP，请显式设置 "
+                "PACK_MARKET_ALLOW_INSECURE_HTTP=true")
+        logger.warning(
+            "远端索引使用明文 HTTP（PACK_MARKET_ALLOW_INSECURE_HTTP=true）: %s",
+            url)
+        return
+    raise ValueError(f"远端索引仅支持 https，拒绝 scheme: {scheme!r}")
+
+
+def remote_index_uses_insecure_http() -> bool:
+    remote = (
+        getattr(config, "PACK_MARKET_REMOTE_INDEX_URL", "") or "").strip()
+    return bool(remote) and urlsplit(remote).scheme.lower() == "http"
 
 
 def _same_origin(index_url: str, zip_url: str) -> bool:

@@ -368,8 +368,11 @@ PACK_SIGNING_KEY = os.environ.get("PACK_SIGNING_KEY", "")
 PACK_MARKET_INDEX_DIR = os.environ.get(
     "PACK_MARKET_INDEX_DIR", str(_DATA_DIR / "packs_market"))
 # 远端索引 JSON 地址；留空 = 仅用内置索引。配置后安装工具优先消费远端，
-# 不可达/解析失败明确报错不回退（fail-closed）。仅 http/https。
+# 不可达/解析失败明确报错不回退（fail-closed）。默认仅 https。
 PACK_MARKET_REMOTE_INDEX_URL = os.environ.get("PACK_MARKET_REMOTE_INDEX_URL", "")
+# 兼容只提供明文 HTTP 的内网分发站：默认 false；显式开启后启动告警。
+PACK_MARKET_ALLOW_INSECURE_HTTP = os.environ.get(
+    "PACK_MARKET_ALLOW_INSECURE_HTTP", "false").lower() in ("1", "true", "yes")
 
 # ---- 企业连接器（7.1）----
 # 注册表目录：每个 *.json 描述一个连接器（type=http 出站 REST / type=mcp

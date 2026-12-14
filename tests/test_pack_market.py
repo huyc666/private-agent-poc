@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import io
 import json
+import logging
 import stat
 import zipfile
 
@@ -68,6 +69,8 @@ def market_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PACK_MARKET_INDEX_DIR", index_dir,
                         raising=False)
     monkeypatch.setattr(config, "PACK_MARKET_REMOTE_INDEX_URL", "",
+                        raising=False)
+    monkeypatch.setattr(config, "PACK_MARKET_ALLOW_INSECURE_HTTP", False,
                         raising=False)
     monkeypatch.setattr(config, "PACK_SIGNING_KEY", "", raising=False)
     monkeypatch.setattr(config, "PACKS_DIR", tmp_path / "packs")
@@ -257,7 +260,7 @@ def test_ac6_unreachable_remote_fail_closed(market_env, login_as,
                                             patch_interrupt, monkeypatch):
     """远端不可达 → 明确报错，不静默回退内置索引。"""
     monkeypatch.setattr(config, "PACK_MARKET_REMOTE_INDEX_URL",
-                        "http://127.0.0.1:1/index.json")
+                        "https://127.0.0.1:1/index.json")
     pack_dir = _mk_pack_dir(config.PACKS_DIR.parent / "src", "local-ops")
     _publish(market_env, _zip_pack(pack_dir, "local-ops"), "local-ops",
              "1.0.0")
@@ -389,3 +392,125 @@ def test_index_cache_invalidation_on_publish(market_env):
     _publish(market_env, _zip_pack(pack_dir2, "c2"), "c2", "1.0.0")
     second = pack_market.scan_index()
     assert {e["name"] for e in second} == {"c1", "c2"}
+
+
+# v0.70：远端索引 https-only
+
+class _FakeResponse:
+    def __init__(self, body: bytes):
+        self._body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            return self._body
+        out, self._body = self._body[:size], self._body[size:]
+        return out
+
+
+def _remote_index_body(zip_field: str) -> bytes:
+    return json.dumps({"packages": [{
+        "name": "remote-ops",
+        "version": "1.0.0",
+        "description": "远端包",
+        "zip": zip_field,
+        "sha256": "0" * 64,
+        "size": 1,
+    }]}).encode("utf-8")
+
+
+def test_v070_http_remote_rejected_by_default(market_env, monkeypatch):
+    """默认拒绝 HTTP，且 scheme 检查发生在任何网络访问之前。"""
+    from server import pack_market
+
+    monkeypatch.setattr(config, "PACK_MARKET_REMOTE_INDEX_URL",
+                        "http://example.invalid/index.json")
+
+    def _must_not_fetch(*args, **kwargs):
+        raise AssertionError("HTTP 索引不应发起网络请求")
+
+    monkeypatch.setattr(pack_market, "urlopen", _must_not_fetch)
+    with pytest.raises(ValueError) as exc:
+        pack_market.get_packages()
+    message = str(exc.value)
+    assert "仅支持 https" in message
+    assert "PACK_MARKET_ALLOW_INSECURE_HTTP" in message
+
+
+def test_v070_https_remote_allowed_by_default(market_env, monkeypatch):
+    """默认配置下 HTTPS 索引与同源 HTTPS zip 正常解析。"""
+    from server import pack_market
+
+    body = _remote_index_body("remote-ops-1.0.0.zip")
+    seen = []
+
+    def _fake_urlopen(url, timeout):
+        seen.append(url)
+        return _FakeResponse(body)
+
+    monkeypatch.setattr(pack_market, "urlopen", _fake_urlopen)
+    packages = pack_market._fetch_remote_index(
+        "https://packs.example.invalid/index.json")
+    assert packages[0]["zip_url"] == (
+        "https://packs.example.invalid/remote-ops-1.0.0.zip")
+    assert seen == ["https://packs.example.invalid/index.json"]
+
+
+def test_v070_http_opt_in_allows_same_origin_only(market_env, monkeypatch):
+    """显式 opt-in 后允许 HTTP，但不同源 zip 仍被跳过。"""
+    from server import pack_market
+
+    monkeypatch.setattr(config, "PACK_MARKET_ALLOW_INSECURE_HTTP", True)
+    seen = []
+
+    def _fake_urlopen(url, timeout):
+        seen.append(url)
+        return _FakeResponse(json.dumps({"packages": [
+            {"name": "ok", "version": "1.0.0", "zip": "ok.1.0.0.zip",
+             "sha256": "0" * 64},
+            {"name": "cross", "version": "1.0.0",
+             "zip": "http://evil.example.invalid/cross.zip",
+             "sha256": "0" * 64},
+        ]}).encode("utf-8"))
+
+    monkeypatch.setattr(pack_market, "urlopen", _fake_urlopen)
+    packages = pack_market._fetch_remote_index(
+        "http://packs.internal.invalid/index.json")
+    assert [p["name"] for p in packages] == ["ok"]
+    assert packages[0]["zip_url"] == (
+        "http://packs.internal.invalid/ok.1.0.0.zip")
+    assert seen == ["http://packs.internal.invalid/index.json"]
+
+
+def test_v070_startup_warns_when_http_opt_in(client_factory, monkeypatch,
+                                             caplog):
+    """显式 opt-in + HTTP 索引 → 启动 WARNING。"""
+    monkeypatch.setattr(config, "PACK_MARKET_REMOTE_INDEX_URL",
+                        "http://packs.internal.invalid/index.json")
+    monkeypatch.setattr(config, "PACK_MARKET_ALLOW_INSECURE_HTTP", True)
+    with caplog.at_level(logging.WARNING, logger="server.main"):
+        with client_factory():
+            pass
+    assert any("PACK_MARKET_ALLOW_INSECURE_HTTP" in r.message
+               and "http" in r.message.lower() for r in caplog.records)
+
+
+@pytest.mark.parametrize("remote,allow", [
+    ("https://packs.example.invalid/index.json", True),
+    ("http://packs.internal.invalid/index.json", False),
+])
+def test_v070_no_opt_in_warning_without_insecure_http(
+        client_factory, monkeypatch, caplog, remote, allow):
+    """HTTPS，或未 opt-in 的 HTTP，不输出 opt-in 启动告警。"""
+    monkeypatch.setattr(config, "PACK_MARKET_REMOTE_INDEX_URL", remote)
+    monkeypatch.setattr(config, "PACK_MARKET_ALLOW_INSECURE_HTTP", allow)
+    with caplog.at_level(logging.WARNING, logger="server.main"):
+        with client_factory():
+            pass
+    assert not any("PACK_MARKET_ALLOW_INSECURE_HTTP" in r.message
+                   for r in caplog.records)

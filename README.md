@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.69**（2026-12-14）
+**版本：v0.70**（2026-12-14）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -236,7 +236,7 @@ pack.yaml 完整字段：
 
 - 一条命令发布：`python tools/pack_market_publish.py <包名>`——验签通过才允许进索引（强制模式下未签名的包发不出去）
 - 产物为 `<name>-<version>.zip` + sha256 旁车，存放在 `PACK_MARKET_INDEX_DIR`（默认 `./data/packs_market`），与运行时 `packs/` 物理隔离
-- 可对接组织内网已有的包分发站：配置 `PACK_MARKET_REMOTE_INDEX_URL` 指向远端索引 URL 即可（fail-closed：远端不可达明确报错，不静默回退）
+- 可对接组织内网已有的包分发站：配置 `PACK_MARKET_REMOTE_INDEX_URL` 指向远端索引 URL 即可（默认仅 HTTPS；fail-closed：远端不可达明确报错，不静默回退）
 
 多重校验链（每一环都可独立拦截）：
 
@@ -369,7 +369,8 @@ MODEL_NAME=deepseek-chat        # 或 deepseek-reasoner（R1 推理模型）
 | `ENABLED_PACKS` | 空（全部加载） | 包名白名单（逗号分隔），重启后以它为准 |
 | `PACK_SIGNING_KEY` | 空（开放模式） | 配置后进入强制模式：未签名/篡改整包不加载（v0.13.0） |
 | `PACK_MARKET_INDEX_DIR` | `./data/packs_market` | 包市场内置索引目录（zip + sha256 旁车，与 packs/ 物理分离）（7.3） |
-| `PACK_MARKET_REMOTE_INDEX_URL` | 空（仅内置） | 包市场远端索引 JSON 地址；配置后安装工具优先消费远端，不可达/解析失败明确报错不回退（fail-closed）；仅 http/https（7.3） |
+| `PACK_MARKET_REMOTE_INDEX_URL` | 空（仅内置） | 包市场远端索引 JSON 地址；配置后安装工具优先消费远端，不可达/解析失败明确报错不回退（fail-closed）；默认仅 HTTPS（v0.70） |
+| `PACK_MARKET_ALLOW_INSECURE_HTTP` | `false` | 仅内网 HTTP 分发站兼容开关；开启后允许 HTTP 索引及同源 zip，启动时输出 WARNING（v0.70） |
 | `CONNECTORS_ENABLED` | `true` | 企业连接器总开关（7.1）；false 时忽略注册表 |
 | `CONNECTORS_DIR` | `./connectors` | 连接器注册表目录（一连接器一 JSON） |
 | `CONNECTOR_INBOUND_WINDOW` | `300` | 入站签名时间窗（秒），超出即拒 |
@@ -587,6 +588,7 @@ docs/PLAN.md。
 
 ## 版本记录
 
+- **v0.70**：包市场远端索引 https-only 收紧（spec：docs/specs/pack-market-https-v0.70.md）——`PACK_MARKET_REMOTE_INDEX_URL` 默认只允许 https，明文 http 在任何网络请求前拒绝；新增 `PACK_MARKET_ALLOW_INSECURE_HTTP`（默认 false），仅显式开启时兼容内网 HTTP 索引与同源 zip，并在服务启动时输出明确 WARNING；同源校验、sha256、包签名与审批语义保持不变。新增默认拒绝、HTTPS 解析、HTTP opt-in 同源约束及启动告警/不告警用例；定向回归 **51 passed**，全量 **2219 passed / 32 skipped**。
 - **v0.69**：auth 模块拆分与登录锁收窄（spec：docs/specs/auth-module-governance-v0.69.md）——`server/auth.py` 拆为 `server/auth/` 包（schema/users/tokens/directory/identity/login 六个子模块），旧导入路径保留为薄 facade 并转发 monkeypatch，`importlib.reload(auth)` 仍刷新代理白名单；登录失败限流、用户表写入按操作粒度使用短时锁，建连与 PBKDF2（20 万次迭代）移出锁外，不同用户并发登录不再串行；新增包边界、facade、锁外执行与并发登录/计数验收测试，HTTP API、配置默认值、表结构与登录语义均无变更；全量 **2213 passed / 32 skipped**。
 
 - **v0.68**：高复杂度模块治理（spec：docs/specs/module-governance-v0.68.md）——`server/orchestration.py`、`server/schedulers.py`、`server/agent.py` 按职责拆为子模块包（orchestration 9 个、schedulers 5 个、agent 4 个子模块），旧导入路径保留为薄 facade 并转发 monkeypatch，既有测试替换点继续生效；循环依赖显式消除（连接器入站对话迁到 `server/inbound_chat.py`，`connectors.py` 不再导入 `agent`）。前端 `web/index.html`/`web/console.html` 收敛为页面壳，CSS/JS 迁到 `web/assets/chat/`（7 个 JS + chat.css）与 `web/assets/console/`（7 个 JS + console.css），`server/main.py` 新增白名单 `GET /assets/{path}` 静态路由（拒 `..`/反斜杠/NUL/未知后缀/符号链接逃逸，`Cache-Control: no-store`）。新增模块边界契约测试，HTTP API、SSE 事件、配置默认值、DB schema 与前端 DOM 均无行为变更；全量 **2206 passed / 32 skipped**。

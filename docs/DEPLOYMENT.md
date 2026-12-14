@@ -654,7 +654,10 @@ CSV 导出；普通用户只返回本人数据，部门端点对普通用户 403
 （`install_pack_from_market`），审批通过后自动落盘生效。索引目录
 `PACK_MARKET_INDEX_DIR`（默认 `./data/packs_market`，zip + sha256 旁车）
 与 `packs/` 物理分离；可选远端索引 `PACK_MARKET_REMOTE_INDEX_URL`
-（fail-closed 不回退，仅 http/https，条目 zip 地址强制与索引同源）。
+（fail-closed 不回退，默认仅 https，条目 zip 地址强制与索引同源）。
+仅当内网分发站只提供 HTTP 时，显式设置
+`PACK_MARKET_ALLOW_INSECURE_HTTP=true` 兼容，启动日志会输出明文链路
+WARNING；仍保留 sha256、包签名与人工审批校验。
 包分两类：**平台包**（pack.yaml 标 `platform: true`，v0.12.0 起）承载跨领域
 通用基础能力（如 `core-utils` 的时间/计算），始终启用、对话中不可禁用，
 先于领域包加载；**领域包**承载业务专业能力，可对话式管理。

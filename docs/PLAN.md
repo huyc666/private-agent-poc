@@ -130,7 +130,7 @@ P1 为生产化必做项，P2 为持续治理项。每项开工均走 spec-first
 | # | 优先级 | 事项 | 整改内容 | 依赖 | 规模 | 验收标准 |
 |---|---|---|---|---|---|---|
 | 10.1 | **31** ✅（v0.69 已交付） | auth 模块拆分与登录锁收窄 | `server/auth.py`（35KB）拆为 `auth/` 子模块包（用户管理/令牌/登录限流/LDAP/身份解析），facade 保持兼容；全局 `threading.Lock` 按操作粒度收窄，本地校验段的建连与 PBKDF2 移出锁内，消除高并发登录串行点 | 无 | L | 锁内不再含建连与 PBKDF2；并发登录压测不再串行；全量回归通过且模块边界测试覆盖新包 |
-| 10.2 | **32** | 包市场 https-only 收紧 | `server/pack_market.py` 远端索引 scheme 白名单收紧为 https（内网 http 需求经显式配置项 opt-in 并告警），签名校验语义不变 | 无 | S | http 索引默认拒绝；显式 opt-in 时启动告警；既有签名校验回归通过 |
+| 10.2 | **32** ✅（v0.70 已交付） | 包市场 https-only 收紧 | `server/pack_market.py` 远端索引 scheme 白名单收紧为 https（内网 http 需求经显式配置项 opt-in 并告警），签名校验语义不变 | 无 | S | http 索引默认拒绝；显式 opt-in 时启动告警；既有签名校验回归通过 |
 | 10.3 | **33** | 部署组合启动告警 | lifespan 启动 WARNING 补两项组合检查（对齐 Cookie Secure 告警惯例）：① `STATE_BACKEND=sqlite` 且检测到多实例登记；② LDAP 启用但非 ldaps 或 `LDAP_TLS_VALIDATE=false`（生产模式）；另将 FencedCheckpointer 多节点 TOCTOU 窗口写入相关 spec 的已知限制节 | 无 | S | 两类组合触发时启动日志有明确 WARNING；单实例 SQLite/纯本地 LDAP 开发不告警；spec 已记录 TOCTOU 窗口 |
 | 10.4 | **34** | pack_draft/packs 模块治理 | `server/pack_draft.py`（111KB）与 `server/packs.py`（67KB）按职责拆子模块包 + facade，补边界测试；不夹带行为变更 | 10.1 | L | 边界清晰、facade 兼容；全量回归通过；模块边界测试覆盖 |
 | 10.5 | **35** | SHA-1 指纹替换 | `server/pack_draft.py:255` 内容指纹改 sha256 截断并注明非安全用途 | 无 | S | 指纹算法替换且注释明确；相关回归通过 |

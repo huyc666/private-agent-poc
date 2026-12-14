@@ -97,6 +97,8 @@ def isolated_env(tmp_path, monkeypatch):
                         tmp_path / "packs_market", raising=False)
     monkeypatch.setattr(config, "PACK_MARKET_REMOTE_INDEX_URL", "",
                         raising=False)
+    monkeypatch.setattr(config, "PACK_MARKET_ALLOW_INSECURE_HTTP", False,
+                        raising=False)
     # 7.1 企业连接器注册表目录（默认指仓库 connectors/，必须逐测试隔离，
     # 否则仓库里的示例连接器会串进无关用例）
     monkeypatch.setattr(config, "CONNECTORS_DIR",
