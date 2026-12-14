@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.65.0**（2026-12-14）
+**版本：v0.66.0**（2026-12-14）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -127,11 +127,11 @@ agent-poc/
 管理员与审批角色创建的仍是通用工具（全员可见），通用工具的创建与删除照旧走审批门。
 
 **执行隔离**（`CUSTOM_TOOLS_EXEC=auto|sandbox|local`，默认 `auto`）：
-配置了 `SANDBOX_URL` 且沙箱可达时，自定义工具**不在 Agent 主进程执行**——
-主进程只用 ast 静态提取函数签名（零代码执行），实际调用通过沙箱服务的
-`/run_tool` 端点在隔离子进程中运行（容器内只读挂载 `custom_tools/`，
-CPU/内存/进程数限额）。沙箱宕机时 auto 模式自动回退本地执行，恢复后自动切回；
-显式设置 `sandbox` 而沙箱不可达则 fail-closed 不加载自定义工具。
+真实模型模式（`MOCK_LLM=false`）下仅允许 `sandbox` 执行：`auto`/`local` 会被归一为
+`sandbox` 并限频告警；自定义工具与启用中的知识库检索工具均在沙箱隔离环境运行，
+沙箱不可达时 fail-closed，不回退主进程。仅 Mock 开发模式允许 `local` / `auto` 回退本地，
+且 `SANDBOX_LOCAL_PACKS` 本地白名单默认空、真实模式不生效。`SANDBOX_URL` 未配置时仍
+fail-closed 拒绝执行。
 
 ## 领域包架构（Domain Pack）
 
@@ -370,6 +370,10 @@ MODEL_NAME=deepseek-chat        # 或 deepseek-reasoner（R1 推理模型）
 | `CONNECTOR_MAX_BYTES` | `65536` | 入站请求体上限（字节） |
 | `SANDBOX_URL` | 空（拒绝执行） | 沙箱服务地址；未配置时 `run_python_code` fail-closed |
 | `SANDBOX_AUTH_TOKEN` | 空 | Agent↔沙箱共享令牌（`X-Sandbox-Token`，v0.17.1）；沙箱侧未配置令牌时默认拒绝执行，仅 `SANDBOX_OPEN_MODE=true` 显式放开（v0.17.4 F3） |
+| `CUSTOM_TOOLS_EXEC` | `auto` | `auto|sandbox|local`；v0.66 真实模型模式强制按 `sandbox` 执行 |
+| `SANDBOX_LOCAL_PACKS` | 空 | 仅 Mock 开发模式可用的本地白名单；v0.66 默认空，真实模式配置即 preflight fail |
+| `KB_COMMON_DIR` / `KB_HR_DIR` / `KB_FINANCE_DIR` | 包内默认 | v0.66 沙箱内知识库目录，compose 只读挂载 `../kb:/kb:ro` 后指向 `/kb/{common,hr,finance}` |
+| `EMBED_CACHE_DIR` / `HF_HUB_OFFLINE` | 沙箱镜像内 `/opt/fastembed-cache` / `1` | v0.66 沙箱预置 fastembed 模型并离线运行；构建参数 `SANDBOX_EMBED_MODEL`、`SANDBOX_HF_ENDPOINT` 可覆盖 |
 | `STATE_DB` | `./data/state.db` | 会话/审批/租约锁默认 SQLite 库（v0.13.0）；`STATE_BACKEND=postgres` 时不再使用 |
 | `USAGE_DB` | `./data/usage.db` | 用量计量 SQLite 库（v0.11.0） |
 | `STATE_BACKEND` / `STATE_DATABASE_URL` | `sqlite` / 空 | 业务状态库后端与连接串；`postgres` 时空 URL 回退 `DATABASE_URL`，连接失败不回退 SQLite（v0.18.0） |
@@ -572,6 +576,8 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 AD/LDAP 直连（7.2）。后续功能缺口盘点与执行优先级见 docs/PLAN.md。
 
 ## 版本记录
+
+- **v0.66.0**：沙箱与部署安全门禁（spec：docs/specs/sandbox-deployment-gates-v0.66.md）——真实模型模式仅允许沙箱执行，`CUSTOM_TOOLS_EXEC=auto/local` 归一为 `sandbox` 并限频告警，沙箱不可达时 fail-closed；`SANDBOX_LOCAL_PACKS` 默认空且真实模式不生效；三个 KB 包 manifest 声明 `numpy`/`fastembed`，沙箱基础依赖锁定 `numpy==2.5.4`、`fastembed==0.9.1`、`onnxruntime==1.32.0`。preflight 新增 `sandbox.local_exec`、`sandbox.local_packs`、`sandbox.kb_deps`，空网关 master key 与云端模型/任意网关 fallback 均 fail；签名与 Secure Cookie 检查保留。沙箱镜像构建期预热 fastembed 模型到 `/opt/fastembed-cache`（失败仅 WARNING），运行期离线并使用只读挂载的 KB 目录；compose 同步注入目录与缓存变量。验收 S1–S16 全部通过：真实沙箱内 `/modules` 依赖齐全、三个 KB 工具检索成功、HTTP/HTTPS 出网封锁、错误令牌 401、包篡改 preflight fail；全量 **2175 passed / 31 skipped**。
 
 - **v0.65.0**：liveness/readiness 与流量治理（spec：docs/specs/health-readiness-v0.65.md）——新增免认证轻量 `GET /api/liveness`，不查 DB、文件、模型或沙箱；`GET /api/readiness` 改为按部署形态并发检查 8 项：`state_db`、`usage_db`、`checkpointer`、`file_assets`、`model`、`sandbox`、`scheduler`、`approval_worker`，每项只返回 `required` 与 `ok/unavailable/disabled`，任一必检项失败返回 503，探针响应不泄露 URL、路径、模型名或异常。Mock 模式不要求模型、`CHECKPOINTER=memory` 不要求 Postgres、本地沙箱不要求沙箱服务、`SCHEDULER_ENABLED=false` 不要求调度 worker；`WEB_CONCURRENCY>1` 且开启调度时 fail-closed 503。新增 `READINESS_CHECK_TIMEOUT=2.0`、`READINESS_TOTAL_TIMEOUT=5.0`、`LLM_READINESS_URL`；可选观测服务不进入 checks。新增 `docs/HEALTH_READINESS.md` 负载均衡探针契约与故障演练步骤。自动化 S1–S13、S15 通过，全量 **2165 passed / 30 skipped**；S14 两节点共享 PG + LB 真实演练通过。
 
