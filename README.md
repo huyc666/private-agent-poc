@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.66.0**（2026-12-14）
+**版本：v0.67.0**（2026-12-14）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -345,6 +345,14 @@ MODEL_NAME=deepseek-chat        # 或 deepseek-reasoner（R1 推理模型）
 | `READINESS_CHECK_TIMEOUT` | `2.0` | v0.65 readiness 单项探测超时（秒） |
 | `READINESS_TOTAL_TIMEOUT` | `5.0` | v0.65 readiness 总超时（秒） |
 | `TEMPERATURE` / `MAX_TOKENS` | `0.7` / `2048` | 采样参数 |
+| `CHAT_MAX_MESSAGE_CHARS` | `8000` | v0.67 单条消息 Unicode 码点上限；超限 `/api/chat` 返回 `413 message_too_long` |
+| `LLM_REQUEST_TIMEOUT` | `60.0` | v0.67 单次模型请求超时（秒） |
+| `LLM_MAX_RETRIES` | `2` | v0.67 SDK 瞬态错误最大重试次数 |
+| `CHAT_TURN_TIMEOUT` | `300.0` | v0.67 单轮对话墙钟预算（秒）；超时 SSE `turn_timeout`，run 状态 `timeout` |
+| `API_RATE_LIMIT_PER_MINUTE` | `120` | v0.67 每用户/IP 固定 60s 窗口 `/api/*` 限流；`0` 关闭，探针端点豁免 |
+| `CHAT_GLOBAL_CONCURRENCY` | `8` | v0.67 对话全局并发槽上限（HTTP/连接器入站/审批续跑共用） |
+| `CHAT_USER_CONCURRENCY` | `2` | v0.67 单用户并发槽上限 |
+| `USER_COST_QUOTA_24H` / `GLOBAL_COST_QUOTA_24H` | `0` / `0` | v0.67 滚动 24h 费用配额（元，0 关闭）；启用前需 `MODEL_PRICES` 含 `MODEL_NAME` |
 | `MCP_ENABLED` | `true` | 是否加载 MCP 工具服务 |
 | `TOOL_WORKSPACE` | 项目根目录 | `read_text_file` 的访问边界（防越权）；上传/产出文件按身份分域落 `uploads/<域>/`、`outputs/<域>/`（开放模式 shared/） |
 | `UPLOADS_DIR` | `<TOOL_WORKSPACE>/uploads` | v0.64 上传文件根目录；可指向 NFSv4.1+/SMB3 POSIX 共享挂载目录 |
@@ -577,6 +585,7 @@ AD/LDAP 直连（7.2）。后续功能缺口盘点与执行优先级见 docs/PLA
 
 ## 版本记录
 
+- **v0.67.0**：容量、超时与配额治理（spec：docs/specs/capacity-timeout-quota-v0.67.md）——新增 9 项容量配置与 `server/limits.py`；消息超长在写库前返回 `413 message_too_long`；`STATE.llm` 显式设置请求超时与重试；整轮对话墙钟超时取消底层流并记 run `timeout`，断连记 `cancelled` 并可靠释放租约/槽位；全 API `/api/*` 固定 60s 窗口限流（用户或 IP，`/api/liveness`、`/api/readiness` 豁免）；跨节点并发槽（全局/单用户，TTL 60s + 心跳 15s，Postgres 事务咨询锁防抢槽），HTTP 与连接器超限 `429 concurrency_limit`，审批 worker 无槽时 `skipped` 不认领；滚动 24h 费用配额默认关闭、启用后入口与每次模型调用前检查（`429 quota_exceeded` / SSE `quota_exceeded`）；preflight 新增 `capacity.model_prices`（现 39 项 / 12 组）；新增 `tools/capacity_probe.py` 压测脚本与 `idx_usage_ts` 索引。验收 S1–S16 全部通过；S14 压测 PASS（24 请求、吞吐 7.46 req/s、ok p50 1490.3ms / p95 1533.2ms、峰值 global=8 / user=2、残留槽位 0、loop lag p95 31.7ms）；全量 **2197 passed / 31 skipped**。
 - **v0.66.0**：沙箱与部署安全门禁（spec：docs/specs/sandbox-deployment-gates-v0.66.md）——真实模型模式仅允许沙箱执行，`CUSTOM_TOOLS_EXEC=auto/local` 归一为 `sandbox` 并限频告警，沙箱不可达时 fail-closed；`SANDBOX_LOCAL_PACKS` 默认空且真实模式不生效；三个 KB 包 manifest 声明 `numpy`/`fastembed`，沙箱基础依赖锁定 `numpy==2.5.4`、`fastembed==0.9.1`、`onnxruntime==1.32.0`。preflight 新增 `sandbox.local_exec`、`sandbox.local_packs`、`sandbox.kb_deps`，空网关 master key 与云端模型/任意网关 fallback 均 fail；签名与 Secure Cookie 检查保留。沙箱镜像构建期预热 fastembed 模型到 `/opt/fastembed-cache`（失败仅 WARNING），运行期离线并使用只读挂载的 KB 目录；compose 同步注入目录与缓存变量。验收 S1–S16 全部通过：真实沙箱内 `/modules` 依赖齐全、三个 KB 工具检索成功、HTTP/HTTPS 出网封锁、错误令牌 401、包篡改 preflight fail；全量 **2175 passed / 31 skipped**。
 
 - **v0.65.0**：liveness/readiness 与流量治理（spec：docs/specs/health-readiness-v0.65.md）——新增免认证轻量 `GET /api/liveness`，不查 DB、文件、模型或沙箱；`GET /api/readiness` 改为按部署形态并发检查 8 项：`state_db`、`usage_db`、`checkpointer`、`file_assets`、`model`、`sandbox`、`scheduler`、`approval_worker`，每项只返回 `required` 与 `ok/unavailable/disabled`，任一必检项失败返回 503，探针响应不泄露 URL、路径、模型名或异常。Mock 模式不要求模型、`CHECKPOINTER=memory` 不要求 Postgres、本地沙箱不要求沙箱服务、`SCHEDULER_ENABLED=false` 不要求调度 worker；`WEB_CONCURRENCY>1` 且开启调度时 fail-closed 503。新增 `READINESS_CHECK_TIMEOUT=2.0`、`READINESS_TOTAL_TIMEOUT=5.0`、`LLM_READINESS_URL`；可选观测服务不进入 checks。新增 `docs/HEALTH_READINESS.md` 负载均衡探针契约与故障演练步骤。自动化 S1–S13、S15 通过，全量 **2165 passed / 30 skipped**；S14 两节点共享 PG + LB 真实演练通过。
