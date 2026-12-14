@@ -5,7 +5,7 @@
 ## 1. 现状
 
 - 版本：**v0.68**（2026-12-14），高复杂度模块治理（PLAN 9.8）。
-- 分支：`local/domain-packs`，v0.68 待本地提交；该分支永不推送。
+- 分支：`local/domain-packs`，v0.68 已本地提交（`e1f4e07`）；该分支永不推送。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
 - 全量回归：**2206 passed / 32 skipped / 7 warnings**（650.02s），警告仅为
   ldap3 与 LangGraph 弃用提示。
@@ -58,8 +58,8 @@ Spec：`docs/specs/module-governance-v0.68.md`
 
 ## 4. 待办
 
-- v0.68 本地提交后（不推送 `local/domain-packs`），按既有约定将非敏感平台
-  改动 cherry-pick/同步到 `master` 再推送公开基线。
+- v0.68 已本地提交（`e1f4e07`），未推送 `local/domain-packs`。下一步按既有
+  约定将非敏感平台改动同步到 `master` 再推送公开基线。
 - 下一项按 `docs/PLAN.md` 继续推进。
 
 ## 5. 关键文件
