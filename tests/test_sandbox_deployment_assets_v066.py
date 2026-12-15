@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_sandbox_base_has_kb_dependencies():
     text = (ROOT / "sandbox" / "requirements.base.txt").read_text(
         encoding="utf-8")
-    for line in ("numpy==2.5.4", "fastembed==0.9.1",
+    for line in ("numpy==2.5.5", "fastembed==0.10.0",
                  "onnxruntime==1.32.0"):
         assert line in text
 

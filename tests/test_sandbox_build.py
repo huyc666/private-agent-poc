@@ -309,7 +309,7 @@ def test_dockerfile_installs_locked_base_requirements():
 
 
 def test_base_requirements_pin_fastapi_and_otel():
-    """回归守卫：fastapi 0.165.1 + opentelemetry-api 1.46 会让每个请求 500。"""
+    """回归守卫：fastapi 0.165.1 + opentelemetry-api 1.46.0 会让每个请求 500。"""
     lines = [
         line.strip()
         for line in (config.PROJECT_ROOT / "sandbox" / "requirements.base.txt")

@@ -53,9 +53,29 @@
 ```bash
 cd agent-poc
 python -m venv .venv
-# Windows: .venv\Scripts\pip install -r requirements.txt -i <内网pip源>
-# Linux:   .venv/bin/pip install -r requirements.txt -i <内网pip源>
+# 生产部署用锁文件（版本与哈希固定，可复现）：
+# Windows: .venv\Scripts\pip install --require-hashes -r requirements.lock -i <内网pip源>
+# Linux:   .venv/bin/pip install --require-hashes -r requirements.lock -i <内网pip源>
+# 开发机如需额外工具链：再加 -r requirements-dev.lock
 cp .env.example .env
+```
+
+`requirements.lock` 由 `python tools/lock_deps.py` 生成，每个包都带
+`--hash=sha256:`，`--require-hashes` 会逐包校验制品完整性；锁头记录
+`requirements.txt` 的 sha256 指纹，源清单改动后 `python tools/lock_deps.py --check`
+会失败，提示重新锁版并重跑回归。
+
+**离线/内网安装**：把 `requirements.lock` 与 `pip download -r requirements.lock
+--require-hashes -d wheelhouse` 下载的 wheelhouse 一起带进内网，安装时用
+`pip install --require-hashes --no-index --find-links wheelhouse -r requirements.lock`。
+`requirements.lock` 同时收录 win32/linux/darwin 三平台哈希，可直接复用。
+
+**供应链门禁**（有网环境或定期巡检时执行）：
+
+```bash
+python tools/lock_deps.py --check          # 锁与源清单一致
+python tools/supply_chain_check.py         # pip-audit 漏洞门禁（直接依赖命中即阻断）
+python tools/gen_sbom.py                   # 生成 docs/sbom/pap-<version>.cdx.json
 ```
 
 验证（Mock 模式，无 GPU）：

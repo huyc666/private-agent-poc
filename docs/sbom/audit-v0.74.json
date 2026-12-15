@@ -1,0 +1,22 @@
+{
+  "checked_at": "2026-12-15T16:29:08+00:00",
+  "target": "env",
+  "allow_transitive": true,
+  "skipped": false,
+  "blocking": [],
+  "warnings": [
+    {
+      "name": "orjson",
+      "version": "3.13.0",
+      "direct": false,
+      "ids": [
+        "PYSEC-2026-4403",
+        "PYSEC-2026-4404",
+        "PYSEC-2026-4405",
+        "PYSEC-2026-4406"
+      ],
+      "fix_versions": []
+    }
+  ],
+  "scanned": 166
+}

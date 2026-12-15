@@ -281,7 +281,7 @@
 - [ ] 对外三通道（HTTP 响应/SSE/页面、工具返回模型文本、审计记录）无 `{e}` 拼接、无明文凭据/token、无服务器绝对路径（本机日志允许保留原始异常，不得外发）
 - [ ] 权限相关改动在提示层/执行层/端点层复用同一判定函数，无内联重写
 - [ ] 变更触及端点/中间件/认证时跑过 `python tests\perf_baseline.py`，各端点 P95 ≤ 500ms（ENGINEERING-METRICS U2）
-- [ ] requirements 变更时跑过 `pip-audit --vulnerability-service osv --timeout 60`，直接依赖命中为 0，**且扫描时间与直接依赖命中数已写入 spec 或提交正文**；缺失即不得提交；离线环境改为有网环境定期扫描并把清单带回（ENGINEERING-METRICS S5）
+- [ ] requirements 变更时依次跑过 `python tools/lock_deps.py`（重锁并 `--check` 通过）、`python tools/supply_chain_check.py`（直接依赖命中为 0；传递依赖命中需显式 `--allow-transitive` 并在 spec 记录处置）与 `python tools/gen_sbom.py`（更新 `docs/sbom/`），**且扫描时间与命中数已写入 spec 或提交正文**；缺失即不得提交；离线环境改为有网环境定期扫描并把清单带回（ENGINEERING-METRICS S5）
 - [ ] 新增配置集中在 config.py 读取（含默认值与类型归一），业务代码按 `config.X` 调用时引用
 - [ ] async 代码中无裸同步阻塞调用（DB/文件/锁均 `asyncio.to_thread`）；代理类透传基类返回值
 - [ ] 新 ContextVar 已在 conftest 的 `isolated_env` 中 set+reset
@@ -290,7 +290,7 @@
 - [ ] 代码评审（TRAE-code-review）已执行；确认缺陷已修复并重跑回归；误报/有意保留已写入 spec 或评审回执
 - [ ] 声称做过的 spec 评审/代码评审/复审均在 `docs/reviews/` 有对应文件且被 spec 引用（无产物按未做处理）
 - [ ] 未清零缺口已全部清零，或已有用户显式裁决的豁免记录（日期/理由/影响范围/补做条件）并在 commit message 注明
-- [ ] requirements.txt 有增删改时，pip-audit 扫描时间与直接依赖命中数已写入 spec 或提交正文
+- [ ] requirements.txt 有增删改时，`requirements.lock` 已重生成且 `--check` 通过，SBOM 已更新，漏洞扫描时间与命中数已写入 spec 或提交正文
 - [ ] 带页面功能：原型人工审核 + 页面人工测试两道关卡已过（按三分口径③或用户裁决豁免的，已在档位声明/缺口记录写明依据与范围）
 - [ ] README 版本号与版本记录（只写功能）、docs/ 相关文档、PLAN.md 待办标记已同步
 - [ ] commit message 符合 §5.4 格式并引用 spec 路径；用户生成内容（uploads/、outputs/、data/）未被误入暂存

@@ -11,6 +11,7 @@ docs/specs/production-preflight-v0.30.0.md）。
 CLI：`python tools/preflight.py [--json] [--strict] [--skip-network]`
 HTTP：`POST /api/admin/preflight`（admin 专属，写审计）
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -714,6 +715,73 @@ def _check_capacity_model_prices(network: bool) -> dict:
                  "在 MODEL_PRICES 中补充当前模型单价，或关闭费用配额")
 
 
+def _check_supply_lock(network: bool) -> dict:
+    """供应链：锁文件必须存在、带哈希、且与 requirements.txt 指纹一致。
+
+    纯本地静态校验（不联网、不跑 pip-audit）：preflight 契约是只读且快速，
+    漏洞扫描交给 tools/supply_chain_check.py。
+    """
+    root = Path(__file__).resolve().parent.parent
+    lock_path = root / "requirements.lock"
+    source = root / "requirements.txt"
+    if not lock_path.exists():
+        return _fail("supply.lock", "供应链", "缺少依赖锁文件",
+                     "requirements.lock 不存在",
+                     "运行 python tools/lock_deps.py 生成并提交锁文件")
+    if not source.exists():
+        return _fail("supply.lock", "供应链", "缺少依赖清单",
+                     "requirements.txt 不存在", "恢复 requirements.txt 后重锁")
+    try:
+        text = lock_path.read_text(encoding="utf-8")
+    except OSError as e:
+        return _fail("supply.lock", "供应链", "依赖锁不可读",
+                     f"{type(e).__name__}", "检查 requirements.lock 权限")
+
+    recorded = ""
+    packages: dict[str, int] = {}
+    current = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            body = line.lstrip("# ").strip()
+            if body.startswith("source-sha256:"):
+                recorded = body.split(":", 1)[1].strip()
+            continue
+        if line.startswith("--hash=sha256:"):
+            if current:
+                packages[current] += 1
+            continue
+        if line.startswith("-"):
+            continue
+        spec = line.rstrip("\\").strip()
+        if "==" in spec:
+            current = spec.split("==", 1)[0].split(";")[0].strip().lower()
+            packages.setdefault(current, 0)
+
+    if not packages:
+        return _fail("supply.lock", "供应链", "依赖锁内容为空",
+                     "requirements.lock 未列出任何包", "重新运行 python tools/lock_deps.py")
+    missing = sorted(name for name, count in packages.items() if count == 0)
+    if missing:
+        shown = "、".join(missing[:5]) + ("…" if len(missing) > 5 else "")
+        return _fail("supply.lock", "供应链", "锁文件有包缺少哈希",
+                     f"{len(missing)} 个包无 --hash：{shown}",
+                     "重新运行 python tools/lock_deps.py 补齐哈希")
+
+    actual = hashlib.sha256(source.read_bytes()).hexdigest()
+    if not recorded:
+        return _fail("supply.lock", "供应链", "锁文件缺少源指纹",
+                     "未记录 source-sha256", "重新运行 python tools/lock_deps.py")
+    if recorded != actual:
+        return _fail("supply.lock", "供应链", "锁文件与依赖清单不一致",
+                     f"lock={recorded[:12]}… 当前={actual[:12]}…",
+                     "requirements.txt 已改动，请重新运行 python tools/lock_deps.py")
+    return _pass("supply.lock", "供应链", "fail", "依赖锁与清单一致",
+                 f"{len(packages)} 个包，哈希齐全")
+
+
 # id → (分组, 级别, 函数)。级别只用于渲染，实际状态由函数返回。
 CHECKS = [
     ("llm.mock", "模型", "fail", _check_llm_mock),
@@ -755,6 +823,7 @@ CHECKS = [
     ("logs.retention", "日志", "warn", _check_logs_retention),
     ("paths.data", "存储", "fail", _check_paths_data),
     ("capacity.model_prices", "容量", "fail", _check_capacity_model_prices),
+    ("supply.lock", "供应链", "fail", _check_supply_lock),
 ]
 
 CHECK_IDS = tuple(c[0] for c in CHECKS)
