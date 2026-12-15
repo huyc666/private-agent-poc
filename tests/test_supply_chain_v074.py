@@ -28,6 +28,10 @@ SOURCE = ROOT / "requirements.txt"
 TOOLS = ROOT / "tools"
 
 
+def _source_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def _direct_names() -> set[str]:
     names = set()
     for raw in SOURCE.read_text(encoding="utf-8").splitlines():
@@ -97,7 +101,53 @@ def test_ac1_lock_header_records_source_digest():
     text = LOCK.read_text(encoding="utf-8")
     recorded = re.search(r"^# source-sha256: ([0-9a-f]{64})$", text, re.M)
     assert recorded, "锁头部必须记录源清单指纹"
-    assert recorded.group(1) == hashlib.sha256(SOURCE.read_bytes()).hexdigest()
+    assert recorded.group(1) == _source_digest(SOURCE)
+
+
+def test_ac1_source_digest_ignores_line_endings(tmp_path):
+    """core.autocrlf=true 的新检出会得到 CRLF，指纹不能因此变化。"""
+    import tools.lock_deps as lock_deps
+
+    lf = tmp_path / "lf.txt"
+    crlf = tmp_path / "crlf.txt"
+    lf.write_bytes(b"fastapi>=0.110\nanyio>=4.0,<5\n")
+    crlf.write_bytes(b"fastapi>=0.110\r\nanyio>=4.0,<5\r\n")
+    assert lock_deps._source_digest(lf) == lock_deps._source_digest(crlf)
+
+
+INTERNAL_MARKERS = (
+    "debt", "group-arch", "group_arch", "procurement",
+    "staff-integrity", "staff_integrity", "expense-compliance",
+    "expense_compliance", "oversight",
+)
+
+
+def test_ac1_lock_and_sbom_carry_no_internal_pack_dependencies():
+    """内部监管包的取数依赖只留在 local/domain-packs，不得进入公开锁与 SBOM。"""
+    artifacts = [LOCK, DEV_LOCK, ROOT / "docs" / "sbom" / "pap-0.74.cdx.json"]
+    for path in artifacts:
+        text = path.read_text(encoding="utf-8").lower()
+        hits = [marker for marker in INTERNAL_MARKERS if marker in text]
+        assert not hits, f"{path.name} 含内部监管标识：{hits}"
+
+
+def test_ac1_internal_data_servers_need_no_extra_dependency():
+    """取数服务只用标准库与已公开的 fastmcp，故锁文件无需为它们增包。"""
+    servers = sorted((ROOT / "tools").glob("*_data_server.py"))
+    assert servers, "未找到取数服务"
+    stdlib_or_public = {"json", "os", "re", "sqlite3", "sys", "pathlib",
+                        "typing", "collections", "dataclasses", "fastmcp",
+                        "bounded_json", "__future__"}
+    for path in servers:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped.startswith("import "):
+                module = stripped[7:].split()[0].split(".")[0].rstrip(",")
+            elif stripped.startswith("from "):
+                module = stripped[5:].split()[0].split(".")[0]
+            else:
+                continue
+            assert module in stdlib_or_public, f"{path.name} 引入第三方依赖 {module}"
 
 
 def test_ac1_lock_header_is_ascii_only():

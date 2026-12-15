@@ -63,7 +63,9 @@ def _read_requirements(path: Path) -> list[Requirement]:
 
 
 def _source_digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """源清单指纹：按 LF 规范化后计算，避免 core.autocrlf 让指纹随检出而变。"""
+    data = path.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 # ---------------------------------------------------------------- 依赖闭包

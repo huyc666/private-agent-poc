@@ -770,7 +770,7 @@ def _check_supply_lock(network: bool) -> dict:
                      f"{len(missing)} 个包无 --hash：{shown}",
                      "重新运行 python tools/lock_deps.py 补齐哈希")
 
-    actual = hashlib.sha256(source.read_bytes()).hexdigest()
+    actual = hashlib.sha256(source.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     if not recorded:
         return _fail("supply.lock", "供应链", "锁文件缺少源指纹",
                      "未记录 source-sha256", "重新运行 python tools/lock_deps.py")
