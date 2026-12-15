@@ -4,52 +4,56 @@
 
 ## 1. 现状
 
-- 版本：**v0.71**（2026-12-15），部署组合启动告警（PLAN 10.3）。
-- 分支：`master`（公开基线），跟踪 `origin/master`；v0.71 已同步，不含内部监管领域包与取数代码。
+- 版本：**v0.72**（2026-12-15），pack_draft/packs 模块治理（PLAN 10.4）。
+- 分支：`master`（公开基线），跟踪 `origin/master`；v0.72 已同步，不含内部监管领域包与取数代码。
 - 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
-- 2026-12-14 全面审核整改：P10 10.1–10.3 完成，10.4–10.5 待办。
+- 2026-12-14 全面审核整改：P10 10.1–10.4 完成，10.5 待办。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
-- 全量回归（本地开发分支）：**2232 passed / 32 skipped / 7 warnings**（834.26s），
+- 全量回归（本地开发分支）：**2244 passed / 32 skipped / 7 warnings**（851.32s），
   警告仅为 ldap3、LangGraph 既有弃用提示。
 
-## 2. 已实现：v0.71
+## 2. 已实现：v0.72
 
-Spec：`docs/specs/deployment-combination-warnings-v0.71.md`
+Spec：`docs/specs/pack-module-governance-v0.72.md`
 
-- `server/main.py` 新增两个启动期检查，均只告警、不阻断启动：
-  - `_warn_sqlite_multi_instance()`：`STATE_BACKEND=sqlite` 且注册表里有
-    其他活实例时，提示多节点部署应改用 postgres；单实例不告警，
-    实例注册失败时不检查。
-  - `_warn_ldap_weak_transport()`：LDAP 已启用且使用明文 `ldap://` 或
-    `LDAP_TLS_VALIDATE=false` 时告警，仅在真实模型模式（`MOCK_LLM=false`）
-    触发，mock 模式只记 debug。
-- 告警前缀分别为 `[instance]`、`[auth]`，与既有 Cookie Secure 告警惯例一致。
-- `FencedCheckpointer` 多节点 TOCTOU 窗口写入
-  `docs/specs/multi-node-scheduling-v0.63.md` 已知边界，并在
-  `docs/specs/security-hardening-v0.17.38.md` §3.7 交叉引用。
+- `server/pack_draft.py` 拆为 `server/pack_draft/` 包：`text`、`store`、`gaps`、
+  `diff`、`parsing`、`postprocess`、`gates`、`generation`、`review`、`editing`、
+  `console` 共 11 个子模块。
+- `server/packs.py` 拆为 `server/packs/` 包：`store`、`registry`、`loader`、
+  `scaffold`、`spec_io` 共 5 个子模块。
+- 旧导入路径保留为薄 facade，转发 monkeypatch 与模块级可变对象
+  （`_scan_cache`/`_disabled`/`_injected_env`），`tools_admin` 依赖的函数
+  `__doc__` 不变。
+- 层级单向、子模块不导入 facade；唯一真实环（草稿补缺口需回写）
+  以函数内延迟导入打破，并由边界测试固化。
+- 行为零变更：函数签名、日志文本、门禁判定、草稿与包目录格式、
+  spec 上限常量（3/2/40）、`CORE_VERSION=0.17.7` 均未改。
 
 ## 3. 验证
 
-- 新增 `tests/test_deployment_warnings_v071.py` → **13 passed**；
-  红基线 **6 failed / 5 passed**。
-- 定向回归：`tests/test_multi_node_runtime.py tests/test_ldap_auth.py
-  tests/test_auth_cookie.py tests/test_preflight.py` → **108 passed**（54.72s）。
-- 全量回归：`python -m pytest -q` → **2232 passed, 32 skipped, 7 warnings
-  in 834.26s**（基线 2219 + 新增 13 用例）。
-- 注意：真实 lifespan 装配会留下进程级 `STATE.llm`，相关用例需
-  monkeypatch `agent.build_agent` 为 no-op，否则污染后续用例。
+- 新增 `tests/test_pack_modules_v072.py` → **12 passed**。
+- 定向回归：`tests/test_packs.py tests/test_pack_draft.py
+  tests/test_packs_spec.py tests/test_pack_lifecycle.py
+  tests/test_pack_migration.py` → **185 passed, 2 skipped**（10.69s）。
+- 关联回归：`tests/test_module_boundaries_v068.py tests/test_connectors.py
+  tests/test_agent_units.py tests/test_deny_paths.py
+  tests/test_orchestration_boundaries.py tests/test_kb_citation.py
+  tests/test_packs_approvals.py tests/test_tools_admin.py
+  tests/test_pack_market.py` → **187 passed, 2 skipped**（435.25s）。
+- 全量回归：`python -m pytest -q` → **2244 passed, 32 skipped, 7 warnings
+  in 851.32s**（基线 2232 + 新增 12 用例）。
 
 ## 4. 待办
 
-- PLAN P10 剩余 10.4（pack_draft/packs 模块治理）、10.5（SHA-1 指纹替换）。
+- PLAN P10 剩余 10.5（缺口 ID 指纹由 sha1 改为 sha256 截断并注明非安全用途）。
 
 ## 5. 关键文件
 
 ```text
-server/main.py                                       启动检查与 lifespan
-tests/test_deployment_warnings_v071.py               v0.71 用例（13）
-docs/specs/deployment-combination-warnings-v0.71.md  spec 与验证记录
-docs/specs/multi-node-scheduling-v0.63.md            §8 已知边界（TOCTOU）
+server/packs/                               包扫描/注册/装载/脚手架/spec 落盘
+server/pack_draft/                          草稿仓/缺口/差异/生成/门禁/编辑
+tests/test_pack_modules_v072.py             v0.72 边界用例（12）
+docs/specs/pack-module-governance-v0.72.md  spec 与验证记录
 ```
 
 ## 6. 开工检查
@@ -66,7 +70,7 @@ Get-NetTCPConnection -LocalPort 7100 -State Listen
 ## 7. 续接提示
 
 ```text
-先读 docs/HANDOFF.md。v0.71 补了两类部署组合启动告警（SQLite 多实例、
-LDAP 弱传输），并把 FencedCheckpointer 多节点 TOCTOU 写入 spec 已知边界。
-下一步：PLAN 10.4 / 10.5。
+先读 docs/HANDOFF.md。v0.72 已把 pack_draft/packs 拆成子模块包 + 薄 facade，
+旧导入路径与 monkeypatch 接缝保持不变，行为零变更。定向 185 passed、
+关联 187 passed、全量 2244 passed。下一步：PLAN 10.5。
 ```
