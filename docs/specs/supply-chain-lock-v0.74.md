@@ -110,8 +110,9 @@
 - **AC6**：`docs/DEPLOYMENT.md` 步骤 0 增加 `--require-hashes` 安装、离线 wheelhouse
   安装与三条门禁命令；`docs/CODING-STANDARDS.md` §7 两条自检项改为引用
   `tools/lock_deps.py` / `tools/supply_chain_check.py` / `tools/gen_sbom.py`。
-- **回归**：`python -m pytest -q` → **2270 passed, 32 skipped, 7 warnings in 720.78s**
-  （v0.73 基线 2249 passed；新增 `tests/test_supply_chain_v074.py` 21 例）。
+- **回归**：`python -m pytest -q` → **2273 passed, 32 skipped, 7 warnings in 522.80s**
+  （v0.73 基线 2249 passed；新增 `tests/test_supply_chain_v074.py` 24 例，
+  含换行指纹、公开锁/SBOM 不含内部监管标识、取数服务无额外第三方依赖三项守卫）。
 
 ### 6.1 过程记录（问题与修法）
 
