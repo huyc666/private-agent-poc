@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.70**（2026-12-14）
+**版本：v0.71**（2026-12-15）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -588,6 +588,7 @@ docs/PLAN.md。
 
 ## 版本记录
 
+- **v0.71**：部署组合启动告警（spec：docs/specs/deployment-combination-warnings-v0.71.md）——lifespan 补两项组合检查：`STATE_BACKEND=sqlite` 且检测到其他活实例时告警（SQLite 仅支持单实例，多实例会互相覆盖租约与调度）；LDAP 已启用但使用明文 `ldap://` 或 `LDAP_TLS_VALIDATE=false` 时，仅在真实模型模式（`MOCK_LLM=false`）告警。两类告警均不阻断启动，单实例 SQLite 与本地 LDAP 调试不告警。另将 `FencedCheckpointer` 多节点 TOCTOU 窗口写入多节点调度 spec 的已知限制，并在安全加固 spec §3.7 交叉引用。新增 13 个验收用例；定向回归 **108 passed**，全量 **2232 passed / 32 skipped**。
 - **v0.70**：包市场远端索引 https-only 收紧（spec：docs/specs/pack-market-https-v0.70.md）——`PACK_MARKET_REMOTE_INDEX_URL` 默认只允许 https，明文 http 在任何网络请求前拒绝；新增 `PACK_MARKET_ALLOW_INSECURE_HTTP`（默认 false），仅显式开启时兼容内网 HTTP 索引与同源 zip，并在服务启动时输出明确 WARNING；同源校验、sha256、包签名与审批语义保持不变。新增默认拒绝、HTTPS 解析、HTTP opt-in 同源约束及启动告警/不告警用例；定向回归 **51 passed**，全量 **2219 passed / 32 skipped**。
 - **v0.69**：auth 模块拆分与登录锁收窄（spec：docs/specs/auth-module-governance-v0.69.md）——`server/auth.py` 拆为 `server/auth/` 包（schema/users/tokens/directory/identity/login 六个子模块），旧导入路径保留为薄 facade 并转发 monkeypatch，`importlib.reload(auth)` 仍刷新代理白名单；登录失败限流、用户表写入按操作粒度使用短时锁，建连与 PBKDF2（20 万次迭代）移出锁外，不同用户并发登录不再串行；新增包边界、facade、锁外执行与并发登录/计数验收测试，HTTP API、配置默认值、表结构与登录语义均无变更；全量 **2213 passed / 32 skipped**。
 

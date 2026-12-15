@@ -4,56 +4,52 @@
 
 ## 1. 现状
 
-- 版本：**v0.70**（2026-12-14），包市场远端索引 https-only 收紧（PLAN 10.2）。
-- 分支：`master`（公开基线），跟踪 `origin/master`；v0.70 已同步，不含内部监管领域包与取数代码。
+- 版本：**v0.71**（2026-12-15），部署组合启动告警（PLAN 10.3）。
+- 分支：`master`（公开基线），跟踪 `origin/master`；v0.71 已同步，不含内部监管领域包与取数代码。
 - 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
-- 2026-12-14 全面审核整改进行中：P10 10.1、10.2 完成，10.3–10.5 待办。
+- 2026-12-14 全面审核整改：P10 10.1–10.3 完成，10.4–10.5 待办。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
-- 全量回归（本地开发分支）：**2219 passed / 32 skipped / 7 warnings**（780.09s），
+- 全量回归（本地开发分支）：**2232 passed / 32 skipped / 7 warnings**（834.26s），
   警告仅为 ldap3、LangGraph 既有弃用提示。
 
-## 2. 已实现：v0.70
+## 2. 已实现：v0.71
 
-Spec：`docs/specs/pack-market-https-v0.70.md`
+Spec：`docs/specs/deployment-combination-warnings-v0.71.md`
 
-- `server/config.py`：新增 `PACK_MARKET_ALLOW_INSECURE_HTTP`，默认 `false`。
-- `server/pack_market.py`：
-  - `_check_scheme()` 默认仅放行 `https`；明文 `http` 在设置 opt-in 前
-    直接 `ValueError`，且不触发任何网络请求；
-  - opt-in 为真时放行 HTTP 并记录 WARNING，仍保留同源校验；
-  - 新增 `remote_index_uses_insecure_http()`，供启动期检查远端索引 scheme。
-- `server/main.py`：lifespan 中若 opt-in 为真且远端索引为 HTTP，输出
-  明确 WARNING；HTTPS 或未 opt-in 不告警。
-- 签名校验、sha256、同源限制、审批与安装流程均未改变。
+- `server/main.py` 新增两个启动期检查，均只告警、不阻断启动：
+  - `_warn_sqlite_multi_instance()`：`STATE_BACKEND=sqlite` 且注册表里有
+    其他活实例时，提示多节点部署应改用 postgres；单实例不告警，
+    实例注册失败时不检查。
+  - `_warn_ldap_weak_transport()`：LDAP 已启用且使用明文 `ldap://` 或
+    `LDAP_TLS_VALIDATE=false` 时告警，仅在真实模型模式（`MOCK_LLM=false`）
+    触发，mock 模式只记 debug。
+- 告警前缀分别为 `[instance]`、`[auth]`，与既有 Cookie Secure 告警惯例一致。
+- `FencedCheckpointer` 多节点 TOCTOU 窗口写入
+  `docs/specs/multi-node-scheduling-v0.63.md` 已知边界，并在
+  `docs/specs/security-hardening-v0.17.38.md` §3.7 交叉引用。
 
 ## 3. 验证
 
-- 红基线：`tests/test_pack_market.py -k "v070 or ac6"` →
-  **4 failed, 3 passed**；实现后通过。
-- 定向回归：`tests/test_pack_market.py tests/test_pack_lifecycle.py
-  tests/test_packsign.py` → **51 passed**（13.20s；最终 conftest 隔离
-  改动后复跑 11.73s）；v0.70 子集 → **7 passed**。
-- 公开基线（本工作树）定向回归：**51 passed**。
-- 全量（本地开发分支）：`python -m pytest -q` → **2219 passed, 32 skipped,
-  7 warnings**（780.09s）。
-- 既有 AC6 不可达用例改为 `https://127.0.0.1:1/index.json`，保持
-  fail-closed 语义；`tests/conftest.py` 隔离 opt-in 配置，避免环境泄漏。
+- 新增 `tests/test_deployment_warnings_v071.py` → **13 passed**；
+  红基线 **6 failed / 5 passed**。
+- 定向回归：`tests/test_multi_node_runtime.py tests/test_ldap_auth.py
+  tests/test_auth_cookie.py tests/test_preflight.py` → **108 passed**（54.72s）。
+- 全量回归：`python -m pytest -q` → **2232 passed, 32 skipped, 7 warnings
+  in 834.26s**（基线 2219 + 新增 13 用例）。
+- 注意：真实 lifespan 装配会留下进程级 `STATE.llm`，相关用例需
+  monkeypatch `agent.build_agent` 为 no-op，否则污染后续用例。
 
 ## 4. 待办
 
-- 按 `docs/PLAN.md` P10 继续 10.3（部署组合启动告警）、10.4
-  （pack_draft/packs 模块治理）、10.5（SHA-1 指纹替换）。
-- 后续非敏感平台改动继续由 `local/domain-packs` 同步至 `master`。
+- PLAN P10 剩余 10.4（pack_draft/packs 模块治理）、10.5（SHA-1 指纹替换）。
 
 ## 5. 关键文件
 
 ```text
-server/config.py                         包市场 opt-in 配置
-server/pack_market.py                    scheme 白名单与启动检查 helper
-server/main.py                           lifespan opt-in/HTTP 告警
-tests/test_pack_market.py                v0.70 验收与既有回归
-tests/conftest.py                        全局配置隔离
-docs/specs/pack-market-https-v0.70.md    spec 与验证记录
+server/main.py                                       启动检查与 lifespan
+tests/test_deployment_warnings_v071.py               v0.71 用例（13）
+docs/specs/deployment-combination-warnings-v0.71.md  spec 与验证记录
+docs/specs/multi-node-scheduling-v0.63.md            §8 已知边界（TOCTOU）
 ```
 
 ## 6. 开工检查
@@ -65,12 +61,12 @@ git log --oneline -3
 Get-NetTCPConnection -LocalPort 7100 -State Listen
 ```
 
-预期：分支 `master`；v0.70 已同步；7100 未监听。
+预期：`master` 工作区干净；7100 未监听。
 
 ## 7. 续接提示
 
 ```text
-先读 docs/HANDOFF.md。v0.70 已实现包市场 https-only 收紧并通过全量回归
-（2219 passed / 32 skipped）；默认拒绝明文 HTTP，内网 HTTP 须显式 opt-in
-且启动告警。v0.70 已同步 master；下一步按 docs/PLAN.md 做 P10 10.3。
+先读 docs/HANDOFF.md。v0.71 补了两类部署组合启动告警（SQLite 多实例、
+LDAP 弱传输），并把 FencedCheckpointer 多节点 TOCTOU 写入 spec 已知边界。
+下一步：PLAN 10.4 / 10.5。
 ```

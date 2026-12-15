@@ -18,6 +18,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -26,7 +27,8 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from server import (agent, approval, approval_worker, audit, auth, config, db,
                     connectors, custom_tools, errorlog, file_assets, instance,
-                    limits, memories, pack_market, packs, readiness, telemetry)
+                    ldap_auth, limits, memories, pack_market, packs, readiness,
+                    telemetry)
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
@@ -40,6 +42,43 @@ async def _instance_heartbeat_loop() -> None:
         await asyncio.sleep(instance.INSTANCE_HEARTBEAT_INTERVAL)
         if not await asyncio.to_thread(instance.heartbeat):
             logger.error("[instance] 心跳写入失败（实例 %s）", instance.INSTANCE_ID)
+
+
+def _warn_sqlite_multi_instance(cluster_ok: bool) -> None:
+    """v0.71：SQLite 后端 + 其他活实例 = 不支持的部署组合。"""
+    if not cluster_ok or config.STATE_BACKEND != "sqlite":
+        return
+    peers = instance.live_ids() - {instance.INSTANCE_ID}
+    if not peers:
+        return
+    shown = "、".join(sorted(peers)[:5])
+    logger.warning(
+        "[instance] WARNING: STATE_BACKEND=sqlite 但检测到其他活实例（%s）——"
+        "SQLite 仅适合单实例部署，多实例共享同一状态文件会导致租约、审批"
+        "与调度互相覆盖，且写锁竞争会让心跳超时、实例被误判死亡。多节点"
+        "部署请改用 STATE_BACKEND=postgres。", shown)
+
+
+def _warn_ldap_weak_transport() -> None:
+    """v0.71：LDAP 明文传输或跳过证书校验，仅生产模式告警。"""
+    if not ldap_auth.enabled():
+        return
+    plain = urlsplit(config.LDAP_SERVER_URL).scheme.lower() != "ldaps"
+    no_verify = not config.LDAP_TLS_VALIDATE
+    if not (plain or no_verify):
+        return
+    if config.MOCK_LLM:
+        logger.debug("[auth] LDAP 弱传输组合（开发模式，不告警）")
+        return
+    reasons = []
+    if plain:
+        reasons.append("LDAP_SERVER_URL 使用明文 ldap://（未启用 ldaps）")
+    if no_verify:
+        reasons.append("LDAP_TLS_VALIDATE=false（跳过证书校验）")
+    logger.warning(
+        "[auth] WARNING: LDAP 已启用但%s——账号口令与目录数据可能被监听或"
+        "中间人冒充。生产环境请使用 ldaps:// 并保持 LDAP_TLS_VALIDATE=true；"
+        "仅本地目录调试可忽略本告警。", "，且".join(reasons))
 
 
 async def _approval_scan_loop() -> None:
@@ -73,6 +112,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     cluster_ok = instance.register()
     if not cluster_ok:
         logger.error("[instance] 集群登记失败：调度与审批后台执行器保持关闭（fail-closed）")
+    # v0.71：SQLite 后端只支持单实例；出现其他活实例时启动即告警
+    _warn_sqlite_multi_instance(cluster_ok)
     heartbeat_task = (
         asyncio.create_task(
             _instance_heartbeat_loop(), name="instance-heartbeat")
@@ -111,6 +152,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                        "pap_token Cookie 未带 Secure，HTTP 明文链路上凭据有窃取风险。"
                        "生产 HTTPS 部署（含反向代理终止 TLS 的场景）请在 .env 设置"
                        " AUTH_COOKIE_SECURE=true；仅本地 HTTP 开发可忽略本告警。")
+    # v0.71：LDAP 明文传输或跳过证书校验——生产模式（真实模型）下启动告警
+    _warn_ldap_weak_transport()
     if (getattr(config, "PACK_MARKET_ALLOW_INSECURE_HTTP", False)
             and pack_market.remote_index_uses_insecure_http()):
         logger.warning(

@@ -154,6 +154,10 @@ class FencedCheckpointer:
   可靠的执行边界，不再依赖「清租约 + 下一拍心跳」——回应报告
   「清租约不构成及时边界」的批评；lease.lost 检查保留（跨进程接管
   语义与已删除无关）。
+- **多节点补充（v0.71）**：上述 AsyncPostgresSaver 窗口在多节点部署下
+  同样存在（另一节点 purge 插入于「校验 → 写入」之间），残余风险与
+  影响面已写入 `docs/specs/multi-node-scheduling-v0.63.md` §8
+  已知边界与风险，本条不再单独展开。
 
 ## 四、红测试（tests/test_session_delete_concurrency.py）
 

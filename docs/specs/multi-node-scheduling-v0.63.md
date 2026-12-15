@@ -481,6 +481,14 @@ Then B 拒绝且不清理 A。Given A 租约过期；When B 接管；Then B 在�
   可在下一轮重试，必须保持条件更新幂等。
 - **调度领导者单点**：领导者失联到 TTL 到期之间，定时触发会延迟；这是
   可用性换一致性的选择。上传事件不受影响。
+- **FencedCheckpointer 多节点 TOCTOU 窗口**：tombstone 校验
+  （`sessions.tombstoned`）与随后写入之间只有进程内同步 SQLite 单键
+  SELECT，无 await，因此**只在单进程事件循环内原子**。多节点共享
+  Postgres 时，另一节点可能在「校验通过 → 写入提交」之间执行 purge，
+  产生一个窗口（v0.71 记录）。残余影响可接受：purge 语义是删除终局、
+  tombstone 永不复用，该写入成为不可达孤儿数据；且 purge 后下一拍
+  心跳失败即中止，不会形成持续写入。确定性单进程测试覆盖该栅栏，
+  跨节点窗口不追求强一致（详见 `security-hardening-v0.17.38.md` §3.7）。
 
 ## 9. 实施顺序
 
