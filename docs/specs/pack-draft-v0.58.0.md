@@ -46,8 +46,10 @@ v0.58.0 的目标是「页面减法 + 缺口闭环」：
 }
 ```
 
-`id` 由 `gap-` + `sha1(kind|text)[:10]` 生成，同一缺口在重复加载和
-编辑后保持稳定。`gap_items` 由 `_ensure_gap_items` 从 `gaps` 派生，
+`id` 由 `gap-` + `sha256(kind|text)[:10]` 生成，同一缺口在重复加载和
+编辑后保持稳定（v0.73 起由 sha1 改为 sha256；该值只用于稳定标识，
+不承担防篡改职责，见 `docs/specs/gap-fingerprint-sha256-v0.73.md`）。
+`gap_items` 由 `_ensure_gap_items` 从 `gaps` 派生，
 旧草稿在读取时自动补齐。
 
 ### 2.2 分类

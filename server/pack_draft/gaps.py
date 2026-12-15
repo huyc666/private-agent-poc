@@ -33,9 +33,15 @@ def _classify_gap(text: str) -> tuple[str, str, str]:
     return ('other', 'advisory', '')
 
 def _make_gap_item(text: str) -> dict:
+    """文本缺口 → 结构化缺口项。
+
+    `id` 只是「同一缺口重复加载后保持稳定」的标识（用于勾选与审批记录），
+    不是安全指纹：v0.73 起由 sha1 改为 sha256 截断，仅取前 10 个十六进制
+    字符以维持既有 `gap-xxxxxxxxxx` 格式。
+    """
     text = str(text or '').strip()
     kind, severity, source = _classify_gap(text)
-    digest = hashlib.sha1(f'{kind}|{text}'.encode('utf-8')).hexdigest()[:10]
+    digest = hashlib.sha256(f'{kind}|{text}'.encode('utf-8')).hexdigest()[:10]
     return {'id': f'gap-{digest}', 'text': text, 'kind': kind, 'severity': severity, 'source': source, 'label': _GAP_KIND_LABEL.get(kind, '其他')}
 
 def _gap_kind_label(item: dict) -> str:

@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.72**（2026-12-15）
+**版本：v0.73**（2026-12-15）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -588,6 +588,7 @@ docs/PLAN.md。
 
 ## 版本记录
 
+- **v0.73**：缺口 ID 指纹改用 sha256（spec：docs/specs/gap-fingerprint-sha256-v0.73.md）——包草稿结构化缺口项 `gap_items[].id` 的摘要由 `sha1(kind|text)[:10]` 改为 sha256 截断，保持 `gap-` + 10 位十六进制格式，控制台勾选、`gap_ack` 落盘与确认流程均不变；注释与 spec 明确该值只用于「同一缺口跨次加载保持稳定」的标识，不承担防篡改职责；历史已确认/已放弃草稿中的旧 ID 仅作审计留痕，pending 草稿每次读取重算，无需迁移；`server/` 源码不再出现 sha1 调用。新增 `tests/test_gap_fingerprint_v073.py` 5 个用例；定向回归 **103 passed**，全量 **2249 passed / 32 skipped**。
 - **v0.72**：pack_draft/packs 模块治理（spec：docs/specs/pack-module-governance-v0.72.md）——`server/pack_draft.py`（2356 行）拆为 `server/pack_draft/` 包（text/store/gaps/diff/parsing/postprocess/gates/generation/review/editing/console 11 个子模块），`server/packs.py`（1236 行）拆为 `server/packs/` 包（store/registry/loader/scaffold/spec_io 5 个子模块），旧导入路径保留为薄 facade 并转发 monkeypatch 与模块级可变对象（`_disabled`/`_injected_env`/`os`/`config`/`packsign`），`tools_admin` 依赖的函数 `__doc__` 不变；层级单向、子模块不得导入 facade，唯一真实环（草稿补缺口需回写）以函数内延迟导入打破并由边界测试固化；函数签名、日志文本、门禁判定、草稿与包目录格式、spec 上限常量（3/2/40）、`CORE_VERSION=0.17.7` 均无变更。新增 `tests/test_pack_modules_v072.py` 12 个边界用例；定向回归 **185 passed / 2 skipped**，关联回归 **187 passed / 2 skipped**，全量 **2244 passed / 32 skipped**。
 - **v0.71**：部署组合启动告警（spec：docs/specs/deployment-combination-warnings-v0.71.md）——lifespan 补两项组合检查：`STATE_BACKEND=sqlite` 且检测到其他活实例时告警（SQLite 仅支持单实例，多实例会互相覆盖租约与调度）；LDAP 已启用但使用明文 `ldap://` 或 `LDAP_TLS_VALIDATE=false` 时，仅在真实模型模式（`MOCK_LLM=false`）告警。两类告警均不阻断启动，单实例 SQLite 与本地 LDAP 调试不告警。另将 `FencedCheckpointer` 多节点 TOCTOU 窗口写入多节点调度 spec 的已知限制，并在安全加固 spec §3.7 交叉引用。新增 13 个验收用例；定向回归 **108 passed**，全量 **2232 passed / 32 skipped**。
 - **v0.70**：包市场远端索引 https-only 收紧（spec：docs/specs/pack-market-https-v0.70.md）——`PACK_MARKET_REMOTE_INDEX_URL` 默认只允许 https，明文 http 在任何网络请求前拒绝；新增 `PACK_MARKET_ALLOW_INSECURE_HTTP`（默认 false），仅显式开启时兼容内网 HTTP 索引与同源 zip，并在服务启动时输出明确 WARNING；同源校验、sha256、包签名与审批语义保持不变。新增默认拒绝、HTTPS 解析、HTTP opt-in 同源约束及启动告警/不告警用例；定向回归 **51 passed**，全量 **2219 passed / 32 skipped**。
