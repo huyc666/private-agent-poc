@@ -103,6 +103,19 @@ HIGH（libc6/libc-bin、libssl3t64/openssl、libzstd1、passwd/login.defs）+
 无修复 HIGH → 告警、白名单有效 → 放行、白名单过期 → 阻断）由
 `tests/test_supply_chain_v075.py` 用伪造结果覆盖。
 
+**AC3 复核（2026-12-16，三个独立来源交叉验证 49 条 HIGH 确为「上游无修复」）**：
+① 归档报告 `docs/sbom/image-scan-v0.75.json`：49 条 HIGH 的 `fixed` 字段
+全部为空，19 个包 / 13 个 CVE；② 用当时最新的 Trivy DB（UpdatedAt
+2026-12-16T07:07Z）重新扫描 `poc-sandbox:latest`，结果完全一致（201 条，
+HIGH=49，`FixedVersion` 全为 null，Status 48 条 `affected` + 1 条
+`fix_deferred`，全部落在 `os-pkgs`）；③ 容器内 `apt-get update` 后
+`apt-cache policy` 对 19 个包逐个比对，**已安装版本 = 候选版本**，
+`apt-get -s upgrade` 为 `0 upgraded`（源含 `trixie` / `trixie-updates` /
+`trixie-security`，经 USTC 镜像）；④ Debian Security Tracker 对这 13 个 CVE
+在 trixie 上均标注 `vulnerable`（如 CVE-2026-76642 为
+`2.41.5-0+deb13u1 vulnerable`）。分布在 util-linux 家族 4 个 CVE×9 包、
+ncurses 1×4、sqlite 4×1、systemd 1×2、acl/dpkg/perl 各 1×1。
+
 **AC4（离线制品）**：`python tools/offline_bundle.py --out dist/offline-v0.75`
 产出 150 个文件 / 516.2 MB（wheelhouse 144 个 wheel 85.2 MB、4 个镜像 tar
 431.8 MB、`requirements.lock`、`install.sh`、`MANIFEST.json`）；
