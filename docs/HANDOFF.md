@@ -56,6 +56,9 @@ Spec：`docs/specs/supply-chain-lock-v0.74.md`（已验收）
 
 ## 4. 待办
 
+- **推送待完成**：`master` 已含 v0.74 全部改动，比 `origin/master` 多 4 个提交，
+  尚未推送——本机 GitHub 直连超时、代理 `127.0.0.1:2334` 未监听。网络恢复后执行
+  `git push origin master`。
 - v0.75（PLAN 9.9 第二部分）：容器镜像固定版本/摘要、离线制品打包与回滚演练，
   需 `kiri engine start` 起引擎做真实构建。
 - 依赖跟踪：`fastmcp 4.x`（等 mcp 2.x 生态）、`langfuse 5.x`、`orjson` 上游修复版；
