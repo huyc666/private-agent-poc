@@ -5,7 +5,7 @@
 ## 1. 现状
 
 - 版本：**v0.74**（2026-12-16），依赖锁定 + SBOM + 漏洞门禁（PLAN 9.9 第一部分）。
-- 分支：`master`（公开基线），跟踪 `origin/master`；v0.74 已同步，
+- 分支：`master`（公开基线），跟踪 `origin/master`；v0.74 已同步但**尚未推送**，
   不含内部监管领域包与取数代码。
 - 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
@@ -56,9 +56,8 @@ Spec：`docs/specs/supply-chain-lock-v0.74.md`（已验收）
 
 ## 4. 待办
 
-- **推送待完成**：`master` 已含 v0.74 全部改动，比 `origin/master` 多 4 个提交，
-  尚未推送——本机 GitHub 直连超时、代理 `127.0.0.1:2334` 未监听。网络恢复后执行
-  `git push origin master`。
+- **推送待完成**：`master` 已含 v0.74 全部改动，尚未推送——本机 GitHub 直连超时、
+  代理 `127.0.0.1:2334` 未监听。网络恢复后执行 `git push origin master`。
 - v0.75（PLAN 9.9 第二部分）：容器镜像固定版本/摘要、离线制品打包与回滚演练，
   需 `kiri engine start` 起引擎做真实构建。
 - 依赖跟踪：`fastmcp 4.x`（等 mcp 2.x 生态）、`langfuse 5.x`、`orjson` 上游修复版；
