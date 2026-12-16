@@ -9,6 +9,8 @@
   不含内部监管领域包与取数代码。
 - 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
+- 换行：`.gitattributes` 为 `* text=auto eol=lf`（全仓库），仓库本地配置
+  `core.autocrlf=false`，工作区已全部转为 LF（`git ls-files --eol` 无 `w/crlf`）。
 - 全量回归（本地开发分支）：**2273 passed, 32 skipped, 7 warnings**（通过），
   警告仅为 ldap3、LangGraph 既有弃用提示。
 
