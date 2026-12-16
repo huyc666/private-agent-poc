@@ -134,8 +134,9 @@ P1 为生产化必做项，P2 为持续治理项。每项开工均走 spec-first
 | 10.3 | **33** ✅（v0.71 已交付） | 部署组合启动告警 | lifespan 启动 WARNING 补两项组合检查（对齐 Cookie Secure 告警惯例）：① `STATE_BACKEND=sqlite` 且检测到多实例登记；② LDAP 启用但非 ldaps 或 `LDAP_TLS_VALIDATE=false`（生产模式）；另将 FencedCheckpointer 多节点 TOCTOU 窗口写入相关 spec 的已知限制节 | 无 | S | 两类组合触发时启动日志有明确 WARNING；单实例 SQLite/纯本地 LDAP 开发不告警；spec 已记录 TOCTOU 窗口 |
 | 10.4 | **34** ✅（v0.72 已交付） | pack_draft/packs 模块治理 | `server/pack_draft.py`（111KB）与 `server/packs.py`（67KB）按职责拆子模块包 + facade，补边界测试；不夹带行为变更 | 10.1 | L | 边界清晰、facade 兼容；全量回归通过；模块边界测试覆盖 |
 | 10.5 | **35** ✅（v0.73 已交付） | SHA-1 指纹替换 | 缺口项 ID 指纹（拆包后位于 `server/pack_draft/gaps.py::_make_gap_item`）由 `sha1(kind\|text)[:10]` 改为 sha256 截断，并注明非安全用途 | 无 | S | 指纹算法替换且注释明确；`server/` 无 sha1 调用；相关回归通过 |
+| 10.6 | **36** | 容量与扩容文档化 | 2026-12-16 HA/可扩展复核容量项写入部署文档：① PG `max_connections >= 实例数x池上限(8)+余量` 公式；② 调度 executor 单实例并发度可配置性与扩容口径（纵向/横向）；③ FencedCheckpointer 多节点 TOCTOU 窗口显式写入 spec 接受项（purge 语义兜底） | 无 | S | DEPLOYMENT.md（或容量章节）含上述公式与口径；TOCTOU 取舍写入对应 spec 接受项 |
 
-依赖关系：10.1 先行（其余三项无相互依赖，可并行）；10.4 建议在 9.8 完成后同批推进。
+依赖关系：10.1 先行（其余各项无相互依赖，可并行）；10.4 建议在 9.8 完成后同批推进。
 
 ## 关键依赖链
 
