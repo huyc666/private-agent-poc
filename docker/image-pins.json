@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-16T14:35:58+00:00",
+  "pins": [
+    {
+      "reference": "ghcr.io/berriai/litellm:main-stable",
+      "upstream": "ghcr.io/berriai/litellm:main-stable",
+      "registry": "ghcr.io",
+      "repository": "berriai/litellm",
+      "tag": "main-stable",
+      "index_digest": "sha256:929120feb76d45552a9514f1b22a30a18d1ba1fbd0518a70dae63be5dc956759",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platform_digests": {
+        "linux/amd64": "sha256:b40741346eeca2810d7389a096455d2148a29a1e0b79fc227b2323509f599ba9",
+        "linux/arm64": "sha256:2c22bd9c1158916e7b71bdb5cd1485c6008aeeb24f67c313671f1d6a37e79020"
+      },
+      "resolved_at": "2026-12-16T13:56:45+00:00"
+    },
+    {
+      "reference": "langfuse/langfuse:3",
+      "upstream": "langfuse/langfuse:3",
+      "registry": "docker.io",
+      "repository": "langfuse/langfuse",
+      "tag": "3",
+      "index_digest": "sha256:314f4d79d6761299e4299dc646943f01bfabbc1daff286ab818245549aa5e9d6",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platform_digests": {
+        "linux/amd64": "sha256:ef233a5d45c61a735626bff8e5714696ca9eb5a4a600e41e49b9736fa5e352b7",
+        "linux/arm64": "sha256:7442e7631e7b8d7cdbddb67359aa05c2981f26698f8bd9c1477feedc7cd85923"
+      },
+      "resolved_at": "2026-12-16T13:56:45+00:00"
+    },
+    {
+      "reference": "langfuse/langfuse-worker:3",
+      "upstream": "langfuse/langfuse-worker:3",
+      "registry": "docker.io",
+      "repository": "langfuse/langfuse-worker",
+      "tag": "3",
+      "index_digest": "sha256:02c87eda9a9c6be5b3bf9a78041db86f06bad568d9dd434be3b3c1159f8d0579",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platform_digests": {
+        "linux/amd64": "sha256:fb3a9dea9d7e11735733e7b2ab6d9ebbd3c686526975c00084a898c92d6835ba",
+        "linux/arm64": "sha256:000a0d56a063e4449f05cffbbf8bbf3f67b2992500b2ebfb387b1c6b68f29fba"
+      },
+      "resolved_at": "2026-12-16T13:56:47+00:00"
+    },
+    {
+      "reference": "postgres:16-alpine",
+      "upstream": "postgres:16-alpine",
+      "registry": "docker.io",
+      "repository": "library/postgres",
+      "tag": "16-alpine",
+      "index_digest": "sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platform_digests": {
+        "linux/amd64": "sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae",
+        "linux/arm/v6": "sha256:6eb62734d30797bd6afe085c241f2ae929661892b0cfd81fa8008c7d6f3608f2",
+        "linux/arm/v7": "sha256:956b3a35d7ba82494d9be6813157d7d103e4b7774bc0dd59e6a8c419e2e8b193",
+        "linux/arm64/v8": "sha256:0c39272ad29a6727398a3544a91ccdcc54752fd9224c56c9554638a8c02b8fac",
+        "linux/386": "sha256:90b5f6c3ef0e51532fdaf0430b108e55df19bf5044942724532fd2ddc5b1006f",
+        "linux/ppc64le": "sha256:df7f9b3b39d3ccfaf6d727174912f7200d9628ee253a38677bfa0d68cf95217b",
+        "linux/riscv64": "sha256:14e9e247d0e5c19675bc9b67384f28ca0760850ad7f8ccfc73e2dc3baf060889",
+        "linux/s390x": "sha256:1e70ce749cf494e5a68d6dbb780d5834348ad561f2d016d39aa50add5f3f1771"
+      },
+      "resolved_at": "2026-12-16T13:59:50+00:00"
+    },
+    {
+      "reference": "clickhouse/clickhouse-server:24.12",
+      "upstream": "clickhouse/clickhouse-server:24.12",
+      "registry": "docker.io",
+      "repository": "clickhouse/clickhouse-server",
+      "tag": "24.12",
+      "index_digest": "sha256:a65ca89ddbe8e04a05036dd7d7110a203256293b407b9359130ed5e4333f45ff",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platform_digests": {
+        "linux/amd64": "sha256:22a4356317dfda2237bd71f5d93f4565df85b263bee1df523c1dc70cc5a1cb9b",
+        "linux/arm64": "sha256:4aa15125af37ac1f3febb505daec7d578e0fc18b8914bb980be9660067e46815"
+      },
+      "resolved_at": "2026-12-16T13:56:49+00:00"
+    },
+    {
+      "reference": "redis:7-alpine",
+      "upstream": "redis:7-alpine",
+      "registry": "docker.io",
+      "repository": "library/redis",
+      "tag": "7-alpine",
+      "index_digest": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platform_digests": {
+        "linux/amd64": "sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446",
+        "linux/arm/v6": "sha256:6e45ab2cde8c56025746b3b55e06a199f2f34707b3ff0c2eb1fbc8c5998610a3",
+        "linux/arm/v7": "sha256:973af33a5e053fb9df16599af28df0216cbea1641e2ee07f55f3ea778b490870",
+        "linux/arm64/v8": "sha256:52d1ea8a654b10f06af3ecda4e9dbcd035c7868b5c49ee7975de917f81de13db",
+        "linux/386": "sha256:0db9cac1970df8aad76ee73ee9cf55f079d11c56f8a359dae37658d2c89a8213",
+        "linux/ppc64le": "sha256:a824e80743faea53b1ed0a84c66be30beb32755e645b4df7b68554bfe09edf96",
+        "linux/riscv64": "sha256:3f9eb842ad54eb030a7a35e50cb991f013866b9c04ea35748f165f1d8d9e25e3",
+        "linux/s390x": "sha256:15c5f8719b3a729b065820452c8bb1b4d515cbe6e359b3c8a3f4a62a42f72789"
+      },
+      "resolved_at": "2026-12-16T13:56:49+00:00"
+    },
+    {
+      "reference": "pgsty/minio:latest",
+      "upstream": "pgsty/minio:latest",
+      "registry": "docker.io",
+      "repository": "pgsty/minio",
+      "tag": "latest",
+      "index_digest": "sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platform_digests": {
+        "linux/amd64": "sha256:2b36182f3479c58b5cba920f20479738ee85ce218de0596a244f9a1368268db9",
+        "linux/arm64": "sha256:1026039cd0771ff3bece8559c0f880a38a2ba4f4e7f8d1d506187a1daf809f17"
+      },
+      "resolved_at": "2026-12-16T13:56:50+00:00",
+      "replaces": "minio/minio:latest"
+    },
+    {
+      "reference": "postgres:16",
+      "upstream": "postgres:16",
+      "registry": "docker.io",
+      "repository": "library/postgres",
+      "tag": "16",
+      "index_digest": "sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platform_digests": {
+        "linux/amd64": "sha256:93ae0bbaa24901043cb60b584589bc6b899e162bce714b9a78b2d4db5bbce11a",
+        "linux/arm/v5": "sha256:301798d668cd68f43d7bc46d809e81a4d846969ac505e9e6d20752fa5fc92760",
+        "linux/arm/v7": "sha256:b5c004b76ac5301950b692400dd438cfd116185068b3fb79485732b6068eb621",
+        "linux/arm64/v8": "sha256:7229cf5d4a92515ec73652a78deff3f5de4ee54d2b7f304c38a8805fb9b7f579",
+        "linux/386": "sha256:dd4abc55d7f4c291c64e13255f335f54fd06178af92b93f74a84a6356b35dcf8",
+        "linux/ppc64le": "sha256:ec13c05cf4f1d1d07e387421595e44bbab10fd4181411a1194afd75e1c99e62c",
+        "linux/riscv64": "sha256:68ef190b9c3da79ed3b6c86555a526e492275dc520d8bb5fd13f045fbb6875e0",
+        "linux/s390x": "sha256:199e28ccfd86cd2153a222d85e400475baff661910dba2b84c80175c83d75ab9"
+      },
+      "resolved_at": "2026-12-16T13:56:50+00:00"
+    },
+    {
+      "reference": "vllm/vllm-openai:latest",
+      "upstream": "vllm/vllm-openai:latest",
+      "registry": "docker.io",
+      "repository": "vllm/vllm-openai",
+      "tag": "latest",
+      "index_digest": "sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platform_digests": {
+        "linux/arm64": "sha256:4f8ede6850009b356bbc25ef0844dbde8fe2583d2b754968ce9776eb4b16e55b",
+        "linux/amd64": "sha256:2bc6605febd23ee04e059289f098f85346c403fb43c674df16279ed1aeb7d9ff"
+      },
+      "resolved_at": "2026-12-16T13:56:50+00:00"
+    }
+  ],
+  "local_builds": [
+    {
+      "reference": "poc-sandbox:latest",
+      "image_id": "sha256:e505443e59506d1faa2c00dfa85659241ddb2eaac74324818b091a80d1c14ef8",
+      "resolved_at": "2026-12-16T14:35:58+00:00"
+    }
+  ]
+}

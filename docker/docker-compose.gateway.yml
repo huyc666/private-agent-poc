@@ -15,7 +15,7 @@
 # 配 VLLM_API_BASE=http://<GPU机器>:8000/v1。
 services:
   gateway:
-    image: ghcr.io/berriai/litellm:main-stable
+    image: ghcr.io/berriai/litellm:main-stable@sha256:929120feb76d45552a9514f1b22a30a18d1ba1fbd0518a70dae63be5dc956759
     container_name: poc-llm-gateway
     restart: unless-stopped
     ports:

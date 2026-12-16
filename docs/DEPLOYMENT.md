@@ -575,6 +575,98 @@ python tools/preflight.py --only auth.cookie_secure,secrets.pack_signing
   生产基线应做到 **0 失败**；警告项按部署拓扑逐条确认（如单机 SQLite 部署
   `db.state_backend` 会是警告，属预期）。
 
+### 步骤 11（内网/离线交付）：离线制品、升级与回滚（v0.75+）
+
+内网环境既不能访问 PyPI 也拉不到容器镜像，交付物必须自带依赖与镜像。
+`tools/offline_bundle.py` 把「Python 依赖 wheel + 容器镜像 tar + 校验清单」
+打成一个目录，在目标机器上一条命令完成安装。
+
+**① 在联网的构建机生成制品**
+
+```bash
+python tools/lock_deps.py                       # 依赖有变更时先重生成 requirements.lock
+python tools/pin_images.py --write              # 解析并回写 docker/*.yml 的镜像摘要
+docker build -t poc-sandbox:latest sandbox/     # 先本地构建沙箱镜像
+python tools/offline_bundle.py --out dist/offline-v0.75
+python tools/offline_bundle.py --verify dist/offline-v0.75
+```
+
+产物结构：
+
+| 路径 | 内容 |
+|---|---|
+| `wheelhouse/` | `requirements.lock` 的全部依赖（`--require-hashes`，离线可复现） |
+| `images/` | `docker save` 出来的镜像 tar（文件名带 tag，含沙箱与各中间件） |
+| `requirements.lock` | 锁文件副本，供目标机器核对版本 |
+| `install.sh` | 目标机器执行的一键脚本（`--no-index` 安装 + `docker load`） |
+| `MANIFEST.json` | 每个文件的 sha256 与字节数，以及镜像清单 |
+
+只想打其中一半时用 `--skip-images` / `--skip-wheels`；`--images` 可重复指定
+单个镜像（默认取 `docker/image-pins.json`）。
+
+**② 在目标机器安装**
+
+```bash
+python tools/offline_bundle.py --verify /media/usb/offline-v0.75   # 先验完整性
+sh /media/usb/offline-v0.75/install.sh
+```
+
+`install.sh` 只做两件事：`pip install --no-index --find-links wheelhouse` 与
+`docker load -i images/*.tar`。校验不通过（缺文件、sha256 不符）时脚本直接退出，
+不会带病安装。安装完按本文前述步骤启动服务，并跑一次
+`python tools/preflight.py --skip-network` 确认 `supply.lock` 与 `images.pins` 均为 pass。
+
+**③ 升级演练**
+
+1. 旧版本目录保留不动（如 `/opt/pap-0.74`），新版本解到 `/opt/pap-0.75`。
+2. 备份 `data/`（SQLite 模式）或数据库（PostgreSQL 模式），见「备份与恢复」。
+3. 停止旧进程 → 用新版本 `install.sh` 装依赖与镜像 → 启动新进程。
+4. `curl /api/health` 与 `/api/readiness` 均 200 后再切流量。
+
+**④ 回滚演练**
+
+镜像与依赖都是固定摘要/哈希，回滚就是把上一版的 `offline-v0.74` 目录再装一次：
+
+```bash
+sh /media/usb/offline-v0.74/install.sh
+docker compose -f docker/docker-compose.langfuse.yml up -d   # 摘要已固定，会退回旧镜像
+```
+
+注意两点：数据库迁移若不可逆，回滚前先恢复备份；`data/state.db` 升级后
+若新增了表结构，直接换回旧代码可能报列缺失，需同时恢复该文件。
+
+**⑤ 镜像漏洞门禁**
+
+```bash
+docker pull aquasec/trivy:latest
+python tools/image_scan.py --download-db --image poc-sandbox:latest
+```
+
+判定口径（spec `docs/specs/image-pinning-v0.75.md` D3）：
+
+- **阻断**：`CRITICAL` / `HIGH` 且上游已有修复版本 —— 必须升级或修 Dockerfile。
+- **告警**：`CRITICAL` / `HIGH` 但上游无修复版本 —— 记入报告，不阻断发布。
+- **白名单**：`docs/sbom/image-scan-allowlist.json` 的条目必须写明 `reason` 与
+  `expires`（ISO 日期），到期后自动转为阻断。
+
+报告写入 `docs/sbom/image-scan-v0.75.json` 并随发布归档；退出码非 0 即门禁未通过。
+
+**⑥ 演练记录（v0.75 实测，2026-12-16）**
+
+用同一份 `docker/docker-compose.sandbox.yml` 的运行参数（只读根、tmpfs、
+cap-drop ALL + NET_ADMIN/SETUID/SETGID、256m/0.5 CPU/64 进程、令牌鉴权），
+依次启动三个镜像并各打一次 `/health` 与 `/run`：
+
+| 阶段 | 镜像 | health | run_python_code |
+|---|---|---|---|
+| 升级前基线 | `poc-sandbox:v074`（HEAD 版 Dockerfile） | 200 | 200 `output=5` |
+| 升级到 v0.75 | `poc-sandbox:latest`（摘要 `e505443e5950`） | 200 | 200 `output=5` |
+| 回滚到 v0.74 | `poc-sandbox:v074` | 200 | 200 `output=5` |
+
+升级后额外确认运行期无包管理器：`import pip` → `ModuleNotFoundError`，
+`command -v pip` 为空（spec D5）。回滚无需重建，`docker load` 旧 tar 后
+按同一 compose 启动即可。
+
 ## 四、日常使用：Skills、自定义工具、领域包与企业连接器
 
 **控制台运维面板（v0.31.0）**：`/console` 在「包管理」之后新增四个管理员页签——

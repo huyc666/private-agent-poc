@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.74**（2026-12-16）
+**版本：v0.75**（2026-12-16）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -588,6 +588,7 @@ docs/PLAN.md。
 
 ## 版本记录
 
+- **v0.75**：镜像摘要固定、镜像漏洞门禁与离线制品（spec：docs/specs/image-pinning-v0.75.md）——`docker/*.yml` 的 9 个外部镜像全部改为 `repo:tag@sha256:<index digest>`，解析结果与平台摘要记入 `docker/image-pins.json`（含 `resolved_at` 与替代关系），`tools/pin_images.py` 提供 `--write` / `--check [--offline]` 防漂移；`tools/image_scan.py` 调 Trivy 扫描并输出 `docs/sbom/image-scan-v0.75.json`，门禁口径为「CRITICAL/HIGH 且有修复版本即阻断，无修复版本只告警」，白名单 `docs/sbom/image-scan-allowlist.json` 必须带理由与到期日；`tools/offline_bundle.py` 产出 wheelhouse（`--require-hashes`）+ `docker save` 镜像 tar + `MANIFEST.json`，支持 `--verify` 与一键 `install.sh`，供内网离线安装与回滚；preflight 新增 `images.pins` 静态校验。沙箱镜像构建期补丁升级 OS 包、卸载 pip/setuptools 并删 ensurepip，构建改用国内 Debian 镜像源（可 `SANDBOX_APT_MIRROR` 覆盖）并把 `Acquire::ForceIPv4=true` 固定下来。实测沙箱镜像 201 条漏洞中「有修复版本」的 CRITICAL/HIGH 为 0（旧镜像 11 条可修复 HIGH + 6 条 pip 漏洞），离线制品 150 文件 / 516 MB 校验通过、干净 venv 离线安装 144 包成功，升级与回滚演练三阶段 `/health` 与 `/run` 均 200。新增 `tests/test_supply_chain_v075.py` 26 例，全量 **2299 passed / 32 skipped**。
 - **v0.74**：依赖锁定、SBOM 与漏洞门禁（spec：docs/specs/supply-chain-lock-v0.74.md）——`requirements.lock` 锁定 147 个运行时包（含 win32/linux/darwin 三平台哈希，头部记录 `requirements.txt` 的 sha256 指纹），部署改用 `pip install --require-hashes`；`tools/lock_deps.py` 负责生成与 `--check` 漂移检测，`tools/gen_sbom.py` 输出 CycloneDX 1.6 SBOM 到 `docs/sbom/`，`tools/supply_chain_check.py` 做漏洞门禁（直接依赖命中即阻断、传递依赖默认阻断、扫描失败 fail-closed）；preflight 新增 `supply.lock` 本地校验（lock 缺失/无哈希/源指纹不符即 fail）。同期把直接依赖升到当前可用最新版（authlib 1.9.11、joserfc 1.8.0、certifi 2026.11.20、dnspython 2.9.2、filelock 4.6.1、pillow 13.0.0、fastembed 0.10.0、fastapi 0.168.1、uvicorn 0.57.0、starlette 1.10.0、opentelemetry 1.46.1 等），沙箱基础镜像依赖同步；`fastmcp 4.x`（需 mcp 2.x）与 `langfuse 5.x` 暂不升级。漏洞扫描 166 个包，直接依赖命中 0，仅 `orjson 3.13.0` 4 条 PYSEC 且上游无修复版本，按传递依赖告警留档。干净 venv 按哈希安装 147 包通过（243s）；新增 `tests/test_supply_chain_v074.py` 24 例（含换行指纹与「锁/SBOM 不带内部监管依赖」守卫），全量 **2273 passed / 32 skipped**。
 - **v0.73**：缺口 ID 指纹改用 sha256（spec：docs/specs/gap-fingerprint-sha256-v0.73.md）——包草稿结构化缺口项 `gap_items[].id` 的摘要由 `sha1(kind|text)[:10]` 改为 sha256 截断，保持 `gap-` + 10 位十六进制格式，控制台勾选、`gap_ack` 落盘与确认流程均不变；注释与 spec 明确该值只用于「同一缺口跨次加载保持稳定」的标识，不承担防篡改职责；历史已确认/已放弃草稿中的旧 ID 仅作审计留痕，pending 草稿每次读取重算，无需迁移；`server/` 源码不再出现 sha1 调用。新增 `tests/test_gap_fingerprint_v073.py` 5 个用例；定向回归 **103 passed**，全量 **2249 passed / 32 skipped**。
 - **v0.72**：pack_draft/packs 模块治理（spec：docs/specs/pack-module-governance-v0.72.md）——`server/pack_draft.py`（2356 行）拆为 `server/pack_draft/` 包（text/store/gaps/diff/parsing/postprocess/gates/generation/review/editing/console 11 个子模块），`server/packs.py`（1236 行）拆为 `server/packs/` 包（store/registry/loader/scaffold/spec_io 5 个子模块），旧导入路径保留为薄 facade 并转发 monkeypatch 与模块级可变对象（`_disabled`/`_injected_env`/`os`/`config`/`packsign`），`tools_admin` 依赖的函数 `__doc__` 不变；层级单向、子模块不得导入 facade，唯一真实环（草稿补缺口需回写）以函数内延迟导入打破并由边界测试固化；函数签名、日志文本、门禁判定、草稿与包目录格式、spec 上限常量（3/2/40）、`CORE_VERSION=0.17.7` 均无变更。新增 `tests/test_pack_modules_v072.py` 12 个边界用例；定向回归 **185 passed / 2 skipped**，关联回归 **187 passed / 2 skipped**，全量 **2244 passed / 32 skipped**。

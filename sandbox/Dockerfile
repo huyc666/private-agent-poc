@@ -6,15 +6,24 @@ ARG SANDBOX_PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 ARG SANDBOX_EMBED_MODEL=BAAI/bge-small-zh-v1.5
 # 构建期 HuggingFace 下载端点可覆盖（内网部署指向内部镜像）
 ARG SANDBOX_HF_ENDPOINT=https://hf-mirror.com
+# 构建期 Debian 软件源（国内镜像实测比 deb.debian.org 快约 20 倍；内网可指向内部源）
+ARG SANDBOX_APT_MIRROR=https://mirrors.ustc.edu.cn
 
-# 出网封锁需要 iptables（见 entrypoint.sh）
-RUN apt-get update && apt-get install -y --no-install-recommends iptables \
+# 基础镜像自带的 OS 包补丁（v0.75，spec D6）：升级后「有修复版本」的 OS 高危从 11 条降到 0。
+# ForceIPv4 必需——容器内默认走 IPv6 时 apt-get update 会长时间挂死（实测 >18 分钟不完成）。
+RUN sed -i "s|http://deb.debian.org/debian-security|${SANDBOX_APT_MIRROR}/debian-security|; \
+            s|http://deb.debian.org/debian|${SANDBOX_APT_MIRROR}/debian|" \
+        /etc/apt/sources.list.d/debian.sources \
+    && apt-get update -o Acquire::ForceIPv4=true \
+    && apt-get upgrade -y -o Acquire::ForceIPv4=true \
+    && apt-get install -y --no-install-recommends -o Acquire::ForceIPv4=true iptables \
     && rm -rf /var/lib/apt/lists/*
 
 # 基础运行时依赖锁版本（见 requirements.base.txt 的说明）
 COPY requirements.base.txt .
-RUN pip install --no-cache-dir -r requirements.base.txt \
-    -i ${SANDBOX_PIP_INDEX_URL}
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && pip install --no-cache-dir -r requirements.base.txt \
+       -i ${SANDBOX_PIP_INDEX_URL}
 
 ENV EMBED_CACHE_DIR=/opt/fastembed-cache
 ENV EMBED_MODEL=${SANDBOX_EMBED_MODEL}
@@ -37,5 +46,11 @@ COPY entrypoint.sh .
 
 # 非 root 运行（entrypoint.sh 配置完 iptables 后降权到该用户）
 RUN useradd -m sandbox && chown -R sandbox /app && chmod +x entrypoint.sh
+
+# 运行期不需要包管理器（出网已在 entrypoint.sh 封锁，装包本就不可行）。
+# 基础镜像自带的 pip/setuptools 副本是唯一「有修复版本」的残留漏洞来源（spec D5）。
+RUN pip uninstall -y pip setuptools \
+    && rm -rf /usr/local/lib/python3.12/ensurepip \
+    && python -c "import fastapi, uvicorn, fastembed; print('runtime imports ok')"
 
 ENTRYPOINT ["/app/entrypoint.sh"]

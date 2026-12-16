@@ -15,6 +15,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import tempfile
 import time
 import urllib.error
@@ -27,6 +28,7 @@ from . import (auth, config, connectors, custom_tools, packs, packsign,
 
 NETWORK_TIMEOUT = 2.0
 _GATEWAY_CONFIG = config.PROJECT_ROOT / "gateway" / "litellm_config.yaml"
+_REPO_ROOT = config.PROJECT_ROOT
 _GATEWAY_DEFAULT_KEY = "sk-poc-gateway"
 
 
@@ -782,6 +784,71 @@ def _check_supply_lock(network: bool) -> dict:
                  f"{len(packages)} 个包，哈希齐全")
 
 
+def _check_images_pins(network: bool) -> dict:
+    """供应链：compose 里的镜像必须固定摘要，且与 docker/image-pins.json 一致。
+
+    纯本地静态校验（不联网、不拉镜像）：上游是否漂移由
+    `python tools/pin_images.py --check` 负责，preflight 只保证「部署产物本身自洽」。
+    """
+    compose_dir = _REPO_ROOT / "docker"
+    pins_path = compose_dir / "image-pins.json"
+    if not compose_dir.is_dir():
+        return _skip("images.pins", "供应链", "fail", "未找到 docker/ 目录")
+    if not pins_path.exists():
+        return _fail("images.pins", "供应链", "缺少镜像摘要清单",
+                     "docker/image-pins.json 不存在",
+                     "运行 python tools/pin_images.py --write 生成并提交")
+    try:
+        payload = json.loads(pins_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        return _fail("images.pins", "供应链", "镜像摘要清单不可读",
+                     f"{type(e).__name__}", "检查 docker/image-pins.json")
+
+    known = {p.get("index_digest") for p in payload.get("pins") or []}
+    local = {b.get("reference") for b in payload.get("local_builds") or []}
+    if not known:
+        return _fail("images.pins", "供应链", "镜像摘要清单为空",
+                     "docker/image-pins.json 未列出任何镜像",
+                     "运行 python tools/pin_images.py --write")
+
+    pattern = re.compile(r"^\s*image:\s*(\S+)\s*$")
+    problems: list[str] = []
+    checked = 0
+    for path in sorted(compose_dir.glob("*.yml")):
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError as e:
+            problems.append(f"{path.name} 不可读（{type(e).__name__}）")
+            continue
+        for lineno, line in enumerate(lines, start=1):
+            match = pattern.match(line)
+            if not match:
+                continue
+            ref = match.group(1)
+            if "@sha256:" not in ref:
+                if ref in local:
+                    continue
+                problems.append(f"{path.name}:{lineno} 未固定摘要：{ref}")
+                continue
+            digest = ref.split("@", 1)[1]
+            if digest not in known:
+                problems.append(f"{path.name}:{lineno} 摘要不在清单中：{ref[:60]}")
+                continue
+            checked += 1
+
+    if problems:
+        shown = "；".join(problems[:3]) + ("…" if len(problems) > 3 else "")
+        return _fail("images.pins", "供应链", "镜像摘要校验未通过",
+                     f"{len(problems)} 项问题：{shown}",
+                     "运行 python tools/pin_images.py --write 同步 compose 与清单")
+    if not checked:
+        return _fail("images.pins", "供应链", "未找到任何镜像引用",
+                     "docker/*.yml 中没有 image: 行",
+                     "检查 docker/ 下的 compose 文件是否完整")
+    return _pass("images.pins", "供应链", "fail", "镜像摘要与清单一致",
+                 f"{checked} 个引用已固定")
+
+
 # id → (分组, 级别, 函数)。级别只用于渲染，实际状态由函数返回。
 CHECKS = [
     ("llm.mock", "模型", "fail", _check_llm_mock),
@@ -824,6 +891,7 @@ CHECKS = [
     ("paths.data", "存储", "fail", _check_paths_data),
     ("capacity.model_prices", "容量", "fail", _check_capacity_model_prices),
     ("supply.lock", "供应链", "fail", _check_supply_lock),
+    ("images.pins", "供应链", "fail", _check_images_pins),
 ]
 
 CHECK_IDS = tuple(c[0] for c in CHECKS)

@@ -9,7 +9,7 @@
 # 生产部署务必修改所有 CHANGEME 密钥。
 services:
   langfuse-web:
-    image: langfuse/langfuse:3
+    image: langfuse/langfuse:3@sha256:314f4d79d6761299e4299dc646943f01bfabbc1daff286ab818245549aa5e9d6
     container_name: poc-langfuse-web
     restart: unless-stopped
     depends_on:
@@ -55,7 +55,7 @@ services:
       LANGFUSE_INIT_USER_PASSWORD: admin1234
 
   langfuse-worker:
-    image: langfuse/langfuse-worker:3
+    image: langfuse/langfuse-worker:3@sha256:02c87eda9a9c6be5b3bf9a78041db86f06bad568d9dd434be3b3c1159f8d0579
     container_name: poc-langfuse-worker
     restart: unless-stopped
     depends_on:
@@ -86,7 +86,7 @@ services:
       TELEMETRY_ENABLED: "false"
 
   db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
     container_name: poc-langfuse-db
     restart: unless-stopped
     environment:
@@ -102,7 +102,7 @@ services:
       retries: 5
 
   clickhouse:
-    image: clickhouse/clickhouse-server:24.12
+    image: clickhouse/clickhouse-server:24.12@sha256:a65ca89ddbe8e04a05036dd7d7110a203256293b407b9359130ed5e4333f45ff
     container_name: poc-langfuse-clickhouse
     restart: unless-stopped
     environment:
@@ -118,7 +118,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: poc-langfuse-redis
     restart: unless-stopped
     command: redis-server --requirepass redis --maxmemory-policy noeviction
@@ -129,7 +129,9 @@ services:
       retries: 5
 
   minio:
-    image: minio/minio:latest
+    # 官方 minio/minio 在可用的镜像站被 DENIED（403）、quay 镜像 401，改用同源社区构建
+    # pgsty/minio；启动命令与环境变量契约与官方镜像一致（见 docs/specs/image-pinning-v0.75.md D2）
+    image: pgsty/minio:latest@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     container_name: poc-langfuse-minio
     restart: unless-stopped
     entrypoint: sh

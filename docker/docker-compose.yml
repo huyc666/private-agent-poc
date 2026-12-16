@@ -6,7 +6,7 @@
 #   显存不足时可换 AWQ/FP8 量化版本模型
 services:
   vllm:
-    image: vllm/vllm-openai:latest
+    image: vllm/vllm-openai:latest@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
     container_name: poc-vllm
     volumes:
       # 把本地下载好的模型目录挂进去（私有化场景一般用本地权重，不走 HuggingFace）

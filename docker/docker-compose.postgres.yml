@@ -6,7 +6,7 @@
 # 首次启动时 Agent 会自动建表（PostgresSaver.setup()，幂等）。
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
     container_name: poc-postgres
     restart: unless-stopped
     ports:

@@ -1,0 +1,514 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-16",
+  "policy": {
+    "blocking": "CRITICAL/HIGH 且存在修复版本，且未被有效白名单覆盖",
+    "warning": "CRITICAL/HIGH 但上游无修复版本"
+  },
+  "images": [
+    {
+      "image": "poc-sandbox:latest",
+      "counts": {
+        "LOW": 72,
+        "HIGH": 49,
+        "MEDIUM": 60,
+        "UNKNOWN": 20
+      },
+      "blocking": [],
+      "warnings": [
+        {
+          "id": "CVE-2026-76642",
+          "package": "bsdutils",
+          "installed": "1:2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks"
+        },
+        {
+          "id": "CVE-2026-78408",
+          "package": "bsdutils",
+          "installed": "1:2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority"
+        },
+        {
+          "id": "CVE-2026-78409",
+          "package": "bsdutils",
+          "installed": "1:2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks"
+        },
+        {
+          "id": "CVE-2026-78410",
+          "package": "bsdutils",
+          "installed": "1:2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection"
+        },
+        {
+          "id": "CVE-2026-91094",
+          "package": "dpkg",
+          "installed": "1.22.22",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "dpkg: dpkg: Arbitrary file modification or deletion via symlink traversal in quilt packages"
+        },
+        {
+          "id": "CVE-2026-54369",
+          "package": "libacl1",
+          "installed": "2.3.2-2+b1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "acl: Symlink traversal privilege escalation via libacl functions"
+        },
+        {
+          "id": "CVE-2026-76642",
+          "package": "libblkid1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks"
+        },
+        {
+          "id": "CVE-2026-78408",
+          "package": "libblkid1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority"
+        },
+        {
+          "id": "CVE-2026-78409",
+          "package": "libblkid1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks"
+        },
+        {
+          "id": "CVE-2026-78410",
+          "package": "libblkid1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection"
+        },
+        {
+          "id": "CVE-2026-76642",
+          "package": "liblastlog2-2",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks"
+        },
+        {
+          "id": "CVE-2026-78408",
+          "package": "liblastlog2-2",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority"
+        },
+        {
+          "id": "CVE-2026-78409",
+          "package": "liblastlog2-2",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks"
+        },
+        {
+          "id": "CVE-2026-78410",
+          "package": "liblastlog2-2",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection"
+        },
+        {
+          "id": "CVE-2026-76642",
+          "package": "libmount1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks"
+        },
+        {
+          "id": "CVE-2026-78408",
+          "package": "libmount1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority"
+        },
+        {
+          "id": "CVE-2026-78409",
+          "package": "libmount1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks"
+        },
+        {
+          "id": "CVE-2026-78410",
+          "package": "libmount1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection"
+        },
+        {
+          "id": "CVE-2025-69720",
+          "package": "libncursesw6",
+          "installed": "6.5+20250216-2",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "ncurses: ncurses: Buffer overflow vulnerability may lead to arbitrary code execution."
+        },
+        {
+          "id": "CVE-2026-76642",
+          "package": "libsmartcols1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks"
+        },
+        {
+          "id": "CVE-2026-78408",
+          "package": "libsmartcols1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority"
+        },
+        {
+          "id": "CVE-2026-78409",
+          "package": "libsmartcols1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks"
+        },
+        {
+          "id": "CVE-2026-78410",
+          "package": "libsmartcols1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection"
+        },
+        {
+          "id": "CVE-2026-119373",
+          "package": "libsqlite3-0",
+          "installed": "3.46.1-7+deb13u2",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "sqlite: sqlite: Denial of service via heap-based buffer overflow in FTS5"
+        },
+        {
+          "id": "CVE-2026-119374",
+          "package": "libsqlite3-0",
+          "installed": "3.46.1-7+deb13u2",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "sqlite: sqlite: Arbitrary code execution via corrupted FTS5 index"
+        },
+        {
+          "id": "CVE-2026-119379",
+          "package": "libsqlite3-0",
+          "installed": "3.46.1-7+deb13u2",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "sqlite: sqlite: Arbitrary code execution via crafted session changesets"
+        },
+        {
+          "id": "CVE-2026-119586",
+          "package": "libsqlite3-0",
+          "installed": "3.46.1-7+deb13u2",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "sqlite: sqlite: Arbitrary command execution via .recover command"
+        },
+        {
+          "id": "CVE-2026-16742",
+          "package": "libsystemd0",
+          "installed": "257.13-1~deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "systemd: systemd-homed: Local privilege escalation via missing home-record signature verification"
+        },
+        {
+          "id": "CVE-2025-69720",
+          "package": "libtinfo6",
+          "installed": "6.5+20250216-2",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "ncurses: ncurses: Buffer overflow vulnerability may lead to arbitrary code execution."
+        },
+        {
+          "id": "CVE-2026-16742",
+          "package": "libudev1",
+          "installed": "257.13-1~deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "systemd: systemd-homed: Local privilege escalation via missing home-record signature verification"
+        },
+        {
+          "id": "CVE-2026-76642",
+          "package": "libuuid1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks"
+        },
+        {
+          "id": "CVE-2026-78408",
+          "package": "libuuid1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority"
+        },
+        {
+          "id": "CVE-2026-78409",
+          "package": "libuuid1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks"
+        },
+        {
+          "id": "CVE-2026-78410",
+          "package": "libuuid1",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection"
+        },
+        {
+          "id": "CVE-2026-76642",
+          "package": "login",
+          "installed": "1:4.16.0-2+really2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks"
+        },
+        {
+          "id": "CVE-2026-78408",
+          "package": "login",
+          "installed": "1:4.16.0-2+really2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority"
+        },
+        {
+          "id": "CVE-2026-78409",
+          "package": "login",
+          "installed": "1:4.16.0-2+really2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks"
+        },
+        {
+          "id": "CVE-2026-78410",
+          "package": "login",
+          "installed": "1:4.16.0-2+really2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection"
+        },
+        {
+          "id": "CVE-2026-76642",
+          "package": "mount",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks"
+        },
+        {
+          "id": "CVE-2026-78408",
+          "package": "mount",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority"
+        },
+        {
+          "id": "CVE-2026-78409",
+          "package": "mount",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks"
+        },
+        {
+          "id": "CVE-2026-78410",
+          "package": "mount",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection"
+        },
+        {
+          "id": "CVE-2025-69720",
+          "package": "ncurses-base",
+          "installed": "6.5+20250216-2",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "ncurses: ncurses: Buffer overflow vulnerability may lead to arbitrary code execution."
+        },
+        {
+          "id": "CVE-2025-69720",
+          "package": "ncurses-bin",
+          "installed": "6.5+20250216-2",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "ncurses: ncurses: Buffer overflow vulnerability may lead to arbitrary code execution."
+        },
+        {
+          "id": "CVE-2026-9538",
+          "package": "perl-base",
+          "installed": "5.40.1-6+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "perl-Archive-Tar: perl-Archive-Tar: Denial of Service via crafted tar header with large entry size"
+        },
+        {
+          "id": "CVE-2026-76642",
+          "package": "util-linux",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks"
+        },
+        {
+          "id": "CVE-2026-78408",
+          "package": "util-linux",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority"
+        },
+        {
+          "id": "CVE-2026-78409",
+          "package": "util-linux",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks"
+        },
+        {
+          "id": "CVE-2026-78410",
+          "package": "util-linux",
+          "installed": "2.41.5-0+deb13u1",
+          "fixed": "",
+          "severity": "HIGH",
+          "target": "poc-sandbox:latest (debian 13.8)",
+          "class": "os-pkgs",
+          "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection"
+        }
+      ],
+      "allowlisted": [],
+      "invalid_allowlist": []
+    }
+  ]
+}

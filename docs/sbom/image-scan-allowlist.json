@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "note": "镜像漏洞门禁白名单（spec docs/specs/image-pinning-v0.75.md D4）。每条必须写 id、reason、expires（ISO 日期）；过期即转为阻断。当前为空：沙箱镜像没有「有修复版本」的 CRITICAL/HIGH。",
+  "entries": []
+}
