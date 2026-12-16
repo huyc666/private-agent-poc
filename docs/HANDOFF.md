@@ -63,9 +63,6 @@ Spec：`docs/specs/image-pinning-v0.75.md`（已验收，D1–D8 / AC1–AC6）
 
 ## 4. 待办
 
-- 本地提交 v0.75，并把非敏感部分 cherry-pick 到 `master` 推送
-  （`docker/`、`tools/`、`server/preflight.py`、`sandbox/Dockerfile`、
-  `docs/`、`tests/` 均可公开；`dist/` 已 gitignore）。
 - 依赖跟踪：`fastmcp 4.x`（等 mcp 2.x 生态）、`langfuse 5.x`、`orjson`
   上游修复版；上游一有修复就重跑 `tools/lock_deps.py` + 全量回归。
 - 镜像侧：`python:3.12-slim` 仍有 49 条无修复 HIGH（util-linux / sqlite /
@@ -116,5 +113,5 @@ Get-NetTCPConnection -LocalPort 7100 -State Listen
 沙箱镜像构建期补丁与去 pip、preflight images.pins。
 实测：沙箱可修复高危 0、离线制品 150 文件校验通过、干净 venv 离线装 144 包、
 升级/回滚三阶段健康检查全 200、全量 2299 passed。
-下一步：本地提交，再把可公开部分同步到 master 推送。
+已提交并推送（本地 2512dde，master c2e52b9）。
 ```
