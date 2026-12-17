@@ -11,6 +11,8 @@
 - 全量回归在本地开发分支执行；master 与之一致（差异仅为内部监管领域包）。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
 - 换行：`.gitattributes` 为 `* text=auto eol=lf`，仓库本地 `core.autocrlf=false`。
+- 推送网络：只用直连（仓库级 `http.proxy`/`https.proxy` 已置空）；直连不可达
+  时暂停推送等恢复，不用代理绕行。
 - 全量回归：**2299 passed, 32 skipped, 7 warnings in 651.71s**（`.venv` 内执行）。
 - 镜像：`poc-sandbox:latest` = `sha256:e505443e5950`（已按新 Dockerfile 重建），
   `poc-sandbox:v074` 保留作回滚基线。
