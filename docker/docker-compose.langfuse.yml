@@ -129,8 +129,8 @@ services:
       retries: 5
 
   minio:
-    # 官方 minio/minio 在可用的镜像站被 DENIED（403）、quay 镜像 401，改用同源社区构建
-    # pgsty/minio；启动命令与环境变量契约与官方镜像一致（见 docs/specs/image-pinning-v0.75.md D2）
+    # 本项目固定使用同源社区构建 pgsty/minio（官方 minio/minio 在可用镜像站 403、
+    # quay 401）；启动命令与环境变量契约与官方一致（见 docs/specs/image-pinning-v0.75.md D2）
     image: pgsty/minio:latest@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     container_name: poc-langfuse-minio
     restart: unless-stopped

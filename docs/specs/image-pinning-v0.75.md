@@ -49,7 +49,7 @@ v0.74 解决了 Python 依赖的可复现与漏洞门禁，但容器侧仍是三
 | ID | 决策 | 理由 |
 |---|---|---|
 | D1 | 用「多架构 index digest」而非平台 manifest digest 固定 compose 引用 | compose 拉取时由运行时按本机架构选 manifest；写 index digest 才能同时支持 amd64/arm64。平台 digest 另存 pins 供审计与离线导出 |
-| D2 | `minio/minio` 改用 `pgsty/minio`（同源社区构建）并固定摘要 | Docker Hub 官方 `minio/minio` 在本机可达的镜像站全部 403 DENIED，quay 镜像 401；`pgsty/minio` 实测可启动、`/minio/health/live` 200、环境变量契约一致。属显式替换，须在 pins 中记 `replaces` 字段 |
+| D2 | `minio/minio` 改用 `pgsty/minio`（同源社区构建）并固定摘要 | Docker Hub 官方 `minio/minio` 在本机可达的镜像站全部 403 DENIED，quay 镜像 401；`pgsty/minio` 实测可启动、`/minio/health/live` 200、环境变量契约一致。属显式替换，须在 pins 中记 `replaces` 字段。**项目决定长期采用该镜像，不计划回切官方**（2026-12-17 确认） |
 | D3 | 镜像门禁按「是否有修复版本」判定，而非按严重级一刀切 | 实测 `python:3.12-slim`（debian 13.8）有 49 条 HIGH **上游无修复**（util-linux / sqlite / ncurses 家族）。一刀切会让门禁永远红灯，实际结果是门禁被绕过。口径：**CRITICAL 或 HIGH 且 `FixedVersion` 非空 → 阻断**；无修复版本的高危只告警并计入报告 |
 | D4 | 门禁白名单必须带「理由 + 到期日」，过期即视为阻断 | 防止白名单变成永久豁免。格式 `docs/sbom/image-scan-allowlist.json` |
 | D5 | 沙箱镜像在装完依赖后**卸载 pip / setuptools 并删除 ensurepip** | 实测这两者贡献了唯一 3 条「有修复版本」的漏洞（setuptools 70.3.0 随 pip 的 `_vendor` 分发）。沙箱出网已封锁、运行期不装包，卸载无功能影响，且缩小攻击面 |
@@ -153,5 +153,6 @@ embedding 预置与导出约 60 秒）；改用国内 Debian 镜像前，`apt-ge
   可能报 `unknown diffID`，需清 `fanal` 缓存或单独重跑（脚本内已处理）。
 - `pin_images.py --check` 依赖 registry 可达；完全离线时只能 `--offline`
   校验 compose 与 pins 自洽，无法发现上游 tag 漂移。
-- `pgsty/minio` 是社区构建，长期维护性弱于官方镜像；若官方镜像恢复可达，
-  应回切并在 pins 中记录切换原因。
+- `pgsty/minio` 是社区构建，长期维护性弱于官方镜像。**项目决定长期采用该镜像，
+  不回切官方**（2026-12-17 确认）；风险由 `tools/pin_images.py --check` 的摘要
+  比对兜底——上游若改 tag 内容会立刻在门禁暴露，升级须显式 `--write` 并复核。

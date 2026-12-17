@@ -56,7 +56,8 @@ Spec：`docs/specs/capacity-scaling-v0.76.md`（已实现，AC1–AC3 全通过�
   上游修复版；上游一有修复就重跑 `tools/lock_deps.py` + 全量回归。
 - 镜像侧：`python:3.12-slim` 仍有 49 条无修复 HIGH（util-linux / sqlite /
   ncurses / perl-base），等 Debian 补丁后重建基础镜像并重跑 `image_scan.py`。
-- `pgsty/minio` 是社区构建；官方 `minio/minio` 恢复可达后应回切并更新 pins。
+- `pgsty/minio` 为**长期采用**（2026-12-17 决定，不回切官方）；上游 tag
+  内容变化由 `pin_images.py --check` 的摘要比对暴露，升级须显式 `--write`。
 - 直连恢复后推送 master。
 
 ## 5. 关键文件

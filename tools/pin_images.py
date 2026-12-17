@@ -49,7 +49,8 @@ REGISTRY_ENDPOINTS = {
 
 LOCAL_BUILDS = ("poc-sandbox",)
 
-# 上游镜像不可达时的替代来源（spec D2），仅作记录，不参与解析。
+# 替代来源记录（spec D2）：pgsty/minio 为项目长期采用的镜像，不回切官方；
+# 该映射只在 pins 缺 replaces 字段时兜底写入，不参与摘要解析。
 REPLACEMENTS = {"pgsty/minio:latest": "minio/minio:latest"}
 
 IMAGE_LINE = re.compile(r"^(\s*image:\s*)(\S+)\s*$")
