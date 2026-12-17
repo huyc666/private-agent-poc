@@ -424,6 +424,10 @@ APPROVAL_WORKER_INTERVAL = float(os.environ.get("APPROVAL_WORKER_INTERVAL", "30"
 # 多节点部署时，纯 API 节点可关闭调度选主；默认参与。
 SCHEDULER_ENABLED = os.environ.get(
     "SCHEDULER_ENABLED", "true").lower() in ("1", "true", "yes")
+# 单实例调度执行并发上限（v0.76 / PLAN 10.6）：每个节点同时执行的定时
+# 触发与上传事件作业数；超出的作业在内存排队，不额外占数据库连接。
+SCHEDULER_MAX_CONCURRENT = _env_num(
+    "SCHEDULER_MAX_CONCURRENT", 2, int, minimum=1)
 
 # ---- API 认证与多用户（v0.14.0，设计见 AUTH_DESIGN.md）----
 # 默认值联动运行模式（v0.17.6）：Mock 模式（MOCK_LLM=true）= 开发者模式，

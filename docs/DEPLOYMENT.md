@@ -436,6 +436,94 @@ python tools/capacity_probe.py --users 4 --requests-per-user 6 --model-delay 0.2
 输出包含吞吐、成功请求 p50/p95、429/5xx 计数、槽位峰值与残留、事件循环延迟；
 门槛为意外 5xx=0、并发峰值不超上限、结束后槽位归零、事件循环延迟 p95≤100ms。
 
+### 步骤 5f：容量规划与扩容（v0.76+）
+
+本节给出扩容时的三个硬约束：数据库连接、调度执行并发、跨节点并发槽。
+改任何上限前先按下面的公式核算，否则表现为 `503 service_unavailable`
+（连接池 5s 取不到连接）或长时间排队。
+
+**① PostgreSQL 连接预算**
+
+每个应用实例固定持有三个连接池，单池上限均为 8：
+
+| 池 | 配置来源 | 上限 |
+|---|---|---|
+| 业务状态库 | `STATE_DATABASE_URL`（回退 `DATABASE_URL`） | 8 |
+| 用量库 | `USAGE_DATABASE_URL`（回退 `DATABASE_URL`） | 8 |
+| checkpointer | `DATABASE_URL`（`CHECKPOINTER=postgres` 时） | 8 |
+
+因此单实例连接峰值 ≈ 24；若 `STATE_DATABASE_URL` 与 `USAGE_DATABASE_URL`
+指向同一 URL，两个池共享同一个 `ConnectionPool`（按 URL 缓存），峰值降为 16。
+
+部署前按下面的公式核算 `max_connections`：
+
+```
+max_connections >= 实例数 × 单实例峰值 + 余量
+```
+
+余量至少包含：运维/监控连接（pgAdmin、备份、`psql` 排障）、迁移工具、
+连接池重建时的短暂双份。经验值取 `max(10, 实例数 × 2)`。
+
+示例（PostgreSQL 默认 `max_connections=100`）：
+
+- 状态库与用量库同 URL、checkpointer 同库：单实例 16，
+  `(100 − 10) / 16 ≈ 5` → 最多 5 个应用实例；
+- 三库分离或状态/用量不同 URL：单实例 24，
+  `(100 − 10) / 24 ≈ 3` → 最多 3 个应用实例；
+- 要跑 6 个实例，先把 `max_connections` 提到 `6 × 24 + 12 = 156`，
+  并同步核对实例内存（每个连接在 PG 侧约占 5–10MB）。
+
+不要用调小池上限来硬塞实例数：`timeout=5` 秒的取连接失败会直接映射为
+入口 503，且调度与审批也共用这两个池。`preflight` 的 `capacity.*` 与
+`/api/readiness` 只验证可用性，不校验实例数，容量核算必须人工完成。
+
+**② 调度执行并发（`SCHEDULER_MAX_CONCURRENT`）**
+
+定时触发与上传事件由调度领导者节点执行，每个作业一个 `asyncio` 任务。
+v0.76 起用进程内信号量限制同时在跑的作业数：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `SCHEDULER_MAX_CONCURRENT` | `2` | 单实例同时执行的调度作业数；超出的作业在内存排队，不占额外数据库连接 |
+
+单个作业内部还可并行：并发度 = `min(扇出上限, max_parallel, 4)`
+（`GLOBAL_MAX_PARALLEL=4`），因此默认配置下单节点调度侧约 8 路模型调用，
+与 `CHAT_GLOBAL_CONCURRENCY=8` 对齐。
+
+扩容口径：
+
+- **纵向**：提高 `SCHEDULER_MAX_CONCURRENT`。每 +1 约多 4 路模型调用，
+  需同步确认 vLLM 的 `--max-num-seqs` 与 GPU 显存余量；不建议超过
+  `CHAT_GLOBAL_CONCURRENCY / 4`（默认即 2），否则调度会挤占在线对话。
+- **横向**：增加 API 节点只提升 chat 与审批吞吐，**不提升定时触发吞吐**——
+  同一数据库只有一个调度领导者。要让定时任务横向扩展，需按业务拆分
+  独立部署（各自独立 `DATABASE_URL`），或把重作业改为上传事件/外部触发。
+- 排队中的作业不占数据库连接，但会延迟到点触发；若观察到
+  `workflow_trigger_attempts` 的 `triggered` 到 `finished_at` 间隔持续拉长，
+  优先查模型侧排队，其次再调并发。
+
+**③ 跨节点并发槽（`CHAT_GLOBAL_CONCURRENCY`）**
+
+对话并发槽存放在状态库的 `concurrency_slots` 表，按 `scope` 共享，
+因此 `CHAT_GLOBAL_CONCURRENCY=8` 是**整个集群**的上限，不是单节点上限。
+加节点不会自动提高总并发；需要更高总并发时显式调大该值，并同步核算
+模型服务与数据库连接预算。槽位有 60s TTL 与 15s 心跳，节点异常退出后
+最迟一拍回收，不需要手工清理。
+
+**④ 模型侧总并发估算**
+
+调度作业**不占用**对话并发槽（槽位只覆盖 `/api/chat`、连接器入站与
+审批续跑），因此模型服务的总并发需求是两段相加：
+
+```
+模型并发 ≈ CHAT_GLOBAL_CONCURRENCY
+         + 调度领导者数(1) × SCHEDULER_MAX_CONCURRENT × 单作业并行度(≤4)
+```
+
+默认配置（8 + 1×2×4）峰值约 16 路，需确认 vLLM `--max-num-seqs` 与
+显存余量能覆盖；若模型侧排队成为瓶颈，优先降 `SCHEDULER_MAX_CONCURRENT`，
+再考虑扩容 GPU 节点。
+
 ### 步骤 6（可选）：天气数据源
 
 默认可用，无需配置。降级链：Open-Meteo（主源，全球城市，免 key）→

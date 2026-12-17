@@ -29,10 +29,54 @@ def _task_done(task: asyncio.Task) -> None:
         logger.warning("[scheduler] 触发任务失败（%s）：%s",
                        type(exc).__name__, exc)
 
+_GATE: asyncio.Semaphore | None = None
+_GATE_LOOP: asyncio.AbstractEventLoop | None = None
+_GATE_LIMIT: int | None = None
+
+def _gate() -> asyncio.Semaphore:
+    """进程内调度执行闸门（PLAN 10.6）：按事件循环与配置上限惰性重建。
+
+    asyncio.Semaphore 绑定首次阻塞时的运行循环，测试会反复新建循环，
+    因此循环变化或上限调整时重建；旧闸门的等待者在 stop_loop 中被取消。
+    """
+    global _GATE, _GATE_LOOP, _GATE_LIMIT
+    loop = asyncio.get_running_loop()
+    limit = config.SCHEDULER_MAX_CONCURRENT
+    if _GATE is None or _GATE_LOOP is not loop or _GATE_LIMIT != limit:
+        _GATE = asyncio.Semaphore(limit)
+        _GATE_LOOP = loop
+        _GATE_LIMIT = limit
+    return _GATE
+
+async def _run_gated(job: dict) -> None:
+    """受闸门约束执行单个作业；超出上限的作业在此内存排队。"""
+    started = False
+    try:
+        async with _gate():
+            started = True
+            await _executor.execute_job(job)
+    except asyncio.CancelledError:
+        if not started:
+            # 排队期间停机：作业从未执行，主动落终态，避免留成
+            # 「triggered 但无终态」等实例判死后才由恢复清扫收尾。
+            _claims._finish_attempt(
+                job.get("schedule_id", ""), job.get("trigger_id", ""),
+                "cancelled", "停机取消（排队未执行）")
+        raise
+
+_QUEUE_WARN_MULTIPLE = 8
+
 def _dispatch(job: dict) -> asyncio.Task:
-    task = asyncio.create_task(_executor.execute_job(job))
+    task = asyncio.create_task(_run_gated(job))
     _TASKS.add(task)
     task.add_done_callback(_task_done)
+    step = max(config.SCHEDULER_MAX_CONCURRENT, 1) * _QUEUE_WARN_MULTIPLE
+    depth = len(_TASKS)
+    if depth >= step and depth % step == 0:
+        logger.warning(
+            "[scheduler] 调度队列积压 %d 个作业（并发上限 %d），"
+            "触发会延迟；请检查模型侧排队或调大 SCHEDULER_MAX_CONCURRENT",
+            depth, config.SCHEDULER_MAX_CONCURRENT)
     return task
 
 async def dispatch_upload_event(*, rel_path: str, uploader: str,
