@@ -7,15 +7,13 @@
 - 版本：**v0.76**（2026-12-17），容量规划与扩容口径（PLAN 10.6）：
   调度执行并发闸门 + `SCHEDULER_MAX_CONCURRENT`、部署文档步骤 5f、
   FencedCheckpointer TOCTOU 显式接受项。
-- 分支：`master`（公开基线）；v0.76 已本地提交，**待推送**。
+- 分支：`master`（公开基线）；v0.76 已提交并推送到 `origin/master`（`378b906`）。
 - 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
 - 全量回归在本地开发分支执行；master 与之一致（差异仅为内部监管领域包）。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
 - 换行：`.gitattributes` 为 `* text=auto eol=lf`，仓库本地 `core.autocrlf=false`。
 - 推送网络：只用直连（仓库级 `http.proxy`/`https.proxy` 已置空）；直连不可达
   时暂停推送等恢复，不用代理绕行、不改走 SSH。
-- **待推送**：master 领先 `origin/master`（`9c0b848`）若干提交（推送规范、
-  v0.76）；直连恢复后 `git -C .sync-master push origin master`。
 - 镜像：`poc-sandbox:latest` = `sha256:e505443e5950`，`poc-sandbox:v074`
   保留作回滚基线。
 
