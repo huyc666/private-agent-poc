@@ -4,73 +4,128 @@
 
 ## 1. 现状
 
-- 版本：**v0.76**（2026-12-17），容量规划与扩容口径（PLAN 10.6）：
-  调度执行并发闸门 + `SCHEDULER_MAX_CONCURRENT`、部署文档步骤 5f、
-  FencedCheckpointer TOCTOU 显式接受项。
-- 分支：`master`（公开基线）；v0.76 已提交并推送到 `origin/master`（`378b906`）。
-- 本地开发分支 `local/domain-packs` 永不推送；`master` 只含平台与通用改动。
-- 全量回归在本地开发分支执行；master 与之一致（差异仅为内部监管领域包）。
+- 版本：**v0.84**（2026-12-19），调度失败外发告警（PLAN P17.3，spec `docs/specs/17.3-scheduler-alerts.md`，手册 `docs/SCHEDULER_OPS.md` §6.1）。
+  v0.77–v0.84 的公开平台能力与通用文档已同步到公开基线；不含内部业务领域包、取数连接器及相关内部测试与文档。
+- 分支：`master`（公开基线）已在本地完成 v0.77–v0.84 同步提交，**尚未推送**；`origin/master` 仍为 v0.76（`8bcb3c0`）。是否推送由用户决定。
+- 公开基线原则：`master` 只含平台能力、通用技能与公开文档，内部业务领域包、连接器与取数工具一律不进入。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
 - 换行：`.gitattributes` 为 `* text=auto eol=lf`，仓库本地 `core.autocrlf=false`。
-- 推送网络：只用直连（仓库级 `http.proxy`/`https.proxy` 已置空）；直连不可达
-  时暂停推送等恢复，不用代理绕行、不改走 SSH。
-- 镜像：`poc-sandbox:latest` = `sha256:e505443e5950`，`poc-sandbox:v074`
-  保留作回滚基线。
+- 推送网络：只用直连（仓库级 `http.proxy`/`https.proxy` 已置空）；直连不可达时暂停推送等恢复，不用代理绕行、不改走 SSH。
+- 镜像：`poc-sandbox:latest` = `sha256:e505443e5950`，`poc-sandbox:v074` 保留作回滚基线。
 
-## 2. 已实现：v0.76
+## 2. 已同步：v0.77–v0.84
 
-Spec：`docs/specs/capacity-scaling-v0.76.md`（已实现，AC1–AC3 全通过）
+### v0.84（P17.3 调度失败外发告警）
 
-- `server/config.py`：`SCHEDULER_MAX_CONCURRENT`（默认 2，`minimum=1`，
-  非法值告警回退）。
-- `server/schedulers/runtime.py`：
-  - 模块级 `_GATE` / `_GATE_LOOP` / `_GATE_LIMIT` + `_gate()`，按事件循环
-    与上限惰性重建（Semaphore 首次阻塞会绑定循环）；
-  - `_run_gated(job)` 在闸门内执行，`started=False` 时被取消直接
-    `_finish_attempt(..., "cancelled", "停机取消（排队未执行）")`；
-  - `_dispatch` 改为 `create_task(_run_gated(job))`，`_TASKS` 与 done 回调
-    语义不变；积压达 `上限 × 8` 的整数倍时 WARNING。
-- `server/schedulers/__init__.py`：facade `_OWNERS` 补 `_GATE*` / `_gate` /
-  `_run_gated` → `runtime`。
-- `docs/DEPLOYMENT.md` 新增「步骤 5f：容量规划与扩容（v0.76+）」：
-  ① 三池连接预算（单实例 24，state/usage 同 URL 时 16）与
-  `max_connections >= 实例数 × 单实例峰值 + 余量`；
-  ② 调度并发纵向/横向口径（横向不提升定时触发吞吐）；
-  ③ `CHAT_GLOBAL_CONCURRENCY` 为集群上限；
-  ④ 模型侧总并发 ≈ 8 + 1×2×4。
-- `docs/specs/multi-node-scheduling-v0.63.md` §8：TOCTOU 改写为显式接受项
-  （接受理由、触发条件、影响范围、再评估条件）。
-- `.env.example` 增加 `SCHEDULER_MAX_CONCURRENT` 注释项（配比 1:4）。
+- 配置（`server/config.py`）：`SCHEDULER_ALERT_WEBHOOK`（空=关闭）、`SCHEDULER_ALERT_THRESHOLD`（默认 3）、`SCHEDULER_ALERT_WINDOW_SECONDS`（默认 3600）、`SCHEDULER_ALERT_TIMEOUT`（默认 5.0）、`SCHEDULER_ALERT_HEADERS`（JSON 串）；`_env_finite` 防 nan/inf。
+- 新模块 `server/scheduler_alerts.py`：失败快照、13 键 payload（不含 reason 原文，`reason_code` 四值）、条件 upsert 占位 + 租约去重、token CAS 成功/释放、禁重定向 HTTP POST、后台 daemon 线程在途上限 4。
+- 钩子：`claims._audit_failure` 派发告警；`claims._acquire_run` 租约接管旧尝试时补写失败审计/告警；`recover_orphaned_runs` 逐行条件 UPDATE，仅 `rowcount > 0` 记 `abandoned`。
+- 状态表：`workflow_scheduler_alerts`（state 库，7 列）登记 `server/db.py` 的 `PG_TABLES`（共 **22** 张）/`PG_DDL`、`tools/migrate_db.py` 的 `STATE_TABLES` + `OPTIONAL_TABLES`、`tests/test_state_db_postgres.py`（`len(db.PG_TABLES) == 22` + PG 门控用例）。
+- 测试/文档：`tests/test_scheduler_alert_v084.py` 42 例；`docs/SCHEDULER_OPS.md` §6.1、`docs/FDE_TROUBLESHOOTING.md` §2.7、`docs/PLAN.md` 17.3 ✅、`README.md` v0.84；spec 17.3 v3.1 与四轮 spec 评审、两轮代码评审报告。
+
+### v0.83（P17.2 调度失败可查看）
+
+- `GET /api/admin/schedules`、`GET /api/admin/schedules/{schedule_id}/attempts`（只读、admin 门禁）；最近尝试、连续失败计数、实例明细与 404 语义。
+- `claims._finish_attempt()` 对 `failed`/`abandoned` 终态写审计「调度执行失败」；`recover_orphaned_runs()` 清扫补审计；`completed`/`cancelled` 不写。
+- 控制台新增「调度」页签（admin-only，共 19 页签），调度表 9 列 + 尝试明细 8 列；`AUDIT_PILL` 增加「调度执行失败」。
+- 测试：`tests/test_scheduler_admin_v083.py` 8 例；手册 `docs/SCHEDULER_OPS.md`、`docs/CONSOLE_GUIDE.md` §19。
+
+### v0.82（P17.1 调度失败留痕可诊断）
+
+- `server/schedulers/executor.py`：异常分支日志单行含 `schedule_id`/定义名/异常类型/消息（截断 200 字）；终态 `reason` 带异常消息；非 completed 分支补 WARNING。
+- `server/schedulers/store.py`：新增 `_fmt_duration()`；`list_trigger_attempts()` 输出补 `终态`/`耗时`/`run_id`。
+- 手册：`docs/SCHEDULER_OPS.md`；测试：`tests/test_scheduler_ops_v082.py` 5 例。
+
+### v0.81（P16 知识库使用侧可见性与授权模拟）
+
+- `server/routes/kb.py`：`kb_source` 增 `kind="raw"`（原文件下载）与 `kind="full"`（整篇渲染）；新增 `GET /api/kb/mine`。
+- `server/kb_admin.py`：`search_preview()` 支持 `as_role`/`as_department` 授权模拟并返回 `access` 判定；新增 `visible_libraries()`。
+- 控制台：知识库页签全角色可见，管理区按角色显隐，非管理员仅见「我可检索的知识库」；文档预览/下载与授权判定表。
+- 测试：`tests/test_kb_scope_v081.py` 18 例；手册 `docs/KB_GUIDE.md`、`docs/CONSOLE_GUIDE.md`。
+
+### v0.80（P15 知识库诊断与批量运维）
+
+- `server/kb_admin.py`：分块明细（offset/limit）、检索预览（hybrid/bm25/vector/empty）、ZIP 批量导入（≤500 条目、≤200MB、白名单后缀、路径校验）。
+- `server/routes/kb_admin.py` 新增 3 条端点：`GET /api/admin/kb/{name}/search`、`GET .../chunks`、`POST .../import`；导入成功后自动重建索引并审计。
+- 控制台：检索预览卡、批量导入卡、分块弹窗；`docs/KB_GUIDE.md` §2.5/2.6、`docs/FDE_TROUBLESHOOTING.md` §4.11。
+- 测试：`tests/test_kb_diag_v080.py` 17 例。
+
+### v0.79（P14 知识库管理面）
+
+- 新增 `server/kb_admin.py` 与 `server/routes/kb_admin.py`（6 条管理端点）：知识库列表/新建/重建、文档上传/删除、领域包授权范围改写（写前校验、强制重签、失败回滚）。
+- `tools/build_kb.py` 的 `build()` 返回统计 dict，`meta` 增 `n_docs`/`built_at`；`server/preflight.py` 新增第 42 项 `kb.index`；`server/file_assets.py` 可写范围扩展至 `kb`。
+- 控制台新增「知识库」页签（管理区、文档管理、包授权）；手册 `docs/KB_GUIDE.md`；`docs/CONSOLE_GUIDE.md` 18 页签/42 项。
+- 测试：`tests/test_kb_admin_v079.py` 21 例。
+
+### v0.78（P13 C 类业务裁决）
+
+- 裁决落盘 `docs/reviews/c-class-decisions.md`：C1 终验评测结论（pro 与 flash 对照）、C2 知识库分级口径与 L1–L4 定级表、C3 可观测性默认关闭与五类数据保留口径；三项 C 类缺口全部关闭。
+- 文档同步：`docs/reviews/production-readiness-summary.md` 关闭注记、`docs/PLAN.md` P13、`README.md` 版本记录。
+- 测试：`tests/test_c_class_decisions_v078.py` 8 例。
+
+### v0.77（P12 上线后运维四本手册）
+
+- 新增 `docs/KEY_ROTATION.md`、`docs/SANDBOX_OPS.md`、`docs/FDE_TROUBLESHOOTING.md`、`docs/CONSOLE_GUIDE.md`；`docs/PLAN.md` 新增 P12；`README.md` 补文档索引与版本记录。
+- 同步修正既有文档与代码不一致处（`tools/manage_users.py` 无 `setrole` 子命令、沙箱 `/run`/`/run_tool` 为同步函数走线程池）。
+- 测试：`tests/test_ops_manuals_v077.py` 9 例。
+
+### 同批同步的规划与评审文档
+
+- `docs/reviews/production-readiness-*.md`（P11 六域报告 + 总评级）、`docs/reviews/kb-maturity-evaluation-2026-12-18.md`。
+- P17 调度失败告警三档立项与交付记录（17.1–17.3）；P18 知识库成熟度整改立项（未开工）。
+- `docs/specs/17.1-scheduler-failure-diagnostics.md`、`docs/specs/17.2-scheduler-admin-view.md`、`docs/specs/17.3-scheduler-alerts.md`；`.trae/skills/spec-first/SKILL.md` 通用治理补充。
 
 ## 3. 验证
 
-- `tests/test_capacity_scaling_v076.py` **12 passed**。
-- `tests/test_workflow_schedules.py tests/test_module_boundaries_v068.py`
-  → **73 passed, 1 skipped**（加闸门后既有派发语义未破）。
-- 全量回归（本地开发分支，`.venv` 内）：**2311 passed, 32 skipped,
-  7 warnings in 864.75s**。
+- 全量回归（`.sync-master` worktree，`.venv\Scripts\python.exe -m pytest -q`）：**2039 passed, 34 skipped, 0 failed**（7 warnings，863.12s）。本机 Windows 在系统临时目录下偶发 `WinError 5`/SQLite 只读与并发 `os.replace` 竞争，换用独立本地临时目录后整轮通过；此前隔离复跑均确认非代码问题。
+- `tests/test_ops_manuals_v077.py` 定向：9 passed。
+- `PG_TABLES` 计数三处一致：`server/db.py` 22、`tools/migrate_db.py` STATE/OPTIONAL 表登记、`tests/test_state_db_postgres.py` 断言 22。
+- 公开工作树扫描：内部业务领域包、连接器、取数工具、内部测试/文档均不存在；公开文档已按公开基线口径核对。
 
 ## 4. 待办
 
-- 依赖跟踪：`fastmcp 4.x`（等 mcp 2.x 生态）、`langfuse 5.x`、`orjson`
-  上游修复版；上游一有修复就重跑 `tools/lock_deps.py` + 全量回归。
-- 镜像侧：`python:3.12-slim` 仍有 49 条无修复 HIGH（util-linux / sqlite /
-  ncurses / perl-base），等 Debian 补丁后重建基础镜像并重跑 `image_scan.py`。
-- `pgsty/minio` 为**长期采用**（2026-12-17 决定，不回切官方）；上游 tag
-  内容变化由 `pin_images.py --check` 的摘要比对暴露，升级须显式 `--write`。
-- 直连恢复后推送 master。
+- 本轮只做本地提交，**不推送**；由用户决定推送 master 的时机与网络条件（只用直连）。
+- P11 汇总的 **B 类证据**仍未完成：PG 两节点故障演练、滚动升级/回滚证据、备份恢复演练、全量离线回归 + 沙箱出网封锁重放。
+- P17 调度失败告警三档已全部交付并关闭；上线前置条件 2「调度失败告警通道验证并文档化」可在 B 类演练中一并留证关闭。
+- **P18 知识库成熟度整改**（2026-12-18 立项，未开工，PLAN 序号 70–73）：18.1 增量索引 → 18.2 共享知识库协作流 → 18.3 Rerank → 18.4 索引 PG 双后端与容量基线。
+- 依赖跟踪：`fastmcp 4.x`（等 mcp 2.x 生态）、`langfuse 5.x`、`orjson` 上游修复版；上游一有修复就重跑 `tools/lock_deps.py` + 全量回归。
+- 镜像侧：`python:3.12-slim` 仍有 49 条无修复 HIGH（util-linux / sqlite / ncurses / perl-base），等 Debian 补丁后重建基础镜像并重跑 `image_scan.py`。
+- `pgsty/minio` 为**长期采用**（2026-12-17 决定，不回切官方）；上游 tag 内容变化由 `pin_images.py --check` 的摘要比对暴露，升级须显式 `--write`。
 
 ## 5. 关键文件
 
 ```text
-server/schedulers/runtime.py                  调度派发闸门（本版改动）
-server/config.py                              SCHEDULER_MAX_CONCURRENT
-server/schedulers/__init__.py                 facade 转发新增符号
-docs/specs/capacity-scaling-v0.76.md          v0.76 spec（本版新增）
-docs/specs/multi-node-scheduling-v0.63.md     §8 TOCTOU 显式接受项
-docs/DEPLOYMENT.md                            步骤 5f 容量与扩容
-tests/test_capacity_scaling_v076.py           v0.76 用例（12）
-.env.example                                  调度并发配置注释
+server/scheduler_alerts.py                     v0.84 调度失败外发告警（新模块）
+server/schedulers/claims.py                    v0.83/v0.84 失败审计、告警钩子与孤儿清扫
+server/db.py                                   PG_TABLES 22 张（+workflow_scheduler_alerts）
+tools/migrate_db.py                            STATE_TABLES/OPTIONAL_TABLES 加告警状态表
+tests/test_scheduler_alert_v084.py             v0.84 告警用例（42）
+docs/specs/17.3-scheduler-alerts.md            v0.84 spec（v3.1）
+docs/specs/17.1-scheduler-failure-diagnostics.md
+docs/specs/17.2-scheduler-admin-view.md
+server/schedulers/runtime.py                   调度派发闸门（v0.76）
+server/schedulers/executor.py                  v0.82 失败诊断日志
+server/schedulers/store.py                     v0.82/v0.83 调度列表与尝试明细
+server/routes/schedules.py                     v0.83 调度管理只读端点（2 条）
+tests/test_scheduler_admin_v083.py             v0.83 调度管理视图 + 失败审计用例（8）
+server/kb_admin.py                             v0.79–v0.81 知识库管理 + 诊断/导入 + 可见性/授权模拟
+server/routes/kb_admin.py                      v0.79–v0.81 知识库管理端点
+server/routes/kb.py                            v0.81 kb_source 增 kind=full/raw + GET /api/kb/mine
+server/preflight.py                            _check_kb_index（第 42 项 kb.index）
+tools/build_kb.py                              build() 返回统计 dict + meta n_docs/built_at
+web/console.html / web/assets/console/main.js v0.79–v0.83 知识库/调度页签与控制台视图
+docs/KB_GUIDE.md                               v0.79/v0.80 知识库运维手册
+tests/test_kb_admin_v079.py                    v0.79 知识库管理面用例（21）
+tests/test_kb_diag_v080.py                     v0.80 检索预览/分块/导入用例（17）
+tests/test_kb_scope_v081.py                    v0.81 可见性/授权模拟/预览下载用例（18）
+docs/KEY_ROTATION.md                           v0.77 密钥轮换手册
+docs/SANDBOX_OPS.md                            v0.77 沙箱运维手册
+docs/FDE_TROUBLESHOOTING.md                    v0.77 现场排障手册
+docs/CONSOLE_GUIDE.md                          v0.77 控制台操作手册
+docs/SCHEDULER_OPS.md                          v0.82 调度运维手册
+docs/reviews/c-class-decisions.md              v0.78 C 类三项裁决
+tests/test_c_class_decisions_v078.py           v0.78 裁决文档断言
+tests/test_ops_manuals_v077.py                 v0.77 手册覆盖断言
 ```
 
 ## 6. 开工检查
@@ -85,15 +140,14 @@ Get-NetTCPConnection -LocalPort 7100 -State Listen
 ```
 
 预期：工作区干净；7100 未监听；锁校验「一致」；摘要校验「9 个引用」通过。
-注意：`tools/*.py` 与 `pytest` 必须用 `.venv\Scripts\python.exe`，
-系统 Python 3.12 缺 cyclonedx 且依赖版本旧，会让 v0.74 供应链用例误报。
+注意：`tools/*.py` 与 `pytest` 必须用 `.venv\Scripts\python.exe`，系统 Python 3.12 缺 cyclonedx 且依赖版本旧，会让 v0.74 供应链用例误报。
 
 ## 7. 续接提示
 
 ```text
-先读 docs/HANDOFF.md。v0.76 已实现：调度执行并发闸门
-（SCHEDULER_MAX_CONCURRENT 默认 2，超出在内存排队，停机取消落 cancelled）、
-部署文档步骤 5f 容量公式与纵向/横向扩容口径、TOCTOU 显式接受项。
-历史：v0.74 依赖锁 + SBOM + 漏洞门禁；v0.75 镜像摘要固定 + 镜像门禁 +
-离线制品（tools/pin_images.py、image_scan.py、offline_bundle.py）。
+先读 docs/HANDOFF.md。master 公开基线已同步到 v0.84：
+调度失败外发告警（SCHEDULER_ALERT_WEBHOOK 等 5 项配置、workflow_scheduler_alerts
+状态表、PG_TABLES 22）、调度管理页签与失败审计、知识库管理/诊断/可见性授权模拟、
+C 类裁决关闭、四本运维手册。
+本轮只做本地提交，尚未推送；由用户决定推送时机。
 ```

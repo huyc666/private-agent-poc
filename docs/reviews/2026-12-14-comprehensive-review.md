@@ -1,7 +1,7 @@
 # 全面审核报告（架构 / 模块化 / 安全 / 高可用）
 
 - 日期：2026-12-14
-- 基线：v0.68（分支 `local/domain-packs`，回归基线 2206 tests passed）
+- 基线：v0.68（本地开发分支，回归基线 2206 tests passed）
 - 范围：`server/main.py`、`server/auth.py`、`server/db.py`、`server/state.py`、
   `server/session_lock.py`、`server/instance.py`、`server/agent/checkpointer.py`、
   `server/tools_builtin.py`、`server/readiness.py`、`docker/docker-compose.sandbox.yml`、
