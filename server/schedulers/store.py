@@ -168,6 +168,19 @@ def _fmt_ts(ts) -> str:
     except (TypeError, ValueError):
         return str(ts or "")
 
+def _fmt_duration(created_at, finished_at) -> str:
+    try:
+        created = float(created_at)
+        finished = float(finished_at)
+    except (TypeError, ValueError):
+        return ""
+    if not finished or finished < created:
+        return ""
+    delta = finished - created
+    if delta < 1:
+        return f"{int(delta * 1000)}ms"
+    return f"{delta:.1f}s"
+
 def _params_summary(params_json: str) -> str:
     try:
         data = json.loads(params_json)
@@ -236,6 +249,11 @@ def list_trigger_attempts(schedule_id: str = "", limit: int = 20) -> str:
                 f" {_fmt_ts(r['created_at'])}")
         if r["outcome"]:
             line += f" 终态：{r['outcome']}"
+            duration = _fmt_duration(r["created_at"], r["finished_at"])
+            if duration:
+                line += f" 耗时：{duration}"
+        if r["run_id"]:
+            line += f" run_id：{r['run_id']}"
         if r["reason"]:
             line += f" 原因：{r['reason']}"
         lines.append(line)

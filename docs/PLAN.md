@@ -266,7 +266,7 @@ executor 并发口径、FencedCheckpointer TOCTOU 接受项、四本运维手册
 
 | # | 优先级 | 事项 | 实现 | 规模 | 验收标准 |
 |---|---|---|---|---|---|
-| 17.1 | **67** | 失败留痕可诊断 | `executor.execute_job()` 异常分支补 `schedule_id`/`definition_name`/异常消息（截断）；`_finish_attempt()` 的 `reason` 带同信息；`list_trigger_attempts()` 输出补 `outcome` 与终态耗时 | S | 失败日志一行可 grep 到 schedule_id 与定义名；尝试表 reason 含异常消息；既有调度用例全通过 |
+| 17.1 | **67** ✅ | 失败留痕可诊断 | `executor.execute_job()` 异常分支日志一行含 `schedule_id`/`definition_name`/异常类型/异常消息（单行化并截断 200 字），非 completed 终态分支补 WARNING 同上下文；`_finish_attempt()` 的 `reason` 带异常消息；`store._fmt_duration()` + `list_trigger_attempts()` 输出补 `终态`/`耗时`/`run_id`；手册 `docs/SCHEDULER_OPS.md`；`tests/test_scheduler_ops_v082.py` 5 例 | S | 失败日志一行可 grep 到 schedule_id 与定义名；尝试表 reason 含异常消息；`list_trigger_attempts()` 显示 `终态：failed 耗时：… run_id：…`；既有调度用例全通过 |
 | 17.2 | **68** | 控制台调度页签 + 失败审计 | `GET /api/admin/schedules`（调度列表 + 最近尝试 + 连续失败计数）、`GET /api/admin/schedules/{id}/attempts`；控制台新增「调度」页签（admin-only，19 页签）；`failed`/`abandoned` 终态写审计「调度执行失败」 | M | 页签可见最近失败与连续失败次数；失败可定位到实例与 run_id；审计可按「调度执行失败」筛选 |
 | 17.3 | **69** | 外发告警（webhook） | `SCHEDULER_ALERT_WEBHOOK` + 连续失败阈值/去重窗口配置；在 `failed`/`abandoned` 分支挂 hook，复用 `server/connectors.py` 的 HTTP 外发路径（`_post_json`）或等价最小实现，不引入新依赖；发送失败只 WARNING，不影响调度 | M | 连续失败达阈值触发一次外发（窗口内去重）；webhook 不可达不阻断执行；告警内容含 schedule_id/定义名/连续失败数/run_id |
 

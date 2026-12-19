@@ -78,9 +78,11 @@ async def execute_job(job: dict) -> str:
             _claims._finish_attempt(schedule_id, trigger_id, "completed",
                             run_id=run_id, owner=owner)
         else:
+            reason = f"执行失败（实例状态：{status or '未知'}）"
+            logger.warning("[scheduler] 自动触发执行失败 schedule=%s definition=%s：%s",
+                           schedule_id, job.get("definition_name", ""), reason)
             _claims._finish_attempt(schedule_id, trigger_id, "failed",
-                            f"执行失败（实例状态：{status or '未知'}）",
-                            run_id=run_id, owner=owner)
+                            reason, run_id=run_id, owner=owner)
         return out
     except asyncio.CancelledError:
         reason = "运行租约被接管" if lease_lost["value"] else "停机取消"
@@ -94,10 +96,16 @@ async def execute_job(job: dict) -> str:
                             run_id=run_id, owner=owner)
         raise
     except Exception as e:
-        logger.error("[scheduler] 自动触发执行失败（%s）", type(e).__name__)
+        detail = " ".join(str(e).split())[:200]
+        logger.error(
+            "[scheduler] 自动触发执行失败 schedule=%s definition=%s（%s）：%s",
+            schedule_id, job.get("definition_name", ""), type(e).__name__,
+            detail)
+        reason = f"执行异常（{type(e).__name__}）"
+        if detail:
+            reason += f"：{detail}"
         _claims._finish_attempt(schedule_id, trigger_id, "failed",
-                        f"执行异常（{type(e).__name__}）", run_id=run_id,
-                        owner=owner)
+                        reason, run_id=run_id, owner=owner)
         return f"自动触发执行失败（{type(e).__name__}）"
     finally:
         heartbeat_task.cancel()

@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.81**（2026-12-18）
+**版本：v0.82**（2026-12-19）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -559,7 +559,7 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 
 **新机器部署请直接看 [DEPLOYMENT.md](docs/DEPLOYMENT.md)（POC 部署手册）。** 生产上机另有 [PRODUCTION.md](docs/PRODUCTION.md)（生产部署清单 + 验收用例）。
 
-上线后运维五本手册：
+上线后运维六本手册：
 
 | 手册 | 场景 |
 |---|---|
@@ -568,6 +568,7 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 | [FDE_TROUBLESHOOTING.md](docs/FDE_TROUBLESHOOTING.md) | 现场排障：三分钟分诊、错误码、preflight 42 项 |
 | [CONSOLE_GUIDE.md](docs/CONSOLE_GUIDE.md) | 管理控制台 18 个页签与角色门禁 |
 | [KB_GUIDE.md](docs/KB_GUIDE.md) | 知识库运维：建库、文档/ZIP 入库、重建索引、授权、检索预览、原文预览/下载、排障 |
+| [SCHEDULER_OPS.md](docs/SCHEDULER_OPS.md) | 调度运维：尝试表字段、失败日志 grep、`list_trigger_attempts` 口径、失败分诊与巡检节奏 |
 
 ## 从 POC 到生产的路线图
 
@@ -598,11 +599,14 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 总评级「有条件生产就绪」，剩余开放项为 P11 汇总的
 B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、备份恢复演练、
 离线回归 + 沙箱出网封锁重放，见 `docs/reviews/production-readiness-summary.md`），
-以及两个已立项未开工的批次：
-- **P17 调度失败告警通道**（2026-12-18 立项，PLAN 序号 67–69）：失败目前只写
-  `workflow_trigger_attempts` 与一行无上下文的日志，控制台无调度页、失败不写审计、
+以及两个已立项、进行中的批次：
+- **P17 调度失败告警通道**（2026-12-18 立项，PLAN 序号 67–69）：17.1 失败留痕可诊断
+  已交付（v0.82，手册 `docs/SCHEDULER_OPS.md`）；17.2 控制台调度页签 + 失败审计、
+  17.3 webhook 外发未开工。背景：失败此前只写 `workflow_trigger_attempts` 与一行
 
 ## 版本记录
+
+- **v0.82**：调度失败留痕可诊断（PLAN P17.1，手册 `docs/SCHEDULER_OPS.md`）——P17 三档的第一档，只改留痕、不动调度语义：① `executor.execute_job()` 异常分支日志由「只有异常类型名」改为一行含 `schedule=%s definition=%s（异常类型）：异常消息`（消息单行化、截断 200 字），异常终态 `reason` 带同消息；实例终态非 completed 的分支补一条 WARNING 同上下文日志。② `schedulers/store.py` 新增 `_fmt_duration()`，`list_trigger_attempts()` 输出在 `终态：…` 后追加 `耗时：…`（<1s 显示 ms，否则 N.Ns），并新增 `run_id：…` 便于定位 `workflow_instances`。③ 新增 `docs/SCHEDULER_OPS.md`（尝试表 14 字段、result/outcome 枚举、日志关键字表、查询与输出示例、失败形态分诊表、运行机制配置、巡检节奏、上线核对）。④ 新增 `tests/test_scheduler_ops_v082.py` 5 例（异常分支日志上下文与 reason、200 字截断、非 completed 分支、耗时格式化、文档与 PLAN/README 断言）。全量 **2390 passed / 32 skipped**。
 
 - **v0.81**：知识库使用侧可见性与授权模拟（PLAN P16，手册 `docs/KB_GUIDE.md`）——在 v0.79 管理面与 v0.80 诊断面之后补齐「谁能用哪个库」的三处空白，不改检索算法与 `kb_allowed` 判定链：① **文档全文预览与原文件下载**：`GET /api/kb/source` 新增 `kind=full`（把窗口放宽到 `a=1, b=1e9` 后按扩展名分派 PDF 流 / docx mammoth 页 / 文本片段页，复用既有三条渲染分流）与 `kind=raw`（`FileResponse` 直出原文件，中文名按 RFC 5987 编码）；两者与既有原文定位共用同一条 `kb_allowed` 授权与路径校验（越权、路径穿越、非白名单后缀一律 404）。② **检索预览按包视角模拟 RBAC**：`kb_admin.search_preview()` 增 `as_role`/`as_department`，返回体新增 `access` 段，逐声明包给出 `role_denied`/`denied`/`allowed` 与放行/拒绝原因（多包 OR，开放模式 `mode="open"` 恒放行）；只给部门不给角色直接报「模拟身份需同时指定角色」；`GET /api/admin/kb/{name}/search` 同步接受两个查询参数。③ **使用侧可见性**：新增 `GET /api/kb/mine`（`kb_admin.visible_libraries()`），用 `kb_access.kb_allowed(..., packs_list=list_packs())` 过滤出当前身份可检索的库并附文档数/分块数/索引是否落后/来源包；认证模式无身份 401，开放模式全量可见。④ **控制台按角色分视图**：知识库页签去掉 `data-admin-only`（全角色可见），管理区块统一 `data-kb-admin="1"` 由 `applyKbRoleView()` 按角色显隐，非管理员只看到「我可检索的知识库」只读卡与只读提示；文档行新增「预览」「下载」按钮（下载走带 Bearer 头的 blob，不复用上传件的 `data-upload-dl` 钩子）；检索预览工具栏新增模拟角色/模拟部门，结果下方渲染授权判定表。⑤ 文档同步：`KB_GUIDE.md` 补角色分视图、2.3 预览/下载、2.5 模拟授权与使用侧可见性、§3.2 四条命令、错误码三行、症状四行、核对表三项；`CONSOLE_GUIDE.md` 补角色表/页签权限/§8/API 三行；`FDE_TROUBLESHOOTING.md` 补 2.5 一条与 4.11 四步分诊。新增 `tests/test_kb_scope_v081.py` 18 例；全量 **2385 passed / 32 skipped**（741.30s）。
 
