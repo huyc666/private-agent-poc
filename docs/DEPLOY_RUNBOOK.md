@@ -221,7 +221,11 @@ kill $(pgrep -f "server/main.py")
   临时库恢复校验）；升级前必须有新鲜 `passed` 备份，否则 preflight 的
   `backup.latest_verified` 失败。SQLite 部署备份 `data/`。详见
   `docs/BACKUP_RESTORE.md`。
-- **密钥轮换**：换 `PACK_SIGNING_KEY` 后必须 `tools/sign_pack.py --all` 重签
+- **密钥轮换**：换 `PACK_SIGNING_KEY` 后必须 `tools/sign_pack.py --all` 重签；
+  九类密钥（含网关 master key、PG 密码、沙箱令牌、连接器 HMAC）的完整步骤见
+  `docs/KEY_ROTATION.md`
+- **现场排障**：`python tools/preflight.py` → `docs/FDE_TROUBLESHOOTING.md`；
+  沙箱见 `docs/SANDBOX_OPS.md`，控制台见 `docs/CONSOLE_GUIDE.md`
 - **用户轮换**：`manage_users.py rotate <用户名> --days N`，旧 Key 立即失效
 - **水平扩展**：前置负载均衡 + 多节点 Agent（状态已外置，见 CONCURRENCY.md 第六节）
 - **容量压测**：`python tools/capacity_probe.py --users 4 --requests-per-user 6 --model-delay 0.25`

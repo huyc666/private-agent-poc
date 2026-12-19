@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.76**（2026-12-17）
+**版本：v0.77**（2026-12-17）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -559,6 +559,15 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 
 **新机器部署请直接看 [DEPLOYMENT.md](docs/DEPLOYMENT.md)（POC 部署手册）。** 生产上机另有 [PRODUCTION.md](docs/PRODUCTION.md)（生产部署清单 + 验收用例）。
 
+上线后运维四本手册：
+
+| 手册 | 场景 |
+|---|---|
+| [KEY_ROTATION.md](docs/KEY_ROTATION.md) | 九类密钥的轮换步骤、验证与回滚 |
+| [SANDBOX_OPS.md](docs/SANDBOX_OPS.md) | 沙箱容器约束、令牌一致性、出网封锁验证、依赖构建 |
+| [FDE_TROUBLESHOOTING.md](docs/FDE_TROUBLESHOOTING.md) | 现场排障：三分钟分诊、错误码、preflight 41 项 |
+| [CONSOLE_GUIDE.md](docs/CONSOLE_GUIDE.md) | 管理控制台 17 个页签与角色门禁 |
+
 ## 从 POC 到生产的路线图
 
 1. ~~沙箱~~：代码执行沙箱已交付 ✅（docker/docker-compose.sandbox.yml，fail-closed）
@@ -581,13 +590,15 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 18. ~~包市场~~：已交付 ✅（v0.25.0：内网私有索引 + 验签 + 审批 + 一键安装，远端索引同源约束与 fail-closed）
 19. ~~企业连接器~~：已交付 ✅（v0.26.0：声明式注册表，HTTP / MCP 两类 transport，出站工具 + RBAC + 审批 + 审计，入站 HMAC webhook 触发对话并回调，双向交互实测通过）
 
-功能规划（P1–P8）与生产化整改（P9.1–9.8）已全部交付；剩余开放项为
-供应链治理（P9.9）与全面审核整改（P10，来源
-docs/reviews/2026-12-14-comprehensive-review.md）。执行优先级与依赖见
-docs/PLAN.md。
+功能规划（P1–P8）、生产化整改（P9）、全面审核整改（P10）、
+分功能生产级评价（P11）与上线前置条件 A 类收尾（P12）已全部交付。
+总评级「有条件生产就绪」，剩余开放项为 P11 汇总的 B 类真实环境验收证据
+与 C 类业务裁决，见 `docs/reviews/production-readiness-summary.md`。
+执行优先级与依赖见 `docs/PLAN.md`。
 
 ## 版本记录
 
+- **v0.77**：上线前置条件 A 类收尾——补齐四本运维手册（PLAN P12），不涉及业务代码改动。`docs/KEY_ROTATION.md` 覆盖九类密钥（包签名 HMAC、网关 master key、PostgreSQL 密码、沙箱共享令牌、连接器入站 HMAC、LDAP 绑定密码、Langfuse 密钥对、用户凭据、引导管理员）的影响面、轮换顺序、验证命令与回滚，明确「先签名后重启」与「改密只对新卷生效」等易错点；`docs/SANDBOX_OPS.md` 覆盖容器六层约束、令牌三处一致、出网封锁的三条 iptables 与回归演练、`/modules` 依赖探测与镜像重建、限额调整、10 条故障处置与升级回滚；`docs/FDE_TROUBLESHOOTING.md` 给出「liveness → readiness → preflight → 日志」三分钟分诊，按 readiness 8 项、HTTP/SSE/连接器错误码、preflight 41 项分组排障，并规定现场证据包与脱敏口径；`docs/CONSOLE_GUIDE.md` 逐页说明 17 个页签、角色门禁、6 个弹窗与管理 API 对照。`docs/PLAN.md` 新增 P12 小节（12.1–12.5 全 ✅），`docs/HANDOFF.md` 与 README 文档索引同步。文档中每条命令、配置项与错误文案均与代码实现核对一致（含纠正既有文档里不存在的 `manage_users.py setrole` 用法，以及沙箱「串行处理」的误述——`/run`、`/run_tool` 是同步 `def`，由 FastAPI 线程池并发执行）。新增 `tests/test_ops_manuals_v077.py` 9 例，断言手册覆盖九类密钥、沙箱 compose 约束、preflight 检查项 id、readiness 八项、错误码、17 个控制台页签与 README 索引，防止文档与代码契约脱节；全量 **2320 passed / 32 skipped**（556.65s）。
 - **v0.76**：容量与扩容口径（spec：docs/specs/capacity-scaling-v0.76.md，PLAN 10.6）——调度执行新增进程内并发闸门，配置项 `SCHEDULER_MAX_CONCURRENT`（默认 2，单作业内部最多 4 路并行，约对齐 `CHAT_GLOBAL_CONCURRENCY=8`），超限作业在内存排队，`stop_loop` 可取消排队与在途任务，排队作业被取消时直接落 `cancelled`（「排队未执行」）而不等实例判死；任务积压达到上限 8 倍整数倍时输出一次 WARNING。`docs/DEPLOYMENT.md` 新增「步骤 5f：容量规划与扩容」，给出 `max_connections >= 实例数 × 单实例峰值 + 余量` 公式（三池 24 / 状态与用量同 URL 时 16）、默认 100 连接下的实例数换算示例、调度的纵向/横向扩容口径（横向只提升 chat 与审批，不提升定时触发吞吐）、对话并发槽的集群语义与模型侧总并发估算。`multi-node-scheduling-v0.63.md` §8 把 FencedCheckpointer 多节点 TOCTOU 窗口改写为显式接受项，记录接受理由（孤儿数据不可达 vs 每次写入多一次网络往返）、触发条件与影响范围。新增 `tests/test_capacity_scaling_v076.py` 12 例，全量 **2311 passed / 32 skipped**（864.75s）。
 - **v0.75**：镜像摘要固定、镜像漏洞门禁与离线制品（spec：docs/specs/image-pinning-v0.75.md）——`docker/*.yml` 的 9 个外部镜像全部改为 `repo:tag@sha256:<index digest>`，解析结果与平台摘要记入 `docker/image-pins.json`（含 `resolved_at` 与替代关系），`tools/pin_images.py` 提供 `--write` / `--check [--offline]` 防漂移；`tools/image_scan.py` 调 Trivy 扫描并输出 `docs/sbom/image-scan-v0.75.json`，门禁口径为「CRITICAL/HIGH 且有修复版本即阻断，无修复版本只告警」，白名单 `docs/sbom/image-scan-allowlist.json` 必须带理由与到期日；`tools/offline_bundle.py` 产出 wheelhouse（`--require-hashes`）+ `docker save` 镜像 tar + `MANIFEST.json`，支持 `--verify` 与一键 `install.sh`，供内网离线安装与回滚；preflight 新增 `images.pins` 静态校验。沙箱镜像构建期补丁升级 OS 包、卸载 pip/setuptools 并删 ensurepip，构建改用国内 Debian 镜像源（可 `SANDBOX_APT_MIRROR` 覆盖）并把 `Acquire::ForceIPv4=true` 固定下来。实测沙箱镜像 201 条漏洞中「有修复版本」的 CRITICAL/HIGH 为 0（旧镜像 11 条可修复 HIGH + 6 条 pip 漏洞），离线制品 150 文件 / 516 MB 校验通过、干净 venv 离线安装 144 包成功，升级与回滚演练三阶段 `/health` 与 `/run` 均 200。新增 `tests/test_supply_chain_v075.py` 26 例，全量 **2299 passed / 32 skipped**。
 - **v0.74**：依赖锁定、SBOM 与漏洞门禁（spec：docs/specs/supply-chain-lock-v0.74.md）——`requirements.lock` 锁定 147 个运行时包（含 win32/linux/darwin 三平台哈希，头部记录 `requirements.txt` 的 sha256 指纹），部署改用 `pip install --require-hashes`；`tools/lock_deps.py` 负责生成与 `--check` 漂移检测，`tools/gen_sbom.py` 输出 CycloneDX 1.6 SBOM 到 `docs/sbom/`，`tools/supply_chain_check.py` 做漏洞门禁（直接依赖命中即阻断、传递依赖默认阻断、扫描失败 fail-closed）；preflight 新增 `supply.lock` 本地校验（lock 缺失/无哈希/源指纹不符即 fail）。同期把直接依赖升到当前可用最新版（authlib 1.9.11、joserfc 1.8.0、certifi 2026.11.20、dnspython 2.9.2、filelock 4.6.1、pillow 13.0.0、fastembed 0.10.0、fastapi 0.168.1、uvicorn 0.57.0、starlette 1.10.0、opentelemetry 1.46.1 等），沙箱基础镜像依赖同步；`fastmcp 4.x`（需 mcp 2.x）与 `langfuse 5.x` 暂不升级。漏洞扫描 166 个包，直接依赖命中 0，仅 `orjson 3.13.0` 4 条 PYSEC 且上游无修复版本，按传递依赖告警留档。干净 venv 按哈希安装 147 包通过（243s）；新增 `tests/test_supply_chain_v074.py` 24 例（含换行指纹与「锁/SBOM 不带内部监管依赖」守卫），全量 **2273 passed / 32 skipped**。

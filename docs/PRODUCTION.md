@@ -209,7 +209,11 @@ admin 专属，结果结构同 CLI，并写审计 `action="生产自检"`。
   不放在 `TOOL_WORKSPACE` 内；备份集必须复制到异机/NAS。SQLite 部署仍需备份
   `data/`、知识库索引（`kb/`）与 `logs/`。恢复与演练见 `docs/BACKUP_RESTORE.md`。
 - **密钥轮换**：更换 `PACK_SIGNING_KEY` 后必须 `tools/sign_pack.py --all` 重签全部包；
-  轮换网关 master key 需同步 `.env` 的 `LLM_API_KEY` 并重启 Agent
+  轮换网关 master key 需同步 `.env` 的 `LLM_API_KEY` 并重启 Agent。
+  九类密钥的完整步骤、影响面、验证与回滚见 `docs/KEY_ROTATION.md`
+- **现场排障**：先跑 `python tools/preflight.py`，再按
+  `docs/FDE_TROUBLESHOOTING.md` 的分诊表定位；沙箱问题见
+  `docs/SANDBOX_OPS.md`，控制台操作见 `docs/CONSOLE_GUIDE.md`
 - **新增包流程**：代码审计 → 放入 `packs/` → `tools/sign_pack.py <包名>` →
   若声明了 `requires_modules` 则 `POST /api/admin/sandbox/rebuild` →
   对话中启用（挂审批）

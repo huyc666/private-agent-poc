@@ -976,7 +976,7 @@ usage.db 是运行数据（v0.17.19 起默认在 `data/` 目录），备份/迁�
 | 连接器没生效 | `/api/health` 的 `connectors` 字段为空 → 检查 `connectors/*.json` 的 `enabled`、name 与文件名是否一致、type/transport 是否合法；损坏条目启动日志有 WARNING |
 | 连接器入站 401/503 | 401 = 签名或时间戳不对（校验 `HMAC(secret, "<ts>\n<body>")` 与 `CONNECTOR_INBOUND_WINDOW`）；503 = `inbound.secret_env` 指向的环境变量未设置 |
 | 目录账号登不上 | `/api/health` 看 `ldap_enabled` 是否为 true（URL/base_dn/自定义 filter 缺 `{username}` 都会判未启用）；日志 `[ldap]` 前缀给出失败阶段（bind / search / user-bind）；搜索命中 0 条或 >1 条都拒绝（重名需改 `LDAP_USER_FILTER` 精确到部门或工号） |
-| 目录账号登上了但不是管理员/部门不对 | 自动建档只给 `LDAP_DEFAULT_ROLE`；本地已存在同名账号时**不改 role**，用 `manage_users.py setrole/setdept` 调整；同名本地账号若设了密码则拒绝目录登录（属预期防提权行为） |
+| 目录账号登上了但不是管理员/部门不对 | 自动建档只给 `LDAP_DEFAULT_ROLE`；本地已存在同名账号时**不改 role**，用控制台「用户与 Key 管理」页或 `POST /api/admin/users/{用户名}/role` 改角色、`manage_users.py setdept` 改部门（CLI 没有 `setrole` 子命令）；同名本地账号若设了密码则拒绝目录登录（属预期防提权行为） |
 | 日志文件没有生成 | `LOG_FILE_ENABLED` 是否为 true；`LOG_DIR` 是否可写（不可写只告警不阻断，控制台仍有 WARNING）；确认 `logs/pap-YYYYMMDD.log` 日期是今天 |
 | `/api/admin/logs` 查不到刚发生的错误 | 需 admin 身份（401/403 分别代表未登录/非管理员）；文件按天切，跨零点查昨天要带 `since/until`；单文件只解析末 `LOG_MAX_QUERY_LINES` 行（默认 20000） |
 | Langfuse 徽章红色 | 观测栈未启动或 LANGFUSE_HOST 不对；不影响聊天 |
