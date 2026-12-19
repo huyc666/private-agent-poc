@@ -74,6 +74,7 @@ async function checkHealth() {
     $('roleBadge').textContent = isAdmin ? '管理员' : (isUser ? '用户' : '审批人');
     $('roleBadge').style.display = '';
     $('mainView').style.display = '';
+    applyKbRoleView();   // v0.81：知识库页按角色切换管理视图 / 只读视图
     document.querySelectorAll('.ctab').forEach(t => {
       const roles = (t.dataset.roles || '').split(',').filter(Boolean);
       const allowed = roles.length
@@ -151,7 +152,7 @@ function switchTab(view) {
   if (view === 'view-audit' && !$('auditRows').children.length) loadAudit();
   if (view === 'view-sessions' && !$('sessionRows').children.length) loadSessions();
   if (view === 'view-packs' && !$('packRows').children.length) loadPacks();
-  if (view === 'view-kb' && !$('kbRows').children.length) loadKb();
+  if (view === 'view-kb' && !(kbIsAdmin() ? $('kbRows') : $('kbMineRows')).children.length) loadKb();
   if (view === 'view-uploads' && !$('uploadRows').children.length) loadUploads();
   if (view === 'view-outputs' && !$('outputRows').children.length) loadOutputs();
   if (view === 'view-usage' && !$('usageUserRows').children.length) loadUsage();
@@ -185,7 +186,7 @@ const AUDIT_PILL = {
   '停用包': 'pill role-admin', '启用包': 'pill role-admin',
   '新建知识库': 'pill role-admin', '修改包授权': 'pill role-admin',
   '知识库文档上传': 'pill role-admin', '重建知识库索引': 'pill role-admin',
-  '知识库文档删除': 'pill st-revoked',
+  '知识库文档删除': 'pill st-revoked', '知识库批量导入': 'pill role-admin',
 };
 async function loadAudit() {
   const params = new URLSearchParams();
@@ -517,6 +518,42 @@ $('packRows').addEventListener('click', async e => {
 let kbList = [];
 let kbSelected = '';
 let kbScopePack = '';
+function kbIsAdmin() {
+  return !me || me.role === 'admin';
+}
+function applyKbRoleView() {
+  const admin = kbIsAdmin();
+  document.querySelectorAll('[data-kb-admin="1"]').forEach(el => {
+    el.style.display = admin ? '' : 'none';
+  });
+  $('kbMineCard').style.display = admin ? 'none' : '';
+  $('kbRoleHint').style.display = admin ? 'none' : '';
+  $('kbRoleHint').textContent = admin
+    ? ''
+    : '本页对你是只读视图：只显示当前身份可检索的知识库；建库、上传、重建与授权由管理员操作。';
+}
+async function loadKbMine() {
+  const { ok, status, data } = await api('/api/kb/mine');
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast('加载知识库清单失败'); return; }
+  const libs = data.libraries || [];
+  const tb = $('kbMineRows');
+  tb.innerHTML = '';
+  for (const lib of libs) {
+    const idx = lib.indexed
+      ? (lib.stale ? '<span class="pill st-expired">索引落后</span>' : '<span class="pill st-ok">就绪</span>')
+      : '<span class="pill st-revoked">未建索引</span>';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><span class="uname">${esc(lib.name)}</span></td>` +
+      `<td class="detail-cell">${esc(lib.description || '')}</td>` +
+      `<td>${lib.doc_count}${lib.chunks ? ` · ${lib.chunks} 块` : ''}</td>` +
+      `<td>${idx}${lib.has_vec ? ' <span class="muted">· 向量</span>' : ''}</td>` +
+      `<td class="detail-cell">${esc((lib.packs || []).join('、') || '—')}</td>`;
+    tb.appendChild(tr);
+  }
+  $('kbMineEmpty').style.display = libs.length ? 'none' : '';
+}
 function fmtBytes(n) {
   const v = Number(n) || 0;
   if (v < 1024) return `${v} B`;
@@ -524,6 +561,8 @@ function fmtBytes(n) {
   return `${(v / 1024 / 1024).toFixed(1)} MB`;
 }
 async function loadKb() {
+  applyKbRoleView();
+  if (!kbIsAdmin()) { await loadKbMine(); return; }
   const { ok, status, data } = await api('/api/admin/kb');
   if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
   if (status === 403) { toast('需要管理员角色'); return; }
@@ -614,6 +653,8 @@ function renderKbDocs() {
       `<td>${d.chunks ? d.chunks + ' 块' : '—'}</td>` +
       `<td>${fmtTime(d.mtime)}</td>` +
       `<td><div class="ops">` +
+        `<button class="btn ghost sm" data-kbpreview="${esc(d.name)}">预览</button>` +
+        `<button class="btn ghost sm" data-kbraw="${esc(d.name)}">下载</button>` +
         `<button class="btn sm" data-kbchunks="${esc(d.name)}">分块</button>` +
         `<button class="btn ghost sm danger-text" data-kbdocdel="${esc(d.name)}">删除</button>` +
       `</div></td>`;
@@ -683,6 +724,14 @@ $('kbRows').addEventListener('click', async e => {
   if (rebuildBtn) { rebuildKb(rebuildBtn.dataset.kbrebuild); }
 });
 $('kbDocRows').addEventListener('click', async e => {
+  const previewBtn = e.target.closest('button[data-kbpreview]');
+  if (previewBtn && kbSelected) {
+    const p = new URLSearchParams({ kb: kbSelected, doc: previewBtn.dataset.kbpreview, kind: 'full' });
+    window.open('/api/kb/source?' + p.toString(), '_blank', 'noopener');
+    return;
+  }
+  const rawBtn = e.target.closest('button[data-kbraw]');
+  if (rawBtn && kbSelected) { kbDownload(rawBtn.dataset.kbraw); return; }
   const chunkBtn = e.target.closest('button[data-kbchunks]');
   if (chunkBtn) { kbShowChunks(chunkBtn.dataset.kbchunks); return; }
   const delBtn = e.target.closest('button[data-kbdocdel]');
@@ -696,6 +745,24 @@ $('kbDocRows').addEventListener('click', async e => {
   toast(`「${doc}」已删除并重建索引`);
   loadKb();
 });
+
+/* ---- 原文件下载（v0.81）：pak- Key 走 fetch + blob，Cookie 身份同样适用 ---- */
+async function kbDownload(doc) {
+  const p = new URLSearchParams({ kb: kbSelected, doc, kind: 'raw' });
+  try {
+    const r = await fetch('/api/kb/source?' + p.toString(), { headers: authHdr() });
+    if (r.status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+    if (!r.ok) { toast(`下载失败（${r.status}）`); return; }
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = doc;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) { toast('下载失败，请稍后重试'); }
+}
 
 /* ---- 检索预览（v0.80）：BM25 / 向量双通道排名 + RRF 融合 ---- */
 function pct(x) {
@@ -741,11 +808,44 @@ async function kbSearch() {
   const q = $('kbSearchQ').value.trim();
   if (!q) { toast('请输入检索词'); return; }
   const topK = $('kbSearchTopK').value || '5';
+  const asRole = $('kbAsRole').value;
+  const asDept = $('kbAsDept').value.trim();
+  if (asDept && !asRole) { toast('模拟部门需同时选择模拟角色'); return; }
+  const qs = new URLSearchParams({ q, top_k: topK });
+  if (asRole) qs.set('as_role', asRole);
+  if (asDept) qs.set('as_department', asDept);
   const { ok, status, data } = await api(
-    `/api/admin/kb/${encodeURIComponent(kbSelected)}/search?q=${encodeURIComponent(q)}&top_k=${topK}`);
+    `/api/admin/kb/${encodeURIComponent(kbSelected)}/search?${qs.toString()}`);
   if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
   if (!ok) { toast(data.error || '检索失败'); return; }
   renderKbSearch(data);
+  renderKbAccess(data.access);
+}
+/* ---- 按包视角模拟（v0.81）：把 RBAC 判定链摊开给运维看 ---- */
+function renderKbAccess(access) {
+  const box = $('kbAccessReport');
+  if (!access) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = '';
+  const head = access.mode === 'open'
+    ? '<span class="pill st-ok">放行</span> 开放模式：认证关闭，不做身份判定'
+    : (access.allowed
+      ? `<span class="pill st-ok">放行</span> ${esc(access.reason)}`
+      : `<span class="pill st-revoked">拒绝</span> ${esc(access.reason)}`);
+  const rows = (access.packs || []).map(p => {
+    const role = p.role_denied ? `<span class="pill st-revoked">拒绝</span> ${esc(p.role_denied)}` : '<span class="pill st-ok">通过</span>';
+    const dept = p.denied && p.denied !== p.role_denied
+      ? `<span class="pill st-revoked">拒绝</span> ${esc(p.denied)}`
+      : (p.allowed ? '<span class="pill st-ok">通过</span>' : '—');
+    return `<tr><td><span class="uname">${esc(p.pack)}</span></td>` +
+      `<td>${esc((p.allowed_roles || []).join('、') || '不限')}</td>` +
+      `<td>${esc((p.allowed_departments || []).join('、') || '不限')}</td>` +
+      `<td>${role}</td><td>${dept}</td>` +
+      `<td>${p.allowed ? '<span class="pill st-ok">可见</span>' : '<span class="pill st-revoked">不可见</span>'}</td></tr>`;
+  }).join('');
+  box.innerHTML = `<div style="margin-bottom:6px">${head}</div>` +
+    (rows ? '<div class="table-wrap" tabindex="0" aria-label="模拟身份的授权判定"><table>' +
+      '<thead><tr><th>声明包</th><th>允许角色</th><th>允许部门</th><th>角色判定</th><th>部门判定</th><th>结果</th></tr></thead>' +
+      `<tbody>${rows}</tbody></table></div>` : '');
 }
 $('kbSearchBtn').onclick = kbSearch;
 $('kbSearchQ').addEventListener('keydown', e => { if (e.key === 'Enter') kbSearch(); });

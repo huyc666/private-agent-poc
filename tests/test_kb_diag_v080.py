@@ -372,4 +372,4 @@ def test_docs_record_v080():
     assert "检索预览" in console and "分块" in console
     plan = _read("docs/PLAN.md")
     assert "## P15" in plan and "15.1" in plan
-    assert "**版本：v0.80**" in _read("README.md")
+    assert "**版本：v0." in _read("README.md")

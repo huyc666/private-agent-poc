@@ -227,6 +227,20 @@ executor 并发口径、FencedCheckpointer TOCTOU 接受项、四本运维手册
 「生成问题」；点文档「分块」能定位切分异常；用 zip 一次导入多份文档并在一次重建后
 可检索；恶意 zip 全部被拒。
 
+## P16 知识库使用侧可见性与授权模拟（2026-12-18 立项，v0.81）
+
+| # | 优先级 | 事项 | 实现 | 规模 | 验收标准 |
+|---|---|---|---|---|---|
+| 16.1 | **62** ✅ | 文档全文预览与原文件下载 | `GET /api/kb/source` 增 `kind=full`（按扩展名分派 page/para/line 全文窗口，等价 `a=1&b=1e9`）与 `kind=raw`（`FileResponse` 原文件下载，RFC 5987 编码中文名）；控制台文档行加「预览」「下载」按钮，下载走 `kbDownload()` 带 Bearer 头 blob 落盘（不复用 `data-upload-dl`） | S | 全文预览覆盖 md/txt/docx/pdf/xlsx/pptx；`kind=raw` 受同一条 `kb_allowed` 与路径校验约束（越权/穿越 404）；下载不落审计 |
+| 16.2 | **63** ✅ | 检索预览按包视角模拟 RBAC | `search_preview(..., as_role, as_department)` 增 `access` 段（`_access_report()` 逐声明包给 `role_denied`/`denied`/`allowed`，多包 OR）；`GET /api/admin/kb/{name}/search` 增 `as_role`/`as_department`；只给部门不给角色报「模拟身份需同时指定角色」 | M | 模拟结论与 `kb_access.kb_allowed` 一致（同一 `pack_scope_denied` 链路）；开放模式 `mode=open` 恒放行；未声明库给出「没有启用的领域包声明」 |
+| 16.3 | **64** ✅ | `GET /api/kb/mine` 使用侧可见性 | `kb_admin.visible_libraries(role, department)` 用 `kb_allowed(..., packs_list=list_packs())` 过滤，返回库名/说明/文档数/分块数/是否就绪/索引落后/来源包；认证模式无身份 401，开放模式全量可见 | S | 普通用户只看到角色+部门放行的库；部门空 fail-closed；多包声明同一库按 OR 合并；与检索预览的模拟结论一致 |
+| 16.4 | **65** ✅ | 控制台知识库页角色分视图 | 页签去掉 `data-admin-only`（全角色可见）；管理区块统一 `data-kb-admin="1"`，`applyKbRoleView()` 按角色显隐；非管理员只显示「我可检索的知识库」只读卡（`loadKbMine()`），顶部给只读提示 | S | 管理员 18 页签行为不变；user/approver 看到页签与只读卡、看不到任何写操作入口；`node --check` 通过 |
+| 16.5 | **66** ✅ | 文档与测试 | `KB_GUIDE.md` §2 角色分视图、2.3 预览/下载、2.5 模拟授权与使用侧可见性、§3.2 四条命令、错误码三行、症状四行、核对表三项；`CONSOLE_GUIDE.md` 角色表/页签权限/§8/API 三行；`FDE_TROUBLESHOOTING.md` 2.5 一条 + 4.11 四步分诊；`tests/test_kb_scope_v081.py` 18 例 | M | 文档断言覆盖 `/api/kb/mine`、`kind=full/raw`、`as_role/as_department`；全量 pytest 通过 |
+
+验收方式：普通用户登录后能直接看到「我可检索的知识库」且列表与对话里实际能检索的
+库一致；管理员用「模拟身份」能复现任一用户的授权判定并定位是角色维还是部门维拒绝；
+任一文档可在控制台直接看全文、下载原件核对版本。
+
 ## 关键依赖链
 
 - 6.1（部门字段，序号 1）→ 2.3 / 6.2 / 7.2

@@ -395,7 +395,10 @@ def test_preflight_kb_index_states():
 
 def test_console_has_kb_tab_and_view():
     html = CONSOLE.read_text(encoding="utf-8")
-    assert 'data-view="view-kb" data-admin-only="1"' in html
+    # v0.81：页签对全角色可见，管理卡由 data-kb-admin 按角色隐藏，非 admin 只读
+    assert 'data-view="view-kb" data-admin-only="1"' not in html
+    assert 'data-view="view-kb" tabindex="0"' in html
+    assert 'data-kb-admin="1"' in html and 'id="kbMineCard"' in html
     assert 'aria-label="知识库"' in html
     assert 'id="view-kb"' in html
     for element_id in ("kbRows", "kbDocRows", "kbPackRows", "kbRefresh", "kbCreateBtn",

@@ -1,7 +1,7 @@
 # 知识库运维手册
 
-适用版本：v0.80（PLAN P14 / P15）。面向平台管理员与 FDE：如何建库、入库文档、
-重建索引、配置领域包授权、诊断检索质量、批量导入、排障与日常维护。
+适用版本：v0.81（PLAN P14 / P15 / P16）。面向平台管理员与 FDE：如何建库、入库文档、
+重建索引、配置领域包授权、诊断检索质量、批量导入、核对使用侧可见性、排障与日常维护。
 
 ## 1. 它是什么
 
@@ -24,10 +24,20 @@ PAP 的知识库是「文档 → 索引 → 领域包内检索工具 → 带出�
 - **授权字段在 `pack.yaml` 内**。改授权会让包签名失效；强制签名模式下
   必须重签（控制台改授权会自动重签，手改文件则要 `tools/sign_pack.py`）。
 
-## 2. 控制台「知识库」页签（admin-only）
+## 2. 控制台「知识库」页签（全角色可见，按角色分视图）
 
-位于页签第 6 位，仅管理员可见。五张卡片：库列表、文档管理、领域包授权、
-检索预览（v0.80）、批量导入（v0.80）。
+位于页签第 6 位。v0.81 起对**所有角色**可见，但视图分两种：
+
+- 管理员：五张卡片——库列表、文档管理、领域包授权、检索预览（v0.80）、
+  批量导入（v0.80），全部可写。
+- 普通用户 / 审批人：只有一张只读卡「我可检索的知识库」，列当前身份按
+  角色 + 部门判定后可用的库（库名 / 说明 / 文档数 / 索引状态 / 来源包）。
+  判定走 `/api/kb/mine`，与 `/api/kb/source`、包内检索工具同一条
+  `kb_access.kb_allowed` 链路，所以「页面上看得到」与「对话里检索得到」
+  永远一致。
+
+页头会提示非管理员「本页对你是只读视图」。管理卡在 HTML 上标
+`data-kb-admin="1"`，由前端按角色隐藏（后端仍有 403 兜底）。
 
 ### 2.1 工具栏
 
@@ -68,6 +78,13 @@ PAP 的知识库是「文档 → 索引 → 领域包内检索工具 → 带出�
 - 文档名会剥掉路径、拒绝 `..`、点开头、Windows 非法字符与保留名，
   以及 `kb.db`/`kb.db.bak`/`kb.db.tmp`。
 - 「重建所选库索引」：不换文档，只重建。
+- 行内「预览」：新标签页打开 `GET /api/kb/source?kind=full`，按扩展名渲染
+  全文（md/txt 逐行、pdf 原生查看器、docx 走 Mammoth 消毒页），用来核对
+  「库里存的到底是哪一版」（v0.81）。默认 `a=b=0` 只显示第 1–5 行，
+  `kind=full` 会把范围放宽到全文。
+- 行内「下载」：`GET /api/kb/source?kind=raw` 拉原始字节（`Content-Disposition`
+  带原文件名，非 ASCII 名按 RFC 5987 编码）。用于把库里的原件交给外部系统
+  或做离线比对；下载不记审计（只读端点，与出处卡片同权限）。
 - 行内「分块」：打开 `kbChunkMask` 弹窗，按 rowid 顺序列出该文档在索引里的
   每个分块（序号 / 章节 / 字数 / 锚点 / 是否带向量 / 全文），最多 100 块，
   用来核对切分边界是否把一条制度切成两半（v0.80）。
@@ -98,6 +115,34 @@ PAP 的知识库是「文档 → 索引 → 领域包内检索工具 → 带出�
 用途：业务说「答得不对」时，先用它确认是**检索没召回**（换个说法仍无命中 →
 文档缺失或索引过期）还是**召回了但模型没用好**（命中片段就在前三条 →
 调提示词而不是加文档）。
+
+#### 按包视角模拟授权（v0.81）
+
+检索预览工具栏多了「模拟身份角色」下拉（不模拟 / user / approver / admin）
+与「模拟部门」输入框。选了角色后再检索，结果下方会出现**授权判定表**：
+
+| 列 | 含义 |
+|---|---|
+| 声明包 | 声明了该库的启用领域包 |
+| 允许角色 / 允许部门 | 该包 `pack.yaml` 的两个授权维度（空 = 该维度不限） |
+| 角色判定 | 通过 / 拒绝（拒绝时给出包级提示原文） |
+| 部门判定 | 通过 / 拒绝（无部门配置时不判定） |
+| 结果 | 该包是否放行；多包之间是 OR，任一放行即可见 |
+
+它回答的是「**这个身份能不能检索这个库**」，与上面的检索结果正交：检索结果
+始终按索引算，模拟身份只影响 `access` 段。典型用法是复现工单——用户说
+「搜不到年假制度」，选 `user` + 他的部门，如果授权表显示拒绝，问题在授权
+而不是索引。
+
+等价 API：`GET /api/admin/kb/{name}/search?q=...&as_role=user&as_department=hr`。
+只给 `as_department` 不给 `as_role` 会返回 400「模拟身份需同时指定角色」。
+
+#### 使用侧可见性（v0.81）
+
+`GET /api/kb/mine` 是**非管理员**的只读清单端点（认证模式下需登录，开放模式
+返回全部库）。返回字段：`name / description / doc_count / chunks / has_vec /
+indexed / stale / packs`，不含文档清单与授权细节。管理员在检索预览里用
+模拟身份核对，普通用户在自己的控制台页签看同一份结论。
 
 ### 2.6 ZIP 批量导入（v0.80）
 
@@ -193,12 +238,19 @@ Invoke-RestMethod -Method Post http://127.0.0.1:7100/api/admin/kb/hr/rebuild -He
 Invoke-RestMethod -Method Delete "http://127.0.0.1:7100/api/admin/kb/hr/docs/%E8%80%83%E5%8B%A4.md" -Headers $h
 # 检索预览（诊断用，只读）
 Invoke-RestMethod "http://127.0.0.1:7100/api/admin/kb/hr/search?q=%E5%B9%B4%E5%81%87%E5%A4%9A%E5%B0%91%E5%A4%A9&top_k=5" -Headers $h
+# 检索预览 + 按包视角模拟授权（v0.81）
+Invoke-RestMethod "http://127.0.0.1:7100/api/admin/kb/hr/search?q=%E5%B9%B4%E5%81%87&as_role=user&as_department=hr" -Headers $h
 # 分块明细（默认前 50 块，limit 上限 200）
 Invoke-RestMethod "http://127.0.0.1:7100/api/admin/kb/hr/chunks?doc=%E8%80%83%E5%8B%A4.md&offset=0&limit=50" -Headers $h
 # 批量导入 zip（overwrite=1 覆盖同名）
 Invoke-RestMethod -Method Post "http://127.0.0.1:7100/api/admin/kb/hr/import?overwrite=0" -Headers $h -InFile .\制度包.zip -ContentType 'application/zip'
 # 改授权
 Invoke-RestMethod -Method Put http://127.0.0.1:7100/api/admin/packs/kb-demo/scope -Headers $h -ContentType 'application/json' -Body '{"knowledge_bases":["hr"],"allowed_roles":["user","approver"],"allowed_departments":["hr"]}'
+# 使用侧可见性（任何登录角色都能调，v0.81）
+Invoke-RestMethod http://127.0.0.1:7100/api/kb/mine -Headers $h
+# 全文预览 / 原文件下载（v0.81；kind=full 全文渲染，kind=raw 原始字节）
+Invoke-RestMethod "http://127.0.0.1:7100/api/kb/source?kb=hr&doc=%E8%80%83%E5%8B%A4%E5%88%B6%E5%BA%A6.md&kind=full" -Headers $h
+Invoke-WebRequest "http://127.0.0.1:7100/api/kb/source?kb=hr&doc=%E8%80%83%E5%8B%A4%E5%88%B6%E5%BA%A6.md&kind=raw" -Headers $h -OutFile .\考勤管理制度.md
 ```
 
 错误语义：
@@ -219,6 +271,9 @@ Invoke-RestMethod -Method Put http://127.0.0.1:7100/api/admin/packs/kb-demo/scop
 | `POST /api/admin/kb/{name}/import` | 400 | 非法 zip / 路径穿越 / 符号链接 / 层级过深 / 条目或体积超限 / 全部同名 |
 | `PUT /packs/{name}/scope` | 404 | 包不存在 |
 | `PUT /packs/{name}/scope` | 500 | 改写后包状态异常且回滚失败（极少见） |
+| `GET /api/kb/mine` | 401 | 认证模式未登录（开放模式恒 200） |
+| `GET /api/kb/source`（`kind=full` / `kind=raw`） | 401 / 404 | 未登录 / 库未声明或无权限（与普通定位同口径） |
+| `GET /api/kb/source`（`kind=raw`） | 404 | 文档名含路径或 `..`（防穿越，不因 kind 放宽） |
 
 ## 4. 审计动作
 
@@ -280,6 +335,10 @@ prompt: prompt.md
 | 引用卡片点开 404「知识库不存在」 | 当前身份无该库授权，或声明包被停用 | 检查 `allowed_roles`/`allowed_departments` 与包启用状态 |
 | 引用卡片点开 404「锚点无法定位（文档可能已更新，请重建索引后重试）」 | 文档已更新但索引未重建 | 重建索引 |
 | 引用卡片点开 503「共享存储不可用」 | `KB_HOME` 挂载缺失或不可读 | 检查挂载与权限（`file_assets.check_roots()`） |
+| 用户在控制台看不到某个库 | 角色/部门不匹配，或库无启用包声明 | 用「检索预览 → 模拟身份」复现该用户，看授权表哪一维拒绝；必要时调 `allowed_*` |
+| 用户在控制台看到的库与对话里检索到的库不一致 | 不应发生（同一 `kb_allowed` 链路） | 若出现，先确认是同一身份（`/api/health` 的 `identity`）；再查是否有包在两次请求间被启停 |
+| 文档「预览」只显示前 5 行 | 直接开了 `kind=line` 且未给 `a/b` 范围 | 用 `kind=full`（控制台「预览」按钮已默认 full） |
+| 文档「下载」得到 404 | 文档名带路径（防穿越）或当前身份无该库权限 | 用文档表里的原名；确认授权 |
 | 上传返回 400 | 扩展名不在白名单 / 文件名非法 / 超 50MB（413） | 按页脚提示改名或转格式 |
 | 重建返回 409 | 同库已有重建在进行（向量化可能耗时数分钟） | 等待完成后刷新 |
 | 检索预览 `mode=bm25` 但期望有向量 | `EMBED_BACKEND` 未配置 / 模型未缓存 / 索引 `has_vec=false` | 看预览返回的 `vector_error`；修好后重建索引 |
@@ -347,4 +406,7 @@ Get-ChildItem kb\hr | Select-Object Name, Length, LastWriteTime
 - [ ] 试问三个真实业务问题，出处卡片能点开原文定位
 - [ ] 三个问题在「检索预览」里都能命中（`mode` 符合预期，首条就是目标章节）
 - [ ] 用 `tools/build_kb.py` 的同一批文档打一个 zip 走一次批量导入，确认层级与重名提示符合预期
+- [ ] 用一个普通用户账号登录控制台，确认「知识库」页签可见且只显示其可检索的库
+- [ ] 在「检索预览」选 `user` + 该用户部门，确认授权表结论与该用户实际检索一致
+- [ ] 抽查一份文档的「预览」与「下载」，确认内容与 `kb/<库名>/` 下的原件一致
 - [ ] 审计日志能看到「知识库文档上传 / 重建知识库索引 / 修改包授权」的记录

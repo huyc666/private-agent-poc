@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from . import config, file_assets, packs, packsign
+from . import config, custom_tools, file_assets, kb_access, packs, packsign
 from tools import build_kb
 
 logger = logging.getLogger(__name__)
@@ -429,10 +429,14 @@ def _query_vector(query: str, embed_fn) -> tuple[list[float] | None, str | None]
 
 
 def search_preview(name: str, query: str, *, top_k: int = 5,
-                   embed_fn=_UNSET) -> dict:
+                   embed_fn=_UNSET, as_role: str | None = None,
+                   as_department: str | None = None) -> dict:
     """检索预览：复现包内检索工具的双通道打分与 RRF 融合，输出可解释明细。
 
     只读，不写任何文件；仅用于控制台核对「为什么这条被检索到」。
+    as_role / as_department（v0.81）：按某个模拟身份跑一遍授权判定，
+    结果放在 access 段——用来核对「这个角色/部门到底能不能检索到该库」，
+    不改变检索结果本身（检索始终以索引为准）。
     """
     lib_dir = _library_dir(name)
     if lib_dir is None:
@@ -449,6 +453,10 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
     terms = list(dict.fromkeys(build_kb.tokenize(query)))
     if not terms:
         raise KbAdminError("检索词无法分词（需包含汉字、字母或数字）")
+    if as_department is not None and as_role is None:
+        raise KbAdminError("模拟身份需同时指定角色")
+    access = (_access_report(name, as_role, as_department)
+              if as_role is not None else None)
 
     started = time.time()
     bm25: list[dict] = []
@@ -547,6 +555,7 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
         "kb": name, "query": query, "terms": terms, "mode": mode,
         "top_k": top_k, "fused": ranked[:top_k], "bm25": bm25, "vector": vec,
         "has_vec": has_vec, "vector_error": vec_error,
+        "access": access,
         "elapsed_ms": int((time.time() - started) * 1000),
     }
 
@@ -813,3 +822,80 @@ def update_pack_scope(pack_name: str, *, knowledge_bases: list[str] | None = Non
     if "allowed_departments" in clean:
         summary.append("部门=" + (",".join(clean["allowed_departments"]) or "全部"))
     return ("ok", f"领域包「{name}」授权已更新：{'；'.join(summary)}{signed}")
+
+
+# ---------------------------------------------------------------- 使用侧可见性
+
+def visible_libraries(role: str | None, department: str | None = None) -> dict:
+    """当前身份可见的知识库（v0.81）：非管理员的使用侧只读视图。
+
+    判定完全复用 kb_access.kb_allowed（与 /api/kb/source 同一条链路），
+    因此「控制台能看到」与「对话里检索工具能用」永远一致。
+    返回的库不含文档清单与授权细节，只给库名、文档数、索引状态与声明包名。
+    """
+    all_packs = packs.list_packs()
+    libs = []
+    for lib_dir in _library_dirs():
+        name = lib_dir.name
+        if not kb_access.kb_allowed(name, role, department or "",
+                                    packs_list=all_packs):
+            continue
+        declaring = [p for p in all_packs
+                     if name in (p.get("knowledge_bases") or [])]
+        active = [p for p in declaring if p.get("enabled")]
+        index = index_state(lib_dir)
+        meta = index.get("meta") or {}
+        desc = next(((p.get("description") or "").strip()
+                     for p in active if (p.get("description") or "").strip()), "")
+        libs.append({
+            "name": name,
+            "doc_count": len(_doc_list(lib_dir)),
+            "chunks": int(meta.get("n_chunks") or 0),
+            "has_vec": bool(meta.get("has_vec")),
+            "indexed": bool(index["exists"]),
+            "stale": bool(index.get("stale")),
+            "packs": [p["name"] for p in active] or [p["name"] for p in declaring],
+            "description": desc or f"知识库「{name}」",
+        })
+    return {"libraries": libs, "count": len(libs)}
+
+
+# ---------------------------------------------------------------- 按包视角模拟
+
+def _access_report(kb: str, role: str | None, department: str | None) -> dict:
+    """按包视角模拟 RBAC：逐声明包给出角色/部门两维判定与最终放行结果。
+
+    与 kb_access.kb_allowed 同口径（多包 OR），但把中间结果摊开，
+    用于回答「为什么这个身份能/不能检索这个库」。
+    """
+    if role is None:
+        return {"mode": "open", "allowed": True, "packs": [],
+                "reason": "开放模式（AUTH_ENABLED=false）：不做身份判定"}
+    entries = []
+    for pack in packs.enabled_packs():
+        if kb not in (pack.get("knowledge_bases") or []):
+            continue
+        allowed_roles = list(pack.get("allowed_roles") or [])
+        allowed_depts = list(pack.get("allowed_departments") or [])
+        role_msg = custom_tools.pack_role_denied(
+            pack.get("name", kb), allowed_roles, role=role)
+        scope_msg = custom_tools.pack_scope_denied(
+            pack.get("name", kb), allowed_roles, allowed_depts,
+            role=role, department=department or "")
+        entries.append({
+            "pack": pack.get("name", ""),
+            "allowed_roles": allowed_roles,
+            "allowed_departments": allowed_depts,
+            "role_denied": role_msg,
+            "denied": scope_msg,
+            "allowed": scope_msg is None,
+        })
+    allowed = any(e["allowed"] for e in entries)
+    if not entries:
+        reason = "没有任何启用的领域包声明该知识库"
+    elif allowed:
+        hits = [e["pack"] for e in entries if e["allowed"]]
+        reason = "放行（" + "、".join(hits) + "）"
+    else:
+        reason = entries[0]["denied"] or "无权限"
+    return {"mode": "acl", "allowed": allowed, "packs": entries, "reason": reason}

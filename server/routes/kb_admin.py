@@ -158,14 +158,21 @@ async def admin_delete_kb_doc(request: Request, name: str, doc: str) -> Any:
 
 @router.get("/api/admin/kb/{name}/search")
 async def admin_search_kb(request: Request, name: str, q: str = "",
-                          top_k: int = 5) -> Any:
-    """检索预览：返回 BM25 / 向量两通道明细与 RRF 融合结果（只读）。"""
+                          top_k: int = 5, as_role: str = "",
+                          as_department: str = "") -> Any:
+    """检索预览：返回 BM25 / 向量两通道明细与 RRF 融合结果（只读）。
+
+    as_role / as_department（v0.81）：按模拟身份附带一段 RBAC 判定明细，
+    用来核对「这个角色/部门能不能检索到该库」；不传则只返回检索结果。
+    """
     if err := _admin_guard(request):
         return err
     name = name.strip().lower()
     try:
         data = await asyncio.to_thread(
-            kb_admin.search_preview, name, q, top_k=top_k)
+            kb_admin.search_preview, name, q, top_k=top_k,
+            as_role=(as_role.strip() or None),
+            as_department=(as_department.strip() or None))
     except kb_admin.KbAdminError as exc:
         message = str(exc)
         code = 404 if "不存在" in message and "知识库" in message else 400

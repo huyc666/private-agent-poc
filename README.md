@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.80**（2026-12-18）
+**版本：v0.81**（2026-12-18）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -567,7 +567,7 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 | [SANDBOX_OPS.md](docs/SANDBOX_OPS.md) | 沙箱容器约束、令牌一致性、出网封锁验证、依赖构建 |
 | [FDE_TROUBLESHOOTING.md](docs/FDE_TROUBLESHOOTING.md) | 现场排障：三分钟分诊、错误码、preflight 42 项 |
 | [CONSOLE_GUIDE.md](docs/CONSOLE_GUIDE.md) | 管理控制台 18 个页签与角色门禁 |
-| [KB_GUIDE.md](docs/KB_GUIDE.md) | 知识库运维：建库、文档/ZIP 入库、重建索引、授权、检索预览、排障 |
+| [KB_GUIDE.md](docs/KB_GUIDE.md) | 知识库运维：建库、文档/ZIP 入库、重建索引、授权、检索预览、原文预览/下载、排障 |
 
 ## 从 POC 到生产的路线图
 
@@ -593,7 +593,8 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 
 功能规划（P1–P8）、生产化整改（P9）、全面审核整改（P10）、
 分功能生产级评价（P11）、上线前置条件 A 类收尾（P12）与 C 类业务裁决
-（P13）、知识库管理面（P14）、知识库诊断与批量运维（P15）已全部交付。
+（P13）、知识库管理面（P14）、知识库诊断与批量运维（P15）、知识库使用侧
+可见性与授权模拟（P16）已全部交付。
 总评级「有条件生产就绪」，剩余开放项仅为 P11 汇总的
 B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、备份恢复演练、
 离线回归 + 沙箱出网封锁重放），见 `docs/reviews/production-readiness-summary.md`。
@@ -601,6 +602,8 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 
 
 ## 版本记录
+
+- **v0.81**：知识库使用侧可见性与授权模拟（PLAN P16，手册 `docs/KB_GUIDE.md`）——在 v0.79 管理面与 v0.80 诊断面之后补齐「谁能用哪个库」的三处空白，不改检索算法与 `kb_allowed` 判定链：① **文档全文预览与原文件下载**：`GET /api/kb/source` 新增 `kind=full`（把窗口放宽到 `a=1, b=1e9` 后按扩展名分派 PDF 流 / docx mammoth 页 / 文本片段页，复用既有三条渲染分流）与 `kind=raw`（`FileResponse` 直出原文件，中文名按 RFC 5987 编码）；两者与既有原文定位共用同一条 `kb_allowed` 授权与路径校验（越权、路径穿越、非白名单后缀一律 404）。② **检索预览按包视角模拟 RBAC**：`kb_admin.search_preview()` 增 `as_role`/`as_department`，返回体新增 `access` 段，逐声明包给出 `role_denied`/`denied`/`allowed` 与放行/拒绝原因（多包 OR，开放模式 `mode="open"` 恒放行）；只给部门不给角色直接报「模拟身份需同时指定角色」；`GET /api/admin/kb/{name}/search` 同步接受两个查询参数。③ **使用侧可见性**：新增 `GET /api/kb/mine`（`kb_admin.visible_libraries()`），用 `kb_access.kb_allowed(..., packs_list=list_packs())` 过滤出当前身份可检索的库并附文档数/分块数/索引是否落后/来源包；认证模式无身份 401，开放模式全量可见。④ **控制台按角色分视图**：知识库页签去掉 `data-admin-only`（全角色可见），管理区块统一 `data-kb-admin="1"` 由 `applyKbRoleView()` 按角色显隐，非管理员只看到「我可检索的知识库」只读卡与只读提示；文档行新增「预览」「下载」按钮（下载走带 Bearer 头的 blob，不复用上传件的 `data-upload-dl` 钩子）；检索预览工具栏新增模拟角色/模拟部门，结果下方渲染授权判定表。⑤ 文档同步：`KB_GUIDE.md` 补角色分视图、2.3 预览/下载、2.5 模拟授权与使用侧可见性、§3.2 四条命令、错误码三行、症状四行、核对表三项；`CONSOLE_GUIDE.md` 补角色表/页签权限/§8/API 三行；`FDE_TROUBLESHOOTING.md` 补 2.5 一条与 4.11 四步分诊。新增 `tests/test_kb_scope_v081.py` 18 例；全量 **2385 passed / 32 skipped**（741.30s）。
 
 - **v0.80**：知识库诊断与批量运维（PLAN P15，手册 `docs/KB_GUIDE.md`）——在 v0.79 管理面之上补齐「答得不对时怎么查」与「一批文档怎么进」：① **检索预览**（`GET /api/admin/kb/{name}/search`）：`kb_admin.search_preview()` 复刻包内检索工具的完整打分链路——BM25（k1=1.5 / b=0.75，中文 bigram 分词）+ 向量点积 top20 + RRF（k=60）融合，逐条返回 `rrf`/`bm25_rank`/`vector_rank`/`bm25_score`/`vector_score` 与 400 字片段，`mode ∈ hybrid/bm25/vector/empty`，向量通道失败时附带 `vector_error`；只读不写盘，用于区分「召回问题」与「生成问题」。② **文档分块明细**（`GET /api/admin/kb/{name}/chunks`）：按 rowid 顺序返回每块的章节、字数、锚点、是否带向量与全文，控制台文档表新增「分块」列与 `kbChunkMask` 弹窗（最多 100 块），用于核对切分边界与出处锚点；`list_libraries()` 每份文档补 `chunks` 计数。③ **ZIP 批量导入**（`POST /api/admin/kb/{name}/import`）：最多一层子目录、≤500 条目（`MAX_IMPORT_ENTRIES`）、解压总量 ≤200MB（`MAX_IMPORT_BYTES`）、拒绝路径穿越/符号链接/空路径、仅 `DOC_EXTS` 白名单、跳过 `.DS_Store` 等系统文件、包内重名保留第一个、库内同名按 `overwrite` 冲突或覆盖，全部落盘后**只重建一次索引**，审计记「知识库批量导入」+「重建知识库索引」。④ 控制台「知识库」页新增「检索预览」「批量导入」两张卡（Enter 触发检索），弹窗总数 7 → 8。⑤ 文档同步：`KB_GUIDE.md` 新增 2.5/2.6 与端点、错误码、审计、排障、核对表；`CONSOLE_GUIDE.md` 新增 8.3/8.4；`FDE_TROUBLESHOOTING.md` 新增 4.11「检索质量分诊」。新增 `tests/test_kb_diag_v080.py` 17 例；全量 **2367 passed / 32 skipped**（585.96s）。
 

@@ -15,7 +15,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from server import auth, file_assets, html_sanitize, kb_access
+from server import auth, file_assets, html_sanitize, kb_access, kb_admin
 from server.webdeps import KbSanitizeRequest, _acl_identity
 from tools import kb_parsers  # 定位端点按锚点重解析文档（服务器侧，不进包）
 
@@ -90,6 +90,8 @@ async def kb_source(request: Request, kb: str, doc: str, kind: str = "line",
       否则返回渲染页（本地 vendor mammoth + 服务端文本片段作降级兜底）
     - kind=line/sheet/slide（md/txt/html/xlsx/pptx）→ 文本片段页
       （命中行 ±5 上下文、高亮标记）
+    - kind=full（v0.81）→ 全文预览：范围放宽到全文后按扩展名走上面三条分流
+    - kind=raw（v0.81）→ 原始文件下载（FileResponse，中文名按 RFC 5987 编码）
     权限：认证开启时须登录，可见性跟随声明包的 allowed_roles + allowed_departments
     （两维 AND，PLAN 2.3；部门取请求身份——SSO 部门头优先，与请求级 ACL 同口径）；
     kb 未声明/文档名非法/文件不存在一律 404（不区分「不存在」与「无权」，
@@ -130,6 +132,20 @@ async def kb_source(request: Request, kb: str, doc: str, kind: str = "line",
     if b < a:
         b = a
     ext = path.suffix.lower()
+
+    # ---- v0.81：kind=raw 原文件下载 / kind=full 全文预览 ----
+    # raw 直接给原始字节（管理员在控制台核对「库里到底是哪一版」）；
+    # full 按扩展名选渲染方式并把范围放宽到全文，复用既有三条分流。
+    if kind == "raw":
+        return FileResponse(str(path), filename=doc)
+    if kind == "full":
+        a, b = 1, 10 ** 9
+        if ext == ".pdf":
+            kind = "page"
+        elif ext == ".docx":
+            kind = "para"
+        else:
+            kind = "line"
 
     # ---- pdf：原始流（原生查看器跳页由前端链接 #page=N 附加）----
     if kind == "page" and ext == ".pdf":
@@ -259,3 +275,24 @@ def _esc(s: str) -> str:
     return (s.replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace('"', "&quot;")
             .replace("'", "&#39;"))
+
+
+@router.get("/api/kb/mine")
+async def kb_mine(request: Request) -> Any:
+    """当前身份可见的知识库清单（v0.81，任何登录角色可用）。
+
+    判定复用 kb_access.kb_allowed（与 /api/kb/source、检索工具同一链路），
+    只返回库名、文档数、索引状态与声明包名——不含授权细节与文档清单。
+    开放模式（未启用认证）返回全部库，与既有开放部署行为一致。
+    """
+    if auth.enabled():
+        ident = _acl_identity(request)
+        if not ident:
+            return JSONResponse({"error": "未登录"}, status_code=401)
+        role = ident.get("role", "")
+        department = ident.get("department", "") or ""
+    else:
+        role = None
+        department = None
+    data = await asyncio.to_thread(kb_admin.visible_libraries, role, department)
+    return data

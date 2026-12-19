@@ -138,6 +138,9 @@ curl -s http://127.0.0.1:7100/api/approvals -H "Authorization: Bearer <approver-
 - `packs.platform` warn：平台包缺失，通用问答能力受限
 - 能查到但**内容不对**：多半是部门分库。用户部门决定可见的 `kb/<dept>/`
   目录，`common/` 全员可见。用控制台用户页确认部门是否设置
+- 用户说「我看不到知识库页签」：v0.81 起知识库页签对全角色可见；非管理员
+  只看到「我可检索的知识库」。若列表为空，用管理员「检索预览 → 模拟身份」
+  复现该用户的角色 + 部门，看授权表哪一维拒绝
 - 知识库更新后没生效：`kb/` 是只读挂载进沙箱的，**改完要重启沙箱容器**
 
 ### 2.6 登录 / 权限
@@ -332,6 +335,21 @@ curl -s http://127.0.0.1:7100/api/approvals -H "Authorization: Bearer <approver-
 
 等价 API：`GET /api/admin/kb/{name}/search?q=&top_k=`、
 `GET /api/admin/kb/{name}/chunks?doc=&limit=`。
+
+「用户搜不到 / 用户说没权限」先用 v0.81 的授权模拟定性，而不是猜 `pack.yaml`：
+
+1. 管理员进「知识库 → 检索预览」，选「模拟身份角色」为该用户的角色，
+   部门填该用户的 `department`（`/api/admin/users` 可查）。
+2. 看结果下方的授权判定表：`角色判定` 拒绝 → `allowed_roles` 不含该角色；
+   `角色判定` 通过但 `部门判定` 拒绝 → `allowed_departments` 不含该部门，
+   或该用户没设部门（空部门 fail-closed）。
+3. 全部声明包都拒绝 → 该用户确实无权，`/api/kb/mine` 也不会列出该库
+   （两处同一条 `kb_allowed` 链路，结论必须一致；不一致就是 bug）。
+4. 需要核对原件时，用文档行「预览」（全文）或「下载」（原文件）——
+   比只看分块文本更能确认「库里是哪一版」。
+
+等价 API：`.../search?q=年假&as_role=user&as_department=hr`、
+`GET /api/kb/mine`、`/api/kb/source?...&kind=full|raw`。
 
 ZIP 批量导入失败时按返回原文对照：`目录层级过深`（最多一层子目录）、
 `含符号链接条目`（macOS 打包常见，用 `zip -X` 重打）、
