@@ -97,7 +97,7 @@ def _ensure_root(prefix: str, *, for_write: bool) -> Path:
             return root
     if not os.access(root, os.R_OK):
         raise AssetStorageError(prefix)
-    if for_write and prefix in ("uploads", "outputs") and not os.access(root, os.W_OK):
+    if for_write and prefix in ("uploads", "outputs", "kb") and not os.access(root, os.W_OK):
         raise AssetStorageError(prefix)
     return root
 

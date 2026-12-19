@@ -1,0 +1,269 @@
+# 知识库运维手册
+
+适用版本：v0.79（PLAN P14）。面向平台管理员与 FDE：如何建库、入库文档、
+重建索引、配置领域包授权、排障与日常维护。
+
+## 1. 它是什么
+
+PAP 的知识库是「文档 → 索引 → 领域包内检索工具 → 带出处作答」的链路：
+
+| 环节 | 实现 | 落盘位置 |
+|---|---|---|
+| 文档入库 | `tools/build_kb.py`（纯 Python 解析 md/txt/docx/pdf/xlsx/pptx/html） | `kb/<库名>/` 下的原始文档 |
+| 索引 | BM25（SQLite `chunks`/`df`/`meta` 表）+ 可选向量（`EMBED_BACKEND`） | `kb/<库名>/kb.db`，旧版自动留 `kb.db.bak` |
+| 检索 | 每个领域包自带一个检索工具（`packs/*/tools/search_*_knowledge.py`），BM25 + 向量 RRF 融合 | 工具输出 `<kb-citations>` JSON，前端渲染出处卡片 |
+| 授权 | 领域包 `pack.yaml` 的 `knowledge_bases` + `allowed_roles` + `allowed_departments` | 提示层、工具执行层、`/api/kb/source` 三处同口径 |
+| 原文定位 | `GET /api/kb/source` | 点击出处卡片跳转原文片段/渲染页 |
+
+三条硬约束（改动前必须知道）：
+
+- **知识库本身不存授权**。谁能检索哪个库，只由「启用的领域包」声明决定；
+  未声明或全拒时返回 404「知识库不存在」（不区分不存在与无权）。
+- **一库一包优先**。多包共享同一库时，各包检索工具名必须不同，否则整包
+  `status=error`（fail-closed）。
+- **授权字段在 `pack.yaml` 内**。改授权会让包签名失效；强制签名模式下
+  必须重签（控制台改授权会自动重签，手改文件则要 `tools/sign_pack.py`）。
+
+## 2. 控制台「知识库」页签（admin-only）
+
+位于页签第 6 位，仅管理员可见。三张表加一行工具栏：
+
+### 2.1 工具栏
+
+| 控件 | 作用 |
+|---|---|
+| 刷新 | 重新盘点 `KB_HOME` 下全部库目录与领域包声明 |
+| 新库名输入框 | 小写字母/数字/`-`/`_`，≤64 字符，必须以字母或数字开头 |
+| ＋ 新建知识库 | 在 `KB_HOME` 下建空目录（不立即建索引） |
+
+### 2.2 知识库列表
+
+列：库名 / 文档 / 索引 / 向量 / 索引时间 / 声明包 · 授权 / 状态 / 操作。
+
+状态含义：
+
+| 状态 | 含义 | 处理 |
+|---|---|---|
+| `ok` 正常 | 有 `kb.db` 且不落后于文档 | 无需处理 |
+| `unindexed` 未建索引 | 目录有文档但没有 `kb.db` | 点「重建」 |
+| `stale` 索引过期 | 有文档的修改时间晚于 `kb.db` | 点「重建」 |
+| `empty` 空库 | 目录里没有可入库文档 | 上传文档 |
+
+「声明包 · 授权」列汇总声明该库的启用包及其角色/部门限制；
+若一个库没有任何启用包声明，状态列会标注「孤立库」——它仍可建索引，
+但任何人都检索不到，需要给某个领域包加上 `knowledge_bases`。
+
+行内操作：
+
+- **文档**：选中该库，下方「文档管理」卡片列出该库原始文档（名称/大小/修改时间/删除）。
+- **重建**：同步调用 `tools/build_kb.build()` 重建索引，完成后刷新列表。
+- **授权**（仅领域包行，在下方「领域包授权」表）：打开授权弹窗。
+
+### 2.3 文档管理
+
+- 选择本机文件 →「上传到所选库」：原始字节写入 `kb/<库名>/<文件名>`，
+  然后**自动重建该库索引**。单文件上限 50MB（`kb_parsers.MAX_FILE_MB`），
+  允许扩展名 `.md / .txt / .docx / .pdf / .xlsx / .pptx / .html / .htm`。
+- 文档名会剥掉路径、拒绝 `..`、点开头、Windows 非法字符与保留名，
+  以及 `kb.db`/`kb.db.bak`/`kb.db.tmp`。
+- 「重建所选库索引」：不换文档，只重建。
+- 行内「删除」：二次确认后删除原文件并自动重建；**不可恢复**。
+  删除最后一个文档后索引不会留下空壳（重建返回 skipped，旧 `kb.db` 保留
+  为上次有效索引，需要彻底清空请手工删除 `kb.db`）。
+
+### 2.4 领域包授权
+
+列：包名 / 状态 / 知识库 / 可用角色 / 可用部门 / 操作。
+
+点「授权」打开 `kbScopeMask` 弹窗，三个字段：
+
+| 字段 | 语义 | 留空 |
+|---|---|---|
+| 知识库 | `knowledge_bases`，逗号分隔，必须是已存在的库名 | 删字段（该包不声明任何库） |
+| 可用角色 | `allowed_roles`，勾选 user / approver / admin | 删字段（不限制角色） |
+| 可用部门 | `allowed_departments`，逗号分隔，≤64 字/项 | 删字段（不限制部门） |
+
+规则：
+
+- 角色与部门**同时配置时为 AND**；部门比较做 strip + casefold，
+  `admin` 在部门维度直接放行（仍受角色维度约束）。
+- 平台包（`platform: true`）授权只读，接口返回 400。
+- 保存走文本级改写：只替换这三个顶层键，**保留 `pack.yaml` 里的注释与其余行**。
+- 保存后自检：重新扫描包列表，若目标包 `status != ok`（例如多包共享库
+  且工具重名）则**回滚原文**并返回「授权未生效：…」。
+- 强制签名模式（配置了 `PACK_SIGNING_KEY`）下自动重签，成功文案带
+  「（已自动重签）」；随后触发 `maybe_reload_custom_tools()` 热重载，免重启。
+- 每次修改记审计动作「修改包授权」。
+
+## 3. 命令行与脚本化
+
+### 3.1 建索引
+
+```powershell
+# 单库
+.venv\Scripts\python.exe tools\build_kb.py kb\hr
+# 全部库（按目录逐个跑）
+Get-ChildItem kb -Directory | ForEach-Object { .venv\Scripts\python.exe tools\build_kb.py $_.FullName }
+```
+
+`build()` 同时把统计以 dict 返回（`docs/chunks/terms/dim/has_vec/failed/skipped/db`），
+并把 `n_docs`、`built_at` 写入 `kb.db` 的 `meta` 表——控制台的「文档」「索引时间」
+列读的就是这两个键。
+
+输出样例：
+
+```
+已建索引：...\kb\hr\kb.db（2 份文档入库 → 12 块，431 个词项（未启用向量，仅 BM25））
+```
+
+解析失败的文档逐条 WARNING，不阻断其余文档入库；向量引擎不可用时降级为
+纯 BM25（`has_vec=false`），控制台「向量」列显示「否」。
+
+### 3.2 重建索引的 API
+
+```powershell
+$h = @{ Authorization = "Bearer $key" }
+# 盘点
+Invoke-RestMethod http://127.0.0.1:7100/api/admin/kb -Headers $h
+# 建库
+Invoke-RestMethod -Method Post http://127.0.0.1:7100/api/admin/kb -Headers $h -ContentType 'application/json' -Body '{"name":"hr"}'
+# 上传文档（raw body，文件名走查询参数）
+Invoke-RestMethod -Method Post "http://127.0.0.1:7100/api/admin/kb/hr/docs?doc=%E8%80%83%E5%8B%A4.md" -Headers $h -InFile .\考勤管理制度.md -ContentType 'application/octet-stream'
+# 重建
+Invoke-RestMethod -Method Post http://127.0.0.1:7100/api/admin/kb/hr/rebuild -Headers $h
+# 删除文档
+Invoke-RestMethod -Method Delete "http://127.0.0.1:7100/api/admin/kb/hr/docs/%E8%80%83%E5%8B%A4.md" -Headers $h
+# 改授权
+Invoke-RestMethod -Method Put http://127.0.0.1:7100/api/admin/packs/kb-demo/scope -Headers $h -ContentType 'application/json' -Body '{"knowledge_bases":["hr"],"allowed_roles":["user","approver"],"allowed_departments":["hr"]}'
+```
+
+错误语义：
+
+| 端点 | 状态码 | 含义 |
+|---|---|---|
+| 全部 | 400 | 开放模式无用户体系 / 名称非法 / 授权值非法 / 平台包拒绝 |
+| 全部 | 401 / 403 | 未登录 / 非管理员 |
+| `POST /kb/{name}/rebuild` | 404 | 库不存在 |
+| `POST /kb/{name}/rebuild` | 409 | 该库正在重建（同库并发锁） |
+| `POST /kb/{name}/docs` | 413 | 超过 50MB |
+| `DELETE /kb/{name}/docs/{doc}` | 404 | 库或文档不存在 |
+| `PUT /packs/{name}/scope` | 404 | 包不存在 |
+| `PUT /packs/{name}/scope` | 500 | 改写后包状态异常且回滚失败（极少见） |
+
+## 4. 审计动作
+
+以上操作全部落审计（`GET /api/audit` 可查，动作下拉已收录）：
+
+| 动作 | target | detail |
+|---|---|---|
+| 新建知识库 | 库名 | — |
+| 知识库文档上传 | `库名/文件名` | 字节数 |
+| 知识库文档删除 | `库名/文件名` | — |
+| 重建知识库索引 | 库名 | `N 份文档 / M 块 / Xms` |
+| 修改包授权 | 包名 | 服务端返回文案（含是否重签） |
+
+## 5. 领域包侧的配置事实
+
+`packs/<name>/pack.yaml` 相关字段：
+
+```yaml
+name: kb-demo
+knowledge_bases: [hr]          # 必须是非空库名列表（小写字母/数字/-/_，≤64）
+allowed_roles: [user, approver] # 可省略 = 不限制角色；合法值 user/approver/admin
+allowed_departments: [hr]       # 可省略 = 不限制部门；strip 后 ≤64 字
+requires_modules: [numpy, fastembed]
+tools: [tools/search_hr_knowledge.py]
+prompt: prompt.md
+```
+
+现役三库与声明包：
+
+| 库 | 声明包 | 授权 | 检索工具 |
+|---|---|---|---|
+| `common` | `core-knowledge`（平台包） | 不限制 | `search_common_knowledge` |
+| `hr` | `kb-demo` | 部门 `hr` | `search_hr_knowledge` |
+| `finance` | `kb-finance-demo` | 部门 `finance` | `search_finance_knowledge` |
+
+检索工具内的 `_KB_DIR` 可用环境变量 `KB_COMMON_DIR`/`KB_HR_DIR`/`KB_FINANCE_DIR`
+覆盖（容器部署时指向沙箱挂载的 `/kb/...`）。
+
+## 6. 排障
+
+### 6.1 先跑三处检查
+
+1. 控制台「知识库」页：库是否 `ok`？「声明包 · 授权」是否为空（孤立库）？
+2. 控制台「生产自检」找 `kb.index`（第 42 项，分组「知识库」）：
+   - `fail` 知识库索引缺失 → 目录缺失或未建索引，按 detail 重建；
+   - `warn` 知识库索引落后于文档 → 重建；
+   - `skip` 没有启用包声明知识库 → 说明当前没有任何启用包在用它。
+3. 控制台「系统日志」搜 `build_kb`/`kb`/`知识库`。
+
+### 6.2 症状对照
+
+| 症状 | 可能原因 | 处理 |
+|---|---|---|
+| 模型答「知识库中未找到相关规定」 | 索引过期 / 问题用词与文档差异大 / 向量未启用 | 重建索引；换更口语化关键词；确认 `EMBED_BACKEND` 与模型已缓存 |
+| 模型答「HR 知识库索引不存在…请先用 tools/build_kb.py」 | 该库无 `kb.db` | 重建索引 |
+| 引用卡片点开 404「知识库不存在」 | 当前身份无该库授权，或声明包被停用 | 检查 `allowed_roles`/`allowed_departments` 与包启用状态 |
+| 引用卡片点开 404「锚点无法定位（文档可能已更新，请重建索引后重试）」 | 文档已更新但索引未重建 | 重建索引 |
+| 引用卡片点开 503「共享存储不可用」 | `KB_HOME` 挂载缺失或不可读 | 检查挂载与权限（`file_assets.check_roots()`） |
+| 上传返回 400 | 扩展名不在白名单 / 文件名非法 / 超 50MB（413） | 按页脚提示改名或转格式 |
+| 重建返回 409 | 同库已有重建在进行（向量化可能耗时数分钟） | 等待完成后刷新 |
+| 保存授权返回「授权未生效：…」 | 改完后包状态异常（共享库同名工具等） | 看返回原文修工具名；原文已回滚，未生效 |
+| 保存授权后包 `trust=invalid` | 手改 `pack.yaml` 后未重签 | 用控制台改授权（自动重签）或 `tools/sign_pack.py <name>` |
+| `kb.index` 为 `skip` 但业务说要用 | 没有任何**启用**的领域包声明库 | 在「领域包授权」给包加库并启用该包 |
+| `sandbox.kb_deps` fail | 沙箱镜像缺 numpy/fastembed | 按提示重建沙箱镜像（见 `docs/SANDBOX_OPS.md`） |
+
+### 6.3 手工核对
+
+```powershell
+# 索引元数据
+.venv\Scripts\python.exe -c "import sqlite3;print(dict(sqlite3.connect(r'kb/hr/kb.db').execute('select key,value from meta')))"
+# 目录与索引时间对比
+Get-ChildItem kb\hr | Select-Object Name, Length, LastWriteTime
+```
+
+`kb.db.bak` 是上一版索引，索引写入失败时可用于回滚：
+`Copy-Item kb\hr\kb.db.bak kb\hr\kb.db -Force` 后重建。
+
+## 7. 维护指引（面向业务侧）
+
+### 7.1 更新频率
+
+- 制度/流程类文档：**变更即上传**（控制台上传会自动重建，几秒到几秒级；
+  启用向量时按文档量线性增长）。
+- 目录内直接改文件：改完必须点「重建」，否则 `kb.index` 报 `warn`，
+  检索结果仍来自旧索引。
+
+### 7.2 失效文档清理
+
+- 废止的制度不要只改标题：在控制台「文档管理」删除并自动重建，
+  避免旧条文继续被检索命中。
+- 同一主题只保留一份现行版本，避免模型引用到过期版本产生冲突引用。
+
+### 7.3 命名与分库
+
+- 一库对应一个业务域（hr / finance / common），不要按部门拆库。
+- 需要按角色/部门隔离时，在「领域包授权」里配置，而不是复制文档到多个库。
+- 库名只允许小写字母/数字/`-`/`_`，建议 ≤32 字符。
+
+### 7.4 规模基线
+
+- 单文档上限 50MB；`build_kb` 顺序解析与分块，向量批大小 32。
+- 当前三库均为小体量（每库 2 份示例文档，单库 `kb.db` 约 40–53KB）。
+  生产规模（文档数/体积 → 索引耗时、检索延迟）的压测基线见
+  `docs/reviews/production-readiness-kb-orchestration.md` 第 2.3 节，
+  尚未完成——大库上线前请先跑一次 `tools/capacity_probe.py` 或记录实测耗时。
+- 重建期间旧 `kb.db` 仍可读（原子替换，零窗口）；但重建是进程内 CPU 任务，
+  大量文档时建议在低峰期执行。
+
+## 8. 上线前核对表
+
+- [ ] 每个启用的知识库包声明的库都存在于 `KB_HOME` 且 `kb.db` 新鲜（`preflight` 的 `kb.index` 为 `pass`）
+- [ ] 每个库至少有一个启用包声明（无孤立库）
+- [ ] `allowed_roles`/`allowed_departments` 与制度一致；部门名与 `api_users.department` 同口径
+- [ ] 平台包（`core-knowledge`）保持仅读授权，未被误改
+- [ ] 强制签名模式下所有改动过的领域包 `trust=signed`
+- [ ] 沙箱镜像包含 `numpy`/`fastembed`（`sandbox.kb_deps` 为 `pass`）
+- [ ] 试问三个真实业务问题，出处卡片能点开原文定位
+- [ ] 审计日志能看到「知识库文档上传 / 重建知识库索引 / 修改包授权」的记录

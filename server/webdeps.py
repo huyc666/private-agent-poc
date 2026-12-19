@@ -110,3 +110,15 @@ class PackInstallRequest(BaseModel):
     """包市场安装（v0.36.0）。version 留空取索引里最高版本。"""
     name: str
     version: str = ""
+
+
+class KbCreateRequest(BaseModel):
+    """新建知识库（v0.79，PLAN P14）。"""
+    name: str
+
+
+class PackScopeRequest(BaseModel):
+    """领域包授权编辑（v0.79）。None = 不改动；空列表 = 删除该字段（不限制）。"""
+    knowledge_bases: list[str] | None = None
+    allowed_roles: list[str] | None = None
+    allowed_departments: list[str] | None = None

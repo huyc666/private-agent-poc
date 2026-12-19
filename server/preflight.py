@@ -849,6 +849,47 @@ def _check_images_pins(network: bool) -> dict:
                  f"{checked} 个引用已固定")
 
 
+def _check_kb_index(network: bool) -> dict:
+    """知识库索引就绪（v0.79）：启用包声明的每个库都必须有目录与 kb.db，
+    且索引不落后于文档（文档 mtime 晚于 kb.db 即视为过期）。"""
+    from . import kb_admin
+    declared: dict[str, list[str]] = {}
+    for p in packs.enabled_packs():
+        for kb in p.get("knowledge_bases") or []:
+            declared.setdefault(kb, []).append(p.get("name", ""))
+    if not declared:
+        return _skip("kb.index", "知识库", "warn", "没有启用包声明知识库")
+    home = config.KB_HOME
+    missing_dir: list[str] = []
+    missing_index: list[str] = []
+    stale: list[str] = []
+    for kb in sorted(declared):
+        lib_dir = home / kb
+        if not lib_dir.is_dir():
+            missing_dir.append(kb)
+            continue
+        state = kb_admin.index_state(lib_dir)
+        if not state["exists"]:
+            missing_index.append(kb)
+        elif state["stale"]:
+            stale.append(kb)
+    if missing_dir or missing_index:
+        parts = []
+        if missing_dir:
+            parts.append("目录缺失：" + "、".join(missing_dir))
+        if missing_index:
+            parts.append("未建索引：" + "、".join(missing_index))
+        return _fail("kb.index", "知识库", "知识库索引缺失", detail="；".join(parts),
+                     hint="在控制台「知识库」页签重建索引，或运行 "
+                          "python tools/build_kb.py kb/<库名>")
+    if stale:
+        return _warn("kb.index", "知识库", "知识库索引落后于文档",
+                     detail="需要重建：" + "、".join(stale),
+                     hint="在控制台「知识库」页签点击「重建索引」")
+    return _pass("kb.index", "知识库", "fail", "知识库索引就绪",
+                 detail=f"{len(declared)} 个库：" + "、".join(sorted(declared)))
+
+
 # id → (分组, 级别, 函数)。级别只用于渲染，实际状态由函数返回。
 CHECKS = [
     ("llm.mock", "模型", "fail", _check_llm_mock),
@@ -892,6 +933,7 @@ CHECKS = [
     ("capacity.model_prices", "容量", "fail", _check_capacity_model_prices),
     ("supply.lock", "供应链", "fail", _check_supply_lock),
     ("images.pins", "供应链", "fail", _check_images_pins),
+    ("kb.index", "知识库", "fail", _check_kb_index),
 ]
 
 CHECK_IDS = tuple(c[0] for c in CHECKS)

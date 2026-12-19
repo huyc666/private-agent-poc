@@ -195,6 +195,24 @@ executor 并发口径、FencedCheckpointer TOCTOU 接受项、四本运维手册
 做什么、什么条件下需要重新裁决」；裁决结论与 `production-readiness-summary.md`
 的关闭状态一致。C 类关闭后，总评级剩余开放项只有 B 类真实环境验收证据。
 
+## P14 知识库管理面（2026-12-17 立项，v0.79）
+
+来源：P13 裁决 13.2 接受的残余缺口「知识库无管理界面配置」与用户
+「知识库是 PAP 应用层面核心功能之一，要详细完善功能」的要求。
+只补管理面与运维可见性，不改检索算法与授权判定链（`kb_allowed` 保持三处同口径）。
+
+| # | 优先级 | 事项 | 实现 | 规模 | 验收标准 |
+|---|---|---|---|---|---|
+| 14.1 | **52** ✅ | 知识库管理端点 | `server/kb_admin.py`（叶子模块）+ `server/routes/kb_admin.py`（6 条路由：`GET/POST /api/admin/kb`、`POST /api/admin/kb/{name}/rebuild`、`POST/DELETE /api/admin/kb/{name}/docs`、`PUT /api/admin/packs/{name}/scope`），全部 `_admin_guard` + `asyncio.to_thread` + 审计 | M | 401/403 门禁、400/404/409/413 错误语义明确；同库重建有并发锁；上传/删除后自动重建 |
+| 14.2 | **53** ✅ | 文档入库与索引统计 | `tools/build_kb.build()` 返回统计 dict（`docs/chunks/terms/dim/has_vec/failed/skipped/db`）；`meta` 表新增 `n_docs`/`built_at`；`build_kb.py` CLI 行为与输出不变 | S | 空库返回 `skipped` 不落库；`n_docs`/`built_at` 可读；解析失败逐条记录不阻断 |
+| 14.3 | **54** ✅ | 领域包授权编辑 | `update_pack_scope` 文本级改写 `pack.yaml` 三个顶层键（保留注释与其余行）；写前自检、写后重扫包状态，异常回滚原文；强制签名模式自动重签；成功后热重载 | M | 注释保留；空列表删键；平台包拒绝；冲突包状态 error 时回滚并返回「授权未生效」 |
+| 14.4 | **55** ✅ | 控制台「知识库」页签 | `web/console.html` 第 6 个页签（admin-only，18 个页签）：库列表（状态/向量/声明包授权）、文档管理卡片（上传/删除/重建）、领域包授权卡片 + `kbScopeMask` 弹窗；`main.js` 懒加载与审计动作徽章 | M | 页签 admin-only 且无权限隐藏；上传自动重建；删除二次确认；授权弹窗回显并保存 |
+| 14.5 | **56** ✅ | 运维可见性与文档 | `preflight` 新增第 42 项 `kb.index`（分组「知识库」：无声明包 skip、目录/索引缺失 fail、过期 warn、就绪 pass）；`docs/KB_GUIDE.md` 运维手册；`CONSOLE_GUIDE.md` 18 页签/42 项/7 弹窗；`FDE_TROUBLESHOOTING.md` 42 项；`tests/test_kb_admin_v079.py` 21 例 | M | preflight 42 项顺序与注册表一致；手册与实现同步；定向 186 passed / 2 skipped，全量通过 |
+
+验收方式：管理员在控制台可完成「建库 → 上传文档 → 自动重建 → 点开原文定位」与
+「修改领域包授权 → 自动重签 → 免重启生效」两条闭环；每次变更落审计；
+`kb.index` 能在上线前暴露缺目录、缺索引与索引过期。
+
 ## 关键依赖链
 
 - 6.1（部门字段，序号 1）→ 2.3 / 6.2 / 7.2

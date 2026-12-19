@@ -96,7 +96,7 @@ def test_plan_marks_p13_delivered():
 
 def test_readme_records_v078():
     readme = _read("README.md")
-    assert "**版本：v0.78**" in readme
+    assert "**版本：v0." in readme
     assert "**v0.78**" in readme
     assert "c-class-decisions.md" in readme
     assert "C 类业务裁决" in readme

@@ -1,0 +1,465 @@
+"""知识库管理面（v0.79，PLAN P14）：库盘点、索引重建、文档增删、包授权编辑。
+
+叶子模块：只依赖 config / file_assets / packs / packsign / tools.build_kb，
+不反向引用 main 或 routes。所有写盘动作都在调用方（路由）以
+``asyncio.to_thread`` 执行，本模块函数均为同步阻塞实现。
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import logging
+import re
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+import yaml
+
+from . import config, file_assets, packs, packsign
+from tools import build_kb
+
+logger = logging.getLogger(__name__)
+
+# 库名与 store.KB_NAME_PATTERN 同口径（pack.yaml knowledge_bases 校验）
+KB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+# 可入库格式（不含 .doc/.xls/.ppt 旧格式；旧格式仅命令行可探测）
+DOC_EXTS = tuple(build_kb.PARSE_EXTS)
+MAX_DOC_NAME = 120
+_WIN_BAD_NAME = re.compile(r'[<>:"|?*\x00-\x1f]')
+_WIN_RESERVED = {"con", "prn", "aux", "nul",
+                 *(f"com{i}" for i in range(1, 10)),
+                 *(f"lpt{i}" for i in range(1, 10))}
+RESERVED_NAMES = {"kb.db", "kb.db.bak", "kb.db.tmp"}
+VALID_ROLES = ("user", "approver", "admin")
+SCOPE_KEYS = ("knowledge_bases", "allowed_roles", "allowed_departments")
+
+_REBUILD_LOCKS: dict[str, threading.Lock] = {}
+_REBUILD_LOCKS_GUARD = threading.Lock()
+
+
+class KbAdminError(ValueError):
+    """校验失败（路由映射 400）。"""
+
+
+def kb_home() -> Path:
+    """知识库根目录（测试经 config.KB_HOME monkeypatch 注入）。"""
+    return config.KB_HOME
+
+
+def valid_kb_name(name: str) -> bool:
+    return bool(KB_NAME_RE.match(name or ""))
+
+
+def safe_doc_name(raw: str) -> str:
+    """校验并归一化知识库文档名；非法抛 KbAdminError。"""
+    name = (raw or "").strip()
+    if not name:
+        raise KbAdminError("文档名不能为空")
+    name = name.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not name or name in (".", "..") or name.startswith("."):
+        raise KbAdminError("非法文档名")
+    if len(name) > MAX_DOC_NAME:
+        raise KbAdminError(f"文档名过长（上限 {MAX_DOC_NAME} 字）")
+    if _WIN_BAD_NAME.search(name) or name.endswith("."):
+        raise KbAdminError("文档名含非法字符")
+    if name.split(".", 1)[0].lower() in _WIN_RESERVED:
+        raise KbAdminError("文档名是系统保留名")
+    if name.lower() in RESERVED_NAMES:
+        raise KbAdminError("文档名与索引文件冲突")
+    suffix = Path(name).suffix.lower()
+    if suffix not in DOC_EXTS:
+        raise KbAdminError(
+            f"不支持的文档格式（支持：{'/'.join(DOC_EXTS)}）")
+    return name
+
+
+def _library_dirs() -> list[Path]:
+    home = kb_home()
+    if not home.is_dir():
+        return []
+    return sorted((p for p in home.iterdir()
+                   if p.is_dir() and KB_NAME_RE.match(p.name)),
+                  key=lambda p: p.name)
+
+
+def _doc_list(lib_dir: Path) -> list[dict]:
+    docs = []
+    for p in sorted(lib_dir.iterdir(), key=lambda x: x.name):
+        if not p.is_file() or p.suffix.lower() not in DOC_EXTS:
+            continue
+        if p.name.lower() in RESERVED_NAMES:
+            continue
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        docs.append({"name": p.name, "size": st.st_size,
+                     "mtime": int(st.st_mtime)})
+    return docs
+
+
+def _read_meta(db_path: Path) -> dict:
+    """读 kb.db 的 meta 表；损坏/缺失返回 {'error': ...}。"""
+    if not db_path.is_file():
+        return {"error": "索引不存在"}
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            rows = conn.execute("SELECT key, value FROM meta").fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {"error": "索引不可读或已损坏"}
+    meta = {str(k): str(v) for k, v in rows}
+    out: dict = {
+        "n_chunks": _to_int(meta.get("n_chunks")),
+        "has_vec": meta.get("has_vec") == "1",
+        "dim": _to_int(meta.get("dim")) or 0,
+        "embed_backend": meta.get("embed_backend", ""),
+        "embed_model": meta.get("embed_model", ""),
+        "n_docs": _to_int(meta.get("n_docs")),
+        "built_at": _to_int(meta.get("built_at")),
+    }
+    return out
+
+
+def _to_int(value) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def index_state(lib_dir: Path) -> dict:
+    """索引状态：存在性、元数据、是否落后于文档（mtime 判定）。"""
+    db = lib_dir / "kb.db"
+    docs = _doc_list(lib_dir)
+    exists = db.is_file()
+    db_mtime = db.stat().st_mtime if exists else 0.0
+    mtime = int(db_mtime)
+    newer = ([p.name for p in sorted(lib_dir.iterdir(), key=lambda x: x.name)
+              if p.is_file() and p.suffix.lower() in DOC_EXTS
+              and p.name.lower() not in RESERVED_NAMES
+              and p.stat().st_mtime > db_mtime]
+             if exists else [])
+    meta = _read_meta(db) if exists else {"error": "索引不存在"}
+    return {
+        "exists": exists,
+        "size": db.stat().st_size if exists else 0,
+        "mtime": mtime,
+        "stale": (not exists) or bool(newer),
+        "stale_docs": newer,
+        "meta": meta,
+    }
+
+
+def _scope_of(pack: dict) -> dict:
+    return {
+        "name": pack.get("name", ""),
+        "platform": bool(pack.get("platform")),
+        "status": pack.get("status", ""),
+        "enabled": bool(pack.get("enabled")),
+        "allowed_roles": list(pack.get("allowed_roles") or []),
+        "allowed_departments": list(pack.get("allowed_departments") or []),
+        "knowledge_bases": list(pack.get("knowledge_bases") or []),
+    }
+
+
+def list_libraries() -> dict:
+    """库盘点：每个库的文档、索引、声明包；另列出包已声明但目录缺失的库。"""
+    all_packs = packs.list_packs()
+    libs = []
+    seen = set()
+    for lib_dir in _library_dirs():
+        name = lib_dir.name
+        seen.add(name)
+        declaring = [_scope_of(p) for p in all_packs
+                     if name in (p.get("knowledge_bases") or [])]
+        active = [p for p in declaring if p["enabled"]]
+        docs = _doc_list(lib_dir)
+        index = index_state(lib_dir)
+        if not docs and not index["exists"]:
+            status, status_text = "empty", "空库（无文档、无索引）"
+        elif not index["exists"]:
+            status, status_text = "unindexed", "未建索引"
+        elif index["stale"]:
+            status, status_text = "stale", "索引落后于文档"
+        else:
+            status, status_text = "ok", "就绪"
+        libs.append({
+            "name": name,
+            "docs": docs,
+            "doc_count": len(docs),
+            "index": index,
+            "packs": declaring,
+            "active_packs": [p["name"] for p in active],
+            "orphan": not declaring,
+            "status": status,
+            "status_text": status_text,
+        })
+    declared_missing = sorted({
+        kb for p in all_packs for kb in (p.get("knowledge_bases") or [])
+        if kb not in seen and valid_kb_name(kb)
+    })
+    return {
+        "kb_home": str(kb_home()),
+        "libraries": libs,
+        "declared_missing": declared_missing,
+        "supported_exts": list(DOC_EXTS),
+        "scope_packs": [_scope_of(p) for p in all_packs
+                        if p.get("knowledge_bases") and not p.get("platform")],
+    }
+
+
+def create_library(name: str) -> str:
+    """新建知识库目录（幂等报错提示已存在）。"""
+    if not valid_kb_name(name):
+        raise KbAdminError("库名只允许小写字母/数字/连字符/下划线，≤64 字符")
+    target = kb_home() / name
+    if target.is_dir():
+        raise KbAdminError(f"知识库「{name}」已存在")
+    try:
+        target.mkdir(parents=True, exist_ok=False)
+    except FileExistsError as exc:
+        raise KbAdminError(f"知识库「{name}」已存在") from exc
+    except OSError as exc:
+        raise KbAdminError("知识库目录创建失败（检查 KB_HOME 挂载与权限）") from exc
+    return f"知识库「{name}」已创建（空库，上传文档后自动建索引）"
+
+
+def _library_dir(name: str) -> Path | None:
+    if not valid_kb_name(name):
+        return None
+    target = kb_home() / name
+    return target if target.is_dir() else None
+
+
+def _lock_for(name: str) -> threading.Lock:
+    with _REBUILD_LOCKS_GUARD:
+        lock = _REBUILD_LOCKS.get(name)
+        if lock is None:
+            lock = threading.Lock()
+            _REBUILD_LOCKS[name] = lock
+        return lock
+
+
+def rebuild_library(name: str) -> dict:
+    """重建索引（阻塞；路由层用 to_thread 调用）。并发重建同一库直接报忙。"""
+    lib_dir = _library_dir(name)
+    if lib_dir is None:
+        raise KbAdminError(f"知识库「{name}」不存在")
+    lock = _lock_for(name)
+    if not lock.acquire(blocking=False):
+        raise KbAdminError(f"知识库「{name}」正在重建索引，请稍后再试")
+    try:
+        started = time.time()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            stats = build_kb.build(lib_dir) or {}
+        elapsed_ms = int((time.time() - started) * 1000)
+        stats = dict(stats)
+        stats["elapsed_ms"] = elapsed_ms
+        stats["output"] = buf.getvalue().strip()
+        return stats
+    finally:
+        lock.release()
+
+
+def save_document(name: str, filename: str, data: bytes) -> str:
+    """写入知识库文档（原始字节，供各解析器按锚点定位）；不触发重建。"""
+    lib_dir = _library_dir(name)
+    if lib_dir is None:
+        raise KbAdminError(f"知识库「{name}」不存在")
+    safe = safe_doc_name(filename)
+    if not data:
+        raise KbAdminError("文档内容为空")
+    limit = build_kb.kb_parsers.MAX_FILE_MB * 1024 * 1024
+    if len(data) > limit:
+        raise KbAdminError(
+            f"文件超过单文件解析上限（{build_kb.kb_parsers.MAX_FILE_MB}MB）")
+    target = lib_dir / safe
+    try:
+        file_assets.atomic_write_bytes(target, data)
+    except OSError as exc:
+        raise KbAdminError("文档写入失败（检查知识库目录权限）") from exc
+    return safe
+
+
+def delete_document(name: str, filename: str) -> str:
+    lib_dir = _library_dir(name)
+    if lib_dir is None:
+        raise KbAdminError(f"知识库「{name}」不存在")
+    safe = (filename or "").strip()
+    if not safe or "/" in safe or "\\" in safe or safe in (".", "..") \
+            or safe.lower() in RESERVED_NAMES:
+        raise KbAdminError("非法文档名")
+    target = (lib_dir / safe).resolve()
+    if target.parent != lib_dir.resolve() or not target.is_file():
+        raise KbAdminError("文档不存在")
+    try:
+        target.unlink()
+    except OSError as exc:
+        raise KbAdminError("文档删除失败（检查知识库目录权限）") from exc
+    return safe
+
+
+# ---------------------------------------------------------------- 包授权编辑
+
+def _yaml_scalar(value: str) -> str:
+    """JSON 字符串是合法的 YAML 双引号标量（中文/冒号/井号均无需转义）。"""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def set_yaml_list(text: str, key: str, values: list[str]) -> str:
+    """在 pack.yaml 文本中替换/删除顶层列表键，保留其余行与注释（v0.79）。
+
+    values 非空：替换整块（含内联写法与缩进续行）为规范块列表；键不存在则
+    追加到文件末尾。values 为空：整块删除（键缺失 = 该维度不限制）。
+    """
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if re.match(rf"^{re.escape(key)}\s*:", line):
+            start = i
+            break
+    if start is None:
+        if not values:
+            return text
+        body = lines[:]
+        while body and not body[-1].strip():
+            body.pop()
+        block = [f"{key}:"] + [f"  - {_yaml_scalar(v)}" for v in values]
+        return "\n".join(body + [""] + block) + "\n"
+    end = start + 1
+    while end < len(lines):
+        nxt = lines[end]
+        if nxt.startswith((" ", "\t")) or not nxt.strip():
+            end += 1
+            continue
+        break
+    block_end = end
+    while block_end > start + 1 and not lines[block_end - 1].strip():
+        block_end -= 1
+    replacement = ([f"{key}:"] + [f"  - {_yaml_scalar(v)}" for v in values]
+                   if values else [])
+    return "\n".join(lines[:start] + replacement + lines[block_end:]) + "\n"
+
+
+def validate_scope(*, knowledge_bases: list[str] | None,
+                   allowed_roles: list[str] | None,
+                   allowed_departments: list[str] | None) -> dict:
+    """校验并归一化三类授权字段；不合法抛 KbAdminError。"""
+    out: dict = {}
+    if knowledge_bases is not None:
+        if not isinstance(knowledge_bases, list):
+            raise KbAdminError("knowledge_bases 必须是库名列表")
+        names = sorted({str(k).strip().lower() for k in knowledge_bases if str(k).strip()})
+        bad = [k for k in names if not valid_kb_name(k)]
+        if bad:
+            raise KbAdminError(f"非法库名：{', '.join(bad)}")
+        missing = [k for k in names if not (kb_home() / k).is_dir()]
+        if missing:
+            raise KbAdminError(
+                f"知识库不存在：{', '.join(missing)}（请先在「知识库」页签新建）")
+        out["knowledge_bases"] = names
+    if allowed_roles is not None:
+        if not isinstance(allowed_roles, list):
+            raise KbAdminError("allowed_roles 必须是角色列表")
+        roles = []
+        for r in allowed_roles:
+            r = str(r).strip()
+            if r not in VALID_ROLES:
+                raise KbAdminError(
+                    f"非法角色「{r}」（合法值: {' / '.join(VALID_ROLES)}）")
+            if r not in roles:
+                roles.append(r)
+        out["allowed_roles"] = sorted(roles, key=VALID_ROLES.index)
+    if allowed_departments is not None:
+        if not isinstance(allowed_departments, list):
+            raise KbAdminError("allowed_departments 必须是部门列表")
+        depts = []
+        for d in allowed_departments:
+            d = str(d).strip()
+            if not d:
+                continue
+            if len(d) > 64 or any(ord(c) < 32 for c in d):
+                raise KbAdminError("部门名非法（≤64 字、不含控制字符）")
+            if d not in depts:
+                depts.append(d)
+        if len(depts) > 64:
+            raise KbAdminError("部门数量过多（上限 64）")
+        out["allowed_departments"] = sorted(depts)
+    return out
+
+
+def update_pack_scope(pack_name: str, *, knowledge_bases: list[str] | None = None,
+                      allowed_roles: list[str] | None = None,
+                      allowed_departments: list[str] | None = None) -> tuple[str, str]:
+    """改写领域包 pack.yaml 的授权字段（文本级，保留注释与键序）。
+
+    返回 (状态, 文案)，状态 ∈ ok / not_found / refused / invalid / error。
+    写后校验：重新扫描包必须 status=ok，否则回滚原文。强制签名模式下自动重签。
+    """
+    name = (pack_name or "").strip().lower()
+    info = {p["name"]: p for p in packs.list_packs()}.get(name)
+    if info is None:
+        return ("not_found", f"领域包「{pack_name}」不存在")
+    if info.get("platform"):
+        return ("refused", f"平台包「{name}」不提供授权编辑（跨领域基础能力，始终全角色可用）")
+    try:
+        clean = validate_scope(knowledge_bases=knowledge_bases,
+                               allowed_roles=allowed_roles,
+                               allowed_departments=allowed_departments)
+    except KbAdminError as exc:
+        return ("invalid", str(exc))
+    if not clean:
+        return ("invalid", "没有可更新的授权字段")
+    pack_dir = config.PACKS_DIR / name
+    manifest = pack_dir / "pack.yaml"
+    if not manifest.is_file():
+        return ("not_found", f"领域包「{pack_name}」的 pack.yaml 不存在")
+    original = manifest.read_text(encoding="utf-8", errors="replace")
+    text = original
+    for key in SCOPE_KEYS:
+        if key in clean:
+            text = set_yaml_list(text, key, clean[key])
+    # 写前自检：改写后必须仍是合法 YAML 且三字段与请求一致
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return ("error", "改写后的 pack.yaml 不是合法 YAML，已放弃写入")
+    if not isinstance(data, dict):
+        return ("error", "改写后的 pack.yaml 结构异常，已放弃写入")
+    for key, values in clean.items():
+        if list(data.get(key) or []) != values:
+            return ("error", f"改写校验失败（{key}），已放弃写入")
+
+    def _apply(body: str) -> None:
+        file_assets.atomic_write_text(manifest, body)
+        if packsign.is_enforced():
+            packsign.sign_pack_files(pack_dir)
+        packs.invalidate_scan_cache()
+
+    _apply(text)
+    after = {p["name"]: p for p in packs.list_packs()}.get(name)
+    if after is None or after.get("status") != "ok":
+        # 回滚：原文 + 原签名
+        try:
+            file_assets.atomic_write_text(manifest, original)
+            packs.invalidate_scan_cache()
+        except OSError:
+            logger.warning("[kb] 授权回滚写盘失败：%s", name)
+        reason = (after or {}).get("error") or "包校验未通过"
+        return ("error", f"授权未生效：{reason}")
+    signed = "（已自动重签）" if packsign.is_enforced() else ""
+    summary = []
+    if "knowledge_bases" in clean:
+        summary.append("知识库=" + (",".join(clean["knowledge_bases"])))
+    if "allowed_roles" in clean:
+        summary.append("角色=" + (",".join(clean["allowed_roles"]) or "全部"))
+    if "allowed_departments" in clean:
+        summary.append("部门=" + (",".join(clean["allowed_departments"]) or "全部"))
+    return ("ok", f"领域包「{name}」授权已更新：{'；'.join(summary)}{signed}")

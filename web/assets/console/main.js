@@ -151,6 +151,7 @@ function switchTab(view) {
   if (view === 'view-audit' && !$('auditRows').children.length) loadAudit();
   if (view === 'view-sessions' && !$('sessionRows').children.length) loadSessions();
   if (view === 'view-packs' && !$('packRows').children.length) loadPacks();
+  if (view === 'view-kb' && !$('kbRows').children.length) loadKb();
   if (view === 'view-uploads' && !$('uploadRows').children.length) loadUploads();
   if (view === 'view-outputs' && !$('outputRows').children.length) loadOutputs();
   if (view === 'view-usage' && !$('usageUserRows').children.length) loadUsage();
@@ -182,6 +183,9 @@ const AUDIT_PILL = {
   '创建用户': 'pill role-admin', '轮换 Key': 'pill role-admin', '重置密码': 'pill role-admin',
   '设角色': 'pill role-admin', '设部门': 'pill role-admin',
   '停用包': 'pill role-admin', '启用包': 'pill role-admin',
+  '新建知识库': 'pill role-admin', '修改包授权': 'pill role-admin',
+  '知识库文档上传': 'pill role-admin', '重建知识库索引': 'pill role-admin',
+  '知识库文档删除': 'pill st-revoked',
 };
 async function loadAudit() {
   const params = new URLSearchParams();
@@ -508,6 +512,216 @@ $('packRows').addEventListener('click', async e => {
     loadPacks();
   }
 });
+
+/* ================= 知识库管理（v0.79，PLAN P14）================= */
+let kbList = [];
+let kbSelected = '';
+let kbScopePack = '';
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return `${v} B`;
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+  return `${(v / 1024 / 1024).toFixed(1)} MB`;
+}
+async function loadKb() {
+  const { ok, status, data } = await api('/api/admin/kb');
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (status === 403) { toast('需要管理员角色'); return; }
+  if (!ok) { toast('加载知识库列表失败'); return; }
+  kbList = data.libraries || [];
+  renderKb(data);
+}
+function renderKb(data) {
+  const libs = data.libraries || [];
+  const tb = $('kbRows');
+  tb.innerHTML = '';
+  for (const lib of libs) {
+    const idx = lib.index || {};
+    const meta = idx.meta || {};
+    const scopeText = (lib.packs || []).map(p =>
+      `${p.name}（${p.enabled ? '启用' : (p.status === 'ok' ? '已停用' : '异常')}）` +
+      ` 角色:${(p.allowed_roles || []).join('/') || '不限'}` +
+      ` 部门:${(p.allowed_departments || []).join('/') || '不限'}`).join('；') ||
+      '无包声明（孤立库，检索不可用）';
+    const statePill = lib.status === 'ok'
+      ? '<span class="pill st-ok">就绪</span>'
+      : (lib.status === 'empty'
+        ? '<span class="pill st-expired">空库</span>'
+        : `<span class="pill st-expired" title="${esc((idx.stale_docs || []).join('、'))}">${esc(lib.status_text)}</span>`);
+    const indexText = idx.exists ? `${meta.n_chunks ?? '—'} 块 · ${fmtBytes(idx.size)}` : '未建索引';
+    const vecText = idx.exists ? (meta.has_vec ? `有 · ${meta.dim} 维` : '仅 BM25') : '—';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><span class="uname">${esc(lib.name)}</span></td>` +
+      `<td>${lib.doc_count}</td>` +
+      `<td>${esc(indexText)}</td>` +
+      `<td>${esc(vecText)}</td>` +
+      `<td>${idx.mtime ? fmtTime(idx.mtime) : '—'}</td>` +
+      `<td class="detail-cell" title="${esc(scopeText)}">${esc(scopeText)}</td>` +
+      `<td>${statePill}</td>` +
+      `<td><div class="ops">` +
+        `<button class="btn sm" data-kbdocs="${esc(lib.name)}">文档</button>` +
+        `<button class="btn ghost sm" data-kbrebuild="${esc(lib.name)}">重建索引</button>` +
+      `</div></td>`;
+    tb.appendChild(tr);
+  }
+  $('kbEmpty').style.display = libs.length ? 'none' : '';
+  const missing = data.declared_missing || [];
+  $('kbCount').textContent = `共 ${libs.length} 个知识库` +
+    (missing.length ? ` · ${missing.length} 个声明库目录缺失（${missing.join('、')}）` : '');
+  kbList._packs = Object.fromEntries((data.scope_packs || []).map(p => [p.name, p]));
+  renderKbPacks(data.scope_packs || []);
+  if (kbSelected && !libs.some(l => l.name === kbSelected)) kbSelected = '';
+  if (kbSelected) renderKbDocs();
+  else {
+    $('kbDocRows').innerHTML = '';
+    $('kbDocTitle').textContent = '';
+    $('kbDocEmpty').style.display = '';
+  }
+}
+function renderKbPacks(packs) {
+  const tb = $('kbPackRows');
+  tb.innerHTML = '';
+  for (const p of packs) {
+    const roles = (p.allowed_roles || []).join('、') || '不限';
+    const depts = (p.allowed_departments || []).join('、') || '不限';
+    const kbs = (p.knowledge_bases || []).join('、') || '—';
+    const st = p.status === 'ok'
+      ? (p.enabled ? '<span class="pill st-ok">已启用</span>' : '<span class="pill st-revoked">已停用</span>')
+      : '<span class="pill st-revoked" title="' + esc(p.error || '') + '">异常</span>';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><span class="uname">${esc(p.name)}</span></td>` +
+      `<td>${st}</td>` +
+      `<td class="detail-cell">${esc(kbs)}</td>` +
+      `<td class="detail-cell">${esc(roles)}</td>` +
+      `<td class="detail-cell">${esc(depts)}</td>` +
+      `<td><div class="ops"><button class="btn sm" data-kbscope="${esc(p.name)}">编辑授权</button></div></td>`;
+    tb.appendChild(tr);
+  }
+}
+function renderKbDocs() {
+  const lib = kbList.find(l => l.name === kbSelected);
+  const tb = $('kbDocRows');
+  tb.innerHTML = '';
+  if (!lib) return;
+  $('kbDocTitle').textContent = `— ${lib.name}（${lib.doc_count} 份文档）`;
+  for (const d of lib.docs || []) {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td><span class="uname">${esc(d.name)}</span></td>` +
+      `<td>${fmtBytes(d.size)}</td>` +
+      `<td>${fmtTime(d.mtime)}</td>` +
+      `<td><div class="ops"><button class="btn ghost sm danger-text" data-kbdocdel="${esc(d.name)}">删除</button></div></td>`;
+    tb.appendChild(tr);
+  }
+  $('kbDocEmpty').style.display = (lib.docs || []).length ? 'none' : '';
+  if (!(lib.docs || []).length) $('kbDocEmpty').textContent = '该库暂无文档 / 选择文件后点击「上传到所选库」';
+}
+async function rebuildKb(name) {
+  if (!name) { toast('请先在列表点击「文档」选择知识库'); return; }
+  toast(`正在重建「${name}」索引…`);
+  const { ok, status, data } = await api(`/api/admin/kb/${encodeURIComponent(name)}/rebuild`, { method: 'POST' });
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast(data.error || '重建索引失败'); return; }
+  const r = data.rebuild || {};
+  if (r.skipped) toast(`「${name}」没有可入库文档，未生成索引`);
+  else {
+    const failed = (r.failed || []).length;
+    toast(`「${name}」索引已重建：${r.docs} 份文档 / ${r.chunks} 块` +
+      (failed ? ` · ${failed} 份失败` : '') + ` · ${r.elapsed_ms}ms`);
+  }
+  loadKb();
+}
+$('kbRefresh').onclick = loadKb;
+$('kbCreateBtn').onclick = async () => {
+  const name = $('kbNewName').value.trim().toLowerCase();
+  if (!name) { toast('请输入库名'); return; }
+  const { ok, status, data } = await api('/api/admin/kb', { method: 'POST', body: JSON.stringify({ name }) });
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast(data.error || '新建知识库失败'); return; }
+  $('kbNewName').value = '';
+  toast(data.message || `知识库「${name}」已创建`);
+  kbSelected = name;
+  loadKb();
+};
+$('kbDocUpload').onclick = async () => {
+  if (!kbSelected) { toast('请先在列表点击「文档」选择目标知识库'); return; }
+  const file = $('kbDocFile').files[0];
+  if (!file) { toast('请先选择要上传的文档'); return; }
+  toast(`正在上传并重建「${kbSelected}」索引…`);
+  const r = await fetch(`/api/admin/kb/${encodeURIComponent(kbSelected)}/docs?doc=${encodeURIComponent(file.name)}`, {
+    method: 'POST', headers: authHdr({ 'Content-Type': 'application/octet-stream' }), body: file
+  });
+  let d = {};
+  try { d = await r.json(); } catch (e) {}
+  if (r.status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!r.ok) { toast(d.error || '上传失败'); return; }
+  $('kbDocFile').value = '';
+  const rb = d.rebuild || {};
+  toast(`「${d.doc}」已入库` + (rb.skipped ? '' : `（${rb.chunks} 块，${rb.elapsed_ms}ms）`) +
+    ((rb.failed || []).length ? ` · ${rb.failed.length} 份解析失败` : ''));
+  loadKb();
+};
+$('kbRebuildBtn').onclick = () => rebuildKb(kbSelected);
+$('kbRows').addEventListener('click', async e => {
+  const docsBtn = e.target.closest('button[data-kbdocs]');
+  const rebuildBtn = e.target.closest('button[data-kbrebuild]');
+  if (docsBtn) {
+    kbSelected = docsBtn.dataset.kbdocs;
+    $('kbDocEmpty').textContent = '';
+    renderKbDocs();
+    return;
+  }
+  if (rebuildBtn) { rebuildKb(rebuildBtn.dataset.kbrebuild); }
+});
+$('kbDocRows').addEventListener('click', async e => {
+  const delBtn = e.target.closest('button[data-kbdocdel]');
+  if (!delBtn || !kbSelected) return;
+  const doc = delBtn.dataset.kbdocdel;
+  if (!confirm(`从知识库「${kbSelected}」删除文档「${doc}」并重建索引？此操作不可恢复。`)) return;
+  const { ok, status, data } = await api(
+    `/api/admin/kb/${encodeURIComponent(kbSelected)}/docs/${encodeURIComponent(doc)}`, { method: 'DELETE' });
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast(data.error || '删除失败'); return; }
+  toast(`「${doc}」已删除并重建索引`);
+  loadKb();
+});
+function openKbScope(pack) {
+  kbScopePack = pack.name;
+  $('kbScopePack').textContent = `领域包「${pack.name}」：授权维度为角色 + 部门 AND（未配置的维度放行）`;
+  $('kbScopeKbs').value = (pack.knowledge_bases || []).join(', ');
+  $('kbScopeDepts').value = (pack.allowed_departments || []).join(', ');
+  const roles = pack.allowed_roles || [];
+  $('kbScopeRoles').querySelectorAll('input[type=checkbox]').forEach(cb => { cb.checked = roles.includes(cb.value); });
+  $('kbScopeErr').textContent = '';
+  openModal('kbScopeMask');
+}
+function splitList(v) {
+  return String(v || '').split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+}
+$('kbPackRows').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-kbscope]');
+  if (!btn) return;
+  const pack = kbList._packs && kbList._packs[btn.dataset.kbscope];
+  if (pack) openKbScope(pack);
+  else loadKb().then(() => { const p = kbList._packs && kbList._packs[btn.dataset.kbscope]; if (p) openKbScope(p); });
+});
+$('kbScopeOk').onclick = async () => {
+  const roles = [...$('kbScopeRoles').querySelectorAll('input[type=checkbox]')].filter(cb => cb.checked).map(cb => cb.value);
+  const body = {
+    knowledge_bases: splitList($('kbScopeKbs').value),
+    allowed_roles: roles,
+    allowed_departments: splitList($('kbScopeDepts').value),
+  };
+  const { ok, status, data } = await api(
+    `/api/admin/packs/${encodeURIComponent(kbScopePack)}/scope`, { method: 'PUT', body: JSON.stringify(body) });
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { $('kbScopeErr').textContent = data.error || '保存失败'; return; }
+  closeModal('kbScopeMask');
+  toast(data.message || '授权已更新');
+  loadKb();
+};
 
 /* ================= 企业连接器（v0.31.0）：只读注册表 ================= */
 async function loadConnectors() {

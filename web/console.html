@@ -27,6 +27,7 @@
       <span class="ctab" data-view="view-sessions" tabindex="0" role="button" aria-label="会话记录">会话记录</span>
       <span class="ctab" data-view="view-usage" tabindex="0" role="button" aria-label="用量报表">用量报表</span>
       <span class="ctab" data-view="view-packs" data-admin-only="1" tabindex="0" role="button" aria-label="包管理">包管理</span>
+      <span class="ctab" data-view="view-kb" data-admin-only="1" tabindex="0" role="button" aria-label="知识库">知识库</span>
       <span class="ctab" data-view="view-uploads" tabindex="0" role="button" aria-label="上传文件">上传文件</span>
       <span class="ctab" data-view="view-outputs" tabindex="0" role="button" aria-label="产出文件">产出文件</span>
       <span class="ctab" data-view="view-market" tabindex="0" role="button" aria-label="包市场">包市场</span>
@@ -92,6 +93,11 @@
             <option value="技能包导入">技能包导入</option>
             <option value="工具保存文件">工具保存文件</option>
             <option value="工具删除文件">工具删除文件</option>
+            <option value="新建知识库">新建知识库</option>
+            <option value="知识库文档上传">知识库文档上传</option>
+            <option value="知识库文档删除">知识库文档删除</option>
+            <option value="重建知识库索引">重建知识库索引</option>
+            <option value="修改包授权">修改包授权</option>
           </select>
         </div>
         <button class="btn primary" id="afQuery">查询</button>
@@ -230,6 +236,59 @@
       </div>
       <div class="foot-note">停用会立即从 Agent 移除该包的工具/技能/提示词；<strong>停用名单持久化，重启不丢</strong>。状态异常的包须修复后才可启用。<strong>删除会整个移除包目录，无法恢复</strong>；签名需服务端已配置 <code>PACK_SIGNING_KEY</code>。</div>
     </div><!-- /view-packs -->
+
+    <!-- 知识库（v0.79，PLAN P14）：库盘点 + 文档上传/删除 + 重建索引 + 领域包授权编辑 -->
+    <div class="view" id="view-kb">
+      <div class="page-head">
+        <h2>知识库</h2>
+        <p>建库、上传文档、重建索引与领域包授权一览。索引由 <code>tools/build_kb.py</code> 生成（BM25 + 可选向量）；检索授权写在所属领域包的 <code>pack.yaml</code>（角色与部门同时配置时为 AND）。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="kbRefresh">刷新</button>
+        <input id="kbNewName" placeholder="新库名（小写字母/数字/-/_）" maxlength="64" style="max-width:240px">
+        <button class="btn" id="kbCreateBtn">＋ 新建知识库</button>
+        <span class="audit-count" id="kbCount"></span>
+      </div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="知识库列表，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>库名</th><th>文档</th><th>索引</th><th>向量</th><th>索引时间</th>
+                <th>声明包 · 授权</th><th>状态</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="kbRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="kbEmpty" style="display:none">暂无知识库 / 点击「＋ 新建知识库」后刷新</div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 8px;font-size:14px">文档管理 <span class="muted" id="kbDocTitle" style="font-weight:400"></span></h3>
+        <div class="toolbar">
+          <input id="kbDocFile" type="file" style="max-width:320px">
+          <button class="btn" id="kbDocUpload">上传到所选库</button>
+          <button class="btn ghost" id="kbRebuildBtn">重建所选库索引</button>
+        </div>
+        <div class="table-wrap" tabindex="0" aria-label="知识库文档清单">
+          <table>
+            <thead><tr><th>文档</th><th>大小</th><th>修改时间</th><th>操作</th></tr></thead>
+            <tbody id="kbDocRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="kbDocEmpty">在上方列表点击「文档」查看并管理该库的文档</div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 8px;font-size:14px">领域包授权</h3>
+        <div class="table-wrap" tabindex="0" aria-label="知识库领域包授权，可横向滚动">
+          <table>
+            <thead><tr><th>包名</th><th>状态</th><th>知识库</th><th>可用角色</th><th>可用部门</th><th>操作</th></tr></thead>
+            <tbody id="kbPackRows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="foot-note">上传或删除文档后会自动重建该库索引（文档格式：<code>.md / .txt / .docx / .pdf / .xlsx / .pptx / .html</code>，单文件上限 50MB）。索引原子替换并保留一版 <code>kb.db.bak</code>。<strong>删除文档会同步移出索引，不可恢复</strong>；修改授权会改写领域包 <code>pack.yaml</code>（保留注释），强制签名模式下自动重签并记审计。平台包授权只读。</div>
+    </div><!-- /view-kb -->
 
     <!-- 上传文件（v0.33.0）：本机文件资产清单 + 删除 -->
     <div class="view" id="view-uploads">
@@ -509,7 +568,7 @@
       <div class="foot-note" id="logFiles"></div>
     </div><!-- /view-logs -->
 
-    <!-- 生产自检（v0.31.0）：34 项只读检查 -->
+    <!-- 生产自检：42 项只读检查（v0.79，含 kb.index） -->
     <div class="view" id="view-preflight">
       <div class="page-head">
         <h2>生产自检</h2>
@@ -721,6 +780,37 @@
     <div class="btns">
       <button class="btn" data-close="rotateMask">取消</button>
       <button class="btn primary" id="rotateOk">确认轮换</button>
+    </div>
+  </div>
+</div>
+
+<!-- 知识库包授权编辑模态（v0.79） -->
+<div class="modal-mask" id="kbScopeMask">
+  <div class="modal">
+    <h3 id="kbScopeTitle">编辑包授权 <button class="close" data-close="kbScopeMask" aria-label="关闭授权编辑">✕</button></h3>
+    <div class="consequence" id="kbScopePack"></div>
+    <div class="field">
+      <label>知识库（逗号分隔，留空 = 不声明任何库）</label>
+      <input id="kbScopeKbs" placeholder="如 hr, common" maxlength="512">
+    </div>
+    <div class="field">
+      <label>可用角色</label>
+      <div id="kbScopeRoles">
+        <label style="margin-right:12px"><input type="checkbox" value="user"> user</label>
+        <label style="margin-right:12px"><input type="checkbox" value="approver"> approver</label>
+        <label><input type="checkbox" value="admin"> admin</label>
+      </div>
+      <div class="help">全不勾 = 不限制角色（删除 allowed_roles 字段）</div>
+    </div>
+    <div class="field">
+      <label>可用部门（逗号分隔）</label>
+      <input id="kbScopeDepts" placeholder="如 hr, finance（留空 = 不限制部门）" maxlength="512">
+      <div class="help">角色与部门同时配置时为 AND；admin 跨部门放行；未分配部门不命中白名单。</div>
+    </div>
+    <div class="err" id="kbScopeErr"></div>
+    <div class="btns">
+      <button class="btn" data-close="kbScopeMask">取消</button>
+      <button class="btn primary" id="kbScopeOk">保存授权</button>
     </div>
   </div>
 </div>

@@ -224,17 +224,23 @@ def chunk_markdown_anchored(text: str, anchors: list) -> list[tuple[str, str, di
 # ---------------------------------------------------------------- 建索引
 
 
-def build(kb_dir: Path, embed_fn=_UNSET) -> None:
+def build(kb_dir: Path, embed_fn=_UNSET) -> dict:
     """扫描 kb_dir 全部支持格式的文档，建 BM25 +（可选）向量索引。
 
     embed_fn：texts -> 向量列表，注入用（测试假向量/自定义引擎）；
     未指定时按 EMBED_BACKEND 从 env 解析；显式传 None 则仅建 BM25。
+
+    v0.79：返回结构化统计 dict（管理端点复用）；无文档时返回 docs=0 且
+    不落库（skipped=True），保持既有打印输出不变。
     """
+    import time
+
     docs = sorted(p for p in kb_dir.rglob("*")
                   if p.is_file() and p.suffix.lower() in PARSE_EXTS + _LEGACY_EXTS)
     if not docs:
         print(f"{kb_dir} 下没有可入库的文档（支持：{'/'.join(PARSE_EXTS + _LEGACY_EXTS)}）")
-        return
+        return {"skipped": True, "docs": 0, "chunks": 0, "terms": 0, "dim": 0,
+                "has_vec": False, "failed": [], "db": str(kb_dir / "kb.db")}
 
     # ---- 解析：单文档失败跳过 + 记入清单，不阻塞整库 ----
     parsed: list[tuple[str, str, list]] = []  # (文档名, 伪md全文, 行锚点列表)
@@ -306,8 +312,6 @@ def build(kb_dir: Path, embed_fn=_UNSET) -> None:
     # 为现役库——任一时刻中断，旧库或新库必有一个在位，无需回滚分支。
     # 失败路径（评审修复 C4）：连接强制关闭防句柄锁住 tmp（unlink 抛
     # PermissionError 会掩盖原始异常、残留毒化下次构建）。
-    import time
-
     db_path = kb_dir / "kb.db"
     tmp_path = kb_dir / "kb.db.tmp"
     bak_path = kb_dir / "kb.db.bak"
@@ -337,6 +341,8 @@ def build(kb_dir: Path, embed_fn=_UNSET) -> None:
                 ("dim", str(dim)),
                 ("embed_backend", backend),
                 ("embed_model", _embed_model()),
+                ("n_docs", str(len(parsed))),
+                ("built_at", str(int(time.time()))),
             ])
             conn.commit()
             check = conn.execute("PRAGMA quick_check").fetchone()
@@ -373,6 +379,10 @@ def build(kb_dir: Path, embed_fn=_UNSET) -> None:
         print(f"WARNING：{len(failed)} 份文档未能入库：")
         for name, reason in failed:
             print(f"  - {name}：{reason}")
+    return {"skipped": False, "docs": len(parsed), "chunks": n_chunks,
+            "terms": len(df), "dim": dim, "has_vec": vecs is not None,
+            "failed": [[name, reason] for name, reason in failed],
+            "db": str(db_path)}
 
 
 if __name__ == "__main__":

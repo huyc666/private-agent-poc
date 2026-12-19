@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.78**（2026-12-17）
+**版本：v0.79**（2026-12-17）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -565,8 +565,9 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 |---|---|
 | [KEY_ROTATION.md](docs/KEY_ROTATION.md) | 九类密钥的轮换步骤、验证与回滚 |
 | [SANDBOX_OPS.md](docs/SANDBOX_OPS.md) | 沙箱容器约束、令牌一致性、出网封锁验证、依赖构建 |
-| [FDE_TROUBLESHOOTING.md](docs/FDE_TROUBLESHOOTING.md) | 现场排障：三分钟分诊、错误码、preflight 41 项 |
-| [CONSOLE_GUIDE.md](docs/CONSOLE_GUIDE.md) | 管理控制台 17 个页签与角色门禁 |
+| [FDE_TROUBLESHOOTING.md](docs/FDE_TROUBLESHOOTING.md) | 现场排障：三分钟分诊、错误码、preflight 42 项 |
+| [CONSOLE_GUIDE.md](docs/CONSOLE_GUIDE.md) | 管理控制台 18 个页签与角色门禁 |
+| [KB_GUIDE.md](docs/KB_GUIDE.md) | 知识库运维：建库、文档入库、重建索引、领域包授权、排障 |
 
 ## 从 POC 到生产的路线图
 
@@ -592,13 +593,15 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 
 功能规划（P1–P8）、生产化整改（P9）、全面审核整改（P10）、
 分功能生产级评价（P11）、上线前置条件 A 类收尾（P12）与 C 类业务裁决
-（P13）已全部交付。总评级「有条件生产就绪」，剩余开放项仅为 P11 汇总的
+（P13）、知识库管理面（P14）已全部交付。总评级「有条件生产就绪」，剩余开放项仅为 P11 汇总的
 B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、备份恢复演练、
 离线回归 + 沙箱出网封锁重放），见 `docs/reviews/production-readiness-summary.md`。
 执行优先级与依赖见 `docs/PLAN.md`。
 
+
 ## 版本记录
 
+- **v0.79**：知识库管理面（PLAN P14，手册 `docs/KB_GUIDE.md`）——补齐「知识库无管理界面配置」缺口，不改检索算法与授权判定链：① **管理端点 6 条**（`server/kb_admin.py` + `server/routes/kb_admin.py`）：`GET/POST /api/admin/kb` 盘点/建库、`POST /api/admin/kb/{name}/rebuild` 重建（同库并发锁，忙返回 409）、`POST /api/admin/kb/{name}/docs` 上传并自动重建、`DELETE /api/admin/kb/{name}/docs/{doc}` 删除并自动重建、`PUT /api/admin/packs/{name}/scope` 改领域包授权；全部管理员门禁 + 审计（新建知识库 / 知识库文档上传 / 文档删除 / 重建索引 / 修改包授权）；② **索引统计**：`tools/build_kb.build()` 返回统计 dict，`meta` 表新增 `n_docs`/`built_at`，CLI 输出不变；③ **授权编辑保注释**：文本级改写 `pack.yaml` 的 `knowledge_bases`/`allowed_roles`/`allowed_departments`，写后自检包状态，异常回滚原文，强制签名模式自动重签，成功后热重载，平台包只读；④ **控制台「知识库」页签**（第 6 位，admin-only，共 18 个页签）：库列表（状态/向量/声明包·授权/孤立库标记）、文档管理卡片、领域包授权卡片与 `kbScopeMask` 弹窗（共 7 个弹窗）；⑤ **preflight 第 42 项 `kb.index`**（无声明包 skip、目录或索引缺失 fail、文档晚于索引 warn、就绪 pass）；新增 `tests/test_kb_admin_v079.py` 21 例，定向 186 passed / 2 skipped
 - **v0.78**：上线前置条件 C 类业务裁决（PLAN P13，裁决全文 `docs/reviews/c-class-decisions.md`）——三项业务决策全部关闭，不改变代码架构。① **pro 模型终验通过**：`tools/eval_pack_drafts.py --model deepseek-v4-pro` 在固定 5 例语料（接待/差旅/合同/采购/报销）上 **5/5 通过、阈值命中 100%**，1175.5s / 10 次调用 / 116817 tokens；同日 flash 对照同为 5/5、100%、207.6s / 73339 tokens，质量差异在本语料不可分辨而 pro 耗时 5.7×、tokens 1.59×，故生产按场景选型（时延敏感用 flash，单份高质量可等分钟级用 pro），两档均须在 `MODEL_PRICES` 配单价。② **知识库分级口径确认**：`server/kb_access.py` 与 `server/custom_tools.py` 已是「库名由启用包声明 + 角色/部门 AND」判定，提示层、工具执行层、`/api/kb/source` 三处同口径，`common` 全员可见、`hr`/`finance` 按部门隔离；裁决不立项改造，产出 L1–L4 定级配置表（公开/部门/敏感/多部门共享）与四条规约（一库一包优先、提示词不能替代执行层、部门名归一化、分级仅在 `AUTH_ENABLED=true` 生效），三项残余缺口（无文档级粒度、无检索独立审计、无管理界面配置）显式接受。③ **观测默认关闭**：`server/telemetry.py` 默认 `LANGFUSE_ENABLED=false`，开启后 LangChain callback 会把 prompt/回答/工具入参出参全文写入 trace 且无脱敏层，故生产仅允许 `docker/docker-compose.langfuse.yml` 内网私有化栈显式开启，开启前必须替换 `NEXTAUTH_SECRET`/`SALT`/`ENCRYPTION_KEY` 三处 `CHANGEME-*`、改预置管理员口令、限制 Web 仅内网可达，并按 30 天保留期人工清理（栈本身无 TTL）；同时定稿保留口径：审计 10 万条热数据 + 月度 CSV 归档、用量 24 个月 + 按年导出后手工清理、日志 7 天、PG 备份 14 天、trace 30 天。附带复验沙箱出网封锁（`iptables -L OUTPUT` 三条规则、容器内访问外网超时），可作 B 类第 4 项现场留证。`docs/PLAN.md` 新增 P13（13.1–13.3 全 ✅），汇总报告 C 类加关闭注记，新增 `tests/test_c_class_decisions_v078.py` 防止裁决文档与代码契约脱节。
 - **v0.77**：上线前置条件 A 类收尾——补齐四本运维手册（PLAN P12），不涉及业务代码改动。`docs/KEY_ROTATION.md` 覆盖九类密钥（包签名 HMAC、网关 master key、PostgreSQL 密码、沙箱共享令牌、连接器入站 HMAC、LDAP 绑定密码、Langfuse 密钥对、用户凭据、引导管理员）的影响面、轮换顺序、验证命令与回滚，明确「先签名后重启」与「改密只对新卷生效」等易错点；`docs/SANDBOX_OPS.md` 覆盖容器六层约束、令牌三处一致、出网封锁的三条 iptables 与回归演练、`/modules` 依赖探测与镜像重建、限额调整、10 条故障处置与升级回滚；`docs/FDE_TROUBLESHOOTING.md` 给出「liveness → readiness → preflight → 日志」三分钟分诊，按 readiness 8 项、HTTP/SSE/连接器错误码、preflight 41 项分组排障，并规定现场证据包与脱敏口径；`docs/CONSOLE_GUIDE.md` 逐页说明 17 个页签、角色门禁、6 个弹窗与管理 API 对照。`docs/PLAN.md` 新增 P12 小节（12.1–12.5 全 ✅），`docs/HANDOFF.md` 与 README 文档索引同步。文档中每条命令、配置项与错误文案均与代码实现核对一致（含纠正既有文档里不存在的 `manage_users.py setrole` 用法，以及沙箱「串行处理」的误述——`/run`、`/run_tool` 是同步 `def`，由 FastAPI 线程池并发执行）。新增 `tests/test_ops_manuals_v077.py` 9 例，断言手册覆盖九类密钥、沙箱 compose 约束、preflight 检查项 id、readiness 八项、错误码、17 个控制台页签与 README 索引，防止文档与代码契约脱节；全量 **2320 passed / 32 skipped**（556.65s）。
 - **v0.76**：容量与扩容口径（spec：docs/specs/capacity-scaling-v0.76.md，PLAN 10.6）——调度执行新增进程内并发闸门，配置项 `SCHEDULER_MAX_CONCURRENT`（默认 2，单作业内部最多 4 路并行，约对齐 `CHAT_GLOBAL_CONCURRENCY=8`），超限作业在内存排队，`stop_loop` 可取消排队与在途任务，排队作业被取消时直接落 `cancelled`（「排队未执行」）而不等实例判死；任务积压达到上限 8 倍整数倍时输出一次 WARNING。`docs/DEPLOYMENT.md` 新增「步骤 5f：容量规划与扩容」，给出 `max_connections >= 实例数 × 单实例峰值 + 余量` 公式（三池 24 / 状态与用量同 URL 时 16）、默认 100 连接下的实例数换算示例、调度的纵向/横向扩容口径（横向只提升 chat 与审批，不提升定时触发吞吐）、对话并发槽的集群语义与模型侧总并发估算。`multi-node-scheduling-v0.63.md` §8 把 FencedCheckpointer 多节点 TOCTOU 窗口改写为显式接受项，记录接受理由（孤儿数据不可达 vs 每次写入多一次网络往返）、触发条件与影响范围。新增 `tests/test_capacity_scaling_v076.py` 12 例，全量 **2311 passed / 32 skipped**（864.75s）。

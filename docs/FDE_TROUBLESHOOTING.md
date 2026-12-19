@@ -18,7 +18,7 @@ curl -s http://127.0.0.1:7100/api/liveness
 # 2) 依赖齐吗（免认证，8 项）
 curl -s http://127.0.0.1:7100/api/readiness
 
-# 3) 配置对不对（只读，41 项）
+# 3) 配置对不对（只读，42 项）
 .venv\Scripts\python.exe tools\preflight.py
 
 # 4) 日志里有什么
@@ -213,7 +213,7 @@ curl -s http://127.0.0.1:7100/api/approvals -H "Authorization: Bearer <approver-
 
 401 与 503 的区别很重要：401 是「配了但算错了」，503 是「压根没配」。
 
-## 4. preflight 41 项按组处理
+## 4. preflight 42 项按组处理
 
 `python tools/preflight.py --json` 输出
 `{"checks":[{"id","group","level","status","title","detail","hint"}]}`。
@@ -303,6 +303,17 @@ curl -s http://127.0.0.1:7100/api/approvals -H "Authorization: Bearer <approver-
 | `capacity.model_prices` | 开了配额但模型没单价 | 补 `MODEL_PRICES` 或关配额 |
 | `supply.lock` | 依赖锁缺失/为空/缺哈希/与清单不一致 | 重新 `tools/lock_deps.py` |
 | `images.pins` | 镜像未按摘要固定 | `tools/pin_images.py` |
+
+### 4.10 知识库
+
+| id | 含义 | 处置 |
+|---|---|---|
+| `kb.index`（skip） | 没有启用的领域包声明知识库 | 若业务需要，在控制台「知识库 → 领域包授权」给包加库并启用 |
+| `kb.index`（fail） | 启用包声明的库目录缺失或没有 `kb.db` | 控制台「知识库」页建库/上传并重建索引，或 `python tools/build_kb.py kb/<库名>` |
+| `kb.index`（warn） | 索引落后于文档（文档 `mtime` 晚于 `kb.db`） | 控制台「知识库」页点击「重建」 |
+
+知识库的完整排障（原文定位 404/503、授权回滚、签名失效、规模与维护）
+见 `docs/KB_GUIDE.md` 第 6 节。
 
 ## 5. 现场证据包
 
