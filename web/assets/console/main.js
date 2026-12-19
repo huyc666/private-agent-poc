@@ -166,6 +166,7 @@ function switchTab(view) {
   if (view === 'view-connectors' && !$('connectorRows').children.length) loadConnectors();
   if (view === 'view-sandbox') renderSandboxMode();
   if (view === 'view-logs' && !$('logRows').children.length) loadLogs();
+  if (view === 'view-schedules' && !$('scheduleRows').children.length) loadSchedules();
   if (view === 'view-preflight' && !$('preflightRows').children.length) showPreflightIdle();
   if (view === 'view-approvals' && !$('approvalRows').children.length) loadApprovals();
   if (view === 'view-memories' && !$('memoryRows').children.length) loadMemories();
@@ -187,6 +188,7 @@ const AUDIT_PILL = {
   '新建知识库': 'pill role-admin', '修改包授权': 'pill role-admin',
   '知识库文档上传': 'pill role-admin', '重建知识库索引': 'pill role-admin',
   '知识库文档删除': 'pill st-revoked', '知识库批量导入': 'pill role-admin',
+  '调度执行失败': 'pill st-revoked',
 };
 async function loadAudit() {
   const params = new URLSearchParams();
@@ -1463,6 +1465,101 @@ $('logReset').onclick = () => {
 $('logPrev').onclick = () => { if (logPage > 1) loadLogs(logPage - 1); };
 $('logNext').onclick = () => loadLogs(logPage + 1);
 $('logKeyword').onkeydown = e => { if (e.key === 'Enter') loadLogs(1); };
+
+/* ================= 调度（v0.83，PLAN P17.2）：列表 + 连续失败 + 尝试明细 ================= */
+const SCHED_OUTCOME_PILL = {
+  completed: 'pill st-ok', failed: 'pill st-revoked', abandoned: 'pill st-revoked',
+  cancelled: 'pill', skipped: 'pill st-expired', denied: 'pill st-expired',
+};
+let schedAttemptSchedule = '';
+function schedTriggerText(r) {
+  const parts = [];
+  if (r.interval_seconds) parts.push(`周期 ${r.interval_seconds}s`);
+  if (r.event_scope) {
+    parts.push('上传事件 ' + r.event_scope + (r.name_filter ? `（${r.name_filter}）` : ''));
+  }
+  return parts.length ? parts.join('；') : '—';
+}
+async function loadSchedules() {
+  const { ok, status, data } = await api('/api/admin/schedules');
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (status === 403) { toast('需要管理员角色'); return; }
+  if (!ok) { toast('加载调度列表失败'); return; }
+  renderSchedules(data);
+}
+function renderSchedules(d) {
+  const rows = d.schedules || [];
+  const tb = $('scheduleRows');
+  tb.innerHTML = '';
+  for (const r of rows) {
+    const last = r.last_attempt;
+    const lastText = last
+      ? `<span class="${SCHED_OUTCOME_PILL[last.outcome] || 'pill'}">${esc(last.outcome || last.result || '—')}</span> ` +
+        `<span class="muted">${esc(fmtTime(last.created_at))}</span>`
+      : '<span class="muted">尚未触发</span>';
+    const failPill = r.consecutive_failures > 0
+      ? `<span class="pill st-revoked">${r.consecutive_failures} 次</span>`
+      : '<span class="pill st-ok">0</span>';
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td class="nowrap"><code>${esc(r.schedule_id)}</code></td>` +
+      `<td>${esc(r.definition_name || '—')}</td>` +
+      `<td>${esc(schedTriggerText(r))}</td>` +
+      `<td>${esc(r.status || '—')}${r.running ? ' <span class="pill">运行中</span>' : ''}</td>` +
+      `<td>${esc(r.creator || '—')}</td>` +
+      `<td class="nowrap">${esc(r.next_run_text || '—')}</td>` +
+      `<td class="nowrap">${lastText}</td>` +
+      `<td>${failPill}</td>` +
+      `<td><button class="btn" data-sched-attempts="${esc(r.schedule_id)}">尝试记录</button></td>`;
+    tb.appendChild(tr);
+  }
+  $('scheduleEmpty').style.display = rows.length ? 'none' : 'block';
+  $('scheduleCount').textContent = `共 ${rows.length} 个调度`;
+  tb.querySelectorAll('[data-sched-attempts]').forEach(btn => {
+    btn.onclick = () => loadSchedAttempts(btn.dataset.schedAttempts);
+  });
+}
+async function loadSchedAttempts(scheduleId) {
+  const { ok, status, data } = await api(
+    '/api/admin/schedules/' + encodeURIComponent(scheduleId) + '/attempts?limit=100');
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (status === 403) { toast('需要管理员角色'); return; }
+  if (!ok) { toast(data && data.error ? data.error : '加载触发尝试失败'); return; }
+  schedAttemptSchedule = scheduleId;
+  renderSchedAttempts(data);
+}
+function renderSchedAttempts(d) {
+  const rows = d.attempts || [];
+  const s = d.schedule || {};
+  $('scheduleAttemptCard').style.display = '';
+  $('scheduleAttemptTitle').textContent =
+    `触发尝试 · ${s.definition_name || d.schedule_id}（${d.schedule_id}）`;
+  $('scheduleAttemptMeta').textContent =
+    `共 ${d.total || rows.length} 条 · 连续失败 ${d.consecutive_failures || 0} 次`;
+  const tb = $('scheduleAttemptRows');
+  tb.innerHTML = '';
+  for (const a of rows) {
+    const tr = document.createElement('tr');
+    const dur = a.duration_ms ? `${a.duration_ms} ms` : '—';
+    const outcome = a.outcome
+      ? `<span class="${SCHED_OUTCOME_PILL[a.outcome] || 'pill'}">${esc(a.outcome)}</span>`
+      : '<span class="pill">进行中</span>';
+    tr.innerHTML =
+      `<td class="nowrap">${esc(fmtMs(a.created_at * 1000))}</td>` +
+      `<td class="nowrap"><code>${esc(a.trigger_id || '—')}</code></td>` +
+      `<td>${esc(a.result || '—')}</td>` +
+      `<td>${outcome}</td>` +
+      `<td class="nowrap">${esc(dur)}</td>` +
+      `<td class="nowrap"><code>${esc(a.run_id || '—')}</code></td>` +
+      `<td class="nowrap">${esc(a.owner_id || '—')}</td>` +
+      `<td>${esc(a.reason || '—')}</td>`;
+    tb.appendChild(tr);
+  }
+}
+$('scheduleRefresh').onclick = () => {
+  loadSchedules();
+  if (schedAttemptSchedule) loadSchedAttempts(schedAttemptSchedule);
+};
 
 /* ================= 生产自检（v0.31.0）：34 项只读检查 ================= */
 const PREFLIGHT_PILL = {

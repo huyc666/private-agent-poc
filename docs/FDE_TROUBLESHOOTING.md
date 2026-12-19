@@ -157,7 +157,38 @@ curl -s http://127.0.0.1:7100/api/approvals -H "Authorization: Bearer <approver-
 登录令牌固定 TTL（`AUTH_TOKEN_TTL_HOURS`，默认 12 小时），到期强制重登，
 不滑动续签。改密、重置密码、吊销会立即让该用户全部令牌失效——这是特性。
 
-### 2.7 报表金额不对
+### 2.7 定时任务没跑 / 跑失败（v0.83）
+
+调度失败以前只留痕，现在控制台可见。按下面顺序定位：
+
+1. 管理员进控制台「调度」页签（第 11 个页签）：看「最近尝试」与「连续失败」。
+   `连续失败 > 0` 表示最近一条有效终态是 `failed` / `abandoned` 且之后没有
+   `completed` / `cancelled`；`skipped`（上一轮仍在运行）与 `denied`（创建者失效）
+   不计入也不截断计数。
+2. 点该行「尝试明细」：看终态、耗时、`run_id`、原因。
+   - `终态=failed` 且原因以 `执行失败（实例状态：` 开头 → 到「流程实例」页签用
+     `run_id` 找到本轮实例，看卡在哪个节点。
+   - `终态=failed` 且原因以 `执行异常（` 开头 → 原因里带异常类型与截断后的异常
+     消息，再到「系统日志」筛 `自动触发执行失败 schedule=` 看完整行（含
+     `definition=` 定义名）。
+   - `终态=abandoned` → 运行租约被其他节点接管（原节点 90 秒无心跳）或进程重启
+     时被启动清扫；查原节点是否卡死/网络分区。
+   - `终态=cancelled` → 服务停机取消在途任务，非故障。
+   - `结果=denied` 且无终态 → 调度创建者已被吊销或删除，重建调度或恢复账号。
+   - `结果=skipped` → 同名流程上一轮仍在运行（运行中互斥），确认上轮是否卡住。
+   - 长期「触发中、无终态」 → 进程被杀遗留，启动时 `recover_orphaned_runs()` 会
+     清扫为 `abandoned` 并写审计。
+3. 「审计日志」页签按动作「调度执行失败」筛选：`target` 是 `schedule_id`，
+   `detail` 含终态、`run_id` 与原因；`completed` / `cancelled` 不写审计。
+4. 什么都没查到？先确认调度在跑：`SCHEDULER_ENABLED=true`、readiness 的
+   `scheduler` 项为 `ok`（只说明循环活着）、以及只有持有 `scheduler` 租约的节点
+   在执行。等价 HTTP：`GET /api/admin/schedules`、
+   `GET /api/admin/schedules/{id}/attempts?limit=100`；对话侧等价工具
+   `list_trigger_attempts(schedule_id=...)`。外发 webhook 告警（17.3）尚未交付。
+
+完整口径（尝试表字段、日志关键字、连续失败定义、巡检节奏）见 `docs/SCHEDULER_OPS.md`。
+
+### 2.8 报表金额不对
 
 - 金额 = 调用次数 × 模型单价。**未配置单价的调用不计入金额**
 - 单价表在 `server/usage.py` 的 `_PRICES`，按 `MODEL_NAME` 匹配

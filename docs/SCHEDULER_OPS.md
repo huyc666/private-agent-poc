@@ -1,15 +1,20 @@
 # 调度运维手册（SCHEDULER_OPS）
 
-- 适用版本：v0.82（PLAN P17.1，失败留痕可诊断）
+- 适用版本：v0.83（PLAN P17.1 失败留痕可诊断 + P17.2 控制台页签与失败审计）
 - 相关：`docs/specs/4.2-scheduled-triggers.md`、`docs/specs/multi-node-scheduling-v0.63.md`、`docs/CONCURRENCY.md`
 
 ## 1. 现状与边界
 
 调度（定时 / 文件上传事件触发）在每次触发、跳过或拒绝时都会写一行
-`workflow_trigger_attempts`，并在编排执行结束后回写终态。**失败有留痕、无触达**：
-本版只把留痕补齐到可诊断（日志带 schedule_id / 定义名 / 异常消息，尝试表
-`reason` 带异常消息，`list_trigger_attempts` 输出终态与耗时），控制台调度页签
-（17.2）与外发 webhook 告警（17.3）尚未交付。
+`workflow_trigger_attempts`，并在编排执行结束后回写终态。**失败有留痕、可查看，
+尚无主动外发**：
+
+- v0.82（17.1）：留痕补齐到可诊断——日志带 schedule_id / 定义名 / 异常消息，尝试表
+  `reason` 带异常消息，`list_trigger_attempts` 输出终态与耗时。
+- v0.83（17.2）：控制台新增「调度」页签与两个管理端点，`failed` / `abandoned`
+  终态写审计「调度执行失败」，可按连续失败次数识别持续出错的调度。
+- 未交付（17.3）：外发 webhook 告警（`SCHEDULER_ALERT_WEBHOOK`）——目前需要人
+  打开控制台或查审计才能发现失败。
 
 ## 2. 数据模型：`workflow_trigger_attempts`
 
@@ -75,6 +80,33 @@ Select-String -Path logs\pap-*.log -Pattern "自动触发执行失败|触发跳�
 - 同文件另有 `list_schedules()`（`server/schedulers/store.py:180`）列出调度登记、
   触发方式与下次触发时间。
 
+管理员另有两条只读 HTTP 入口（`server/routes/schedules.py`，`_admin_guard` 门禁，
+开放模式 400 / 未登录 401 / 非管理员 403）：
+
+| 端点 | 返回 |
+|---|---|
+| `GET /api/admin/schedules` | `{"schedules":[...]}`：全部未删除调度（含 `status='paused'` 等），每行原列 + `params_summary`、`created_at_text`、`next_run_text`、`running`、`consecutive_failures`、`attempt_count`、`fail_count`、`recent_attempts`（≤5）、`last_attempt`；查询失败返回 `{"schedules":[],"error":"调度查询失败"}` |
+| `GET /api/admin/schedules/{schedule_id}/attempts?limit=100` | `{schedule_id, schedule, attempts, total, limit, consecutive_failures}`；`limit` 夹在 1–500；调度不存在返回 404 `{"error":"调度不存在"}`；`attempts[]` 每项含原列 + `duration_ms` |
+
+**连续失败口径**（`store.admin_list_schedules` / `admin_list_attempts` 同一规则）：
+按 `created_at DESC, attempt_id DESC` 遍历，`result != 'triggered'` 或 `outcome` 为空
+的尝试跳过（不计入也不截断）；`outcome ∈ failed/abandoned` 计数 +1；
+`outcome ∈ completed/cancelled` 停止计数；`skipped/denied` 不打断。`fail_count` 则是
+全部历史里 `failed/abandoned` 的条数（非连续）。
+
+### 4.1 失败审计
+
+- 动作名：`调度执行失败`（审计容量 10 万条，超出裁剪最旧；`detail` 截断 200 字）。
+- 写入点：`claims._finish_attempt()`（仅当 UPDATE 实际改到行，即本次调用首次把该
+  attempt 置为终态时写，重复调用不重复写）与 `claims.recover_orphaned_runs()`
+  （启动清扫写入 `abandoned` 时逐条写）。
+- 字段：`actor` = 调度创建者（缺失时为 `scheduler`），`role` 空，`target` =
+  `schedule_id`，`detail` = `<outcome> · run_id=<run_id> · <reason>`（`run_id` 为空
+  则写 `run_id=-`）。
+- 不写审计的终态：`completed`、`cancelled`。
+- 查询：控制台「审计日志」页签按动作「调度执行失败」筛选；脚本用
+  `GET /api/audit?action=调度执行失败`（需管理员或按 actor 过滤）。
+
 ## 5. 失败形态分诊
 
 | attempt 形态 | 含义 | 处置 |
@@ -109,8 +141,9 @@ Select-String -Path logs\pap-*.log -Pattern "自动触发执行失败|触发跳�
   接近 10 万上限（接近时先导出留存再清理）。
 - **变更后**：改动流程定义或调度参数后，手工触发一次并确认新尝试 `outcome` 为
   `completed`；重启后确认启动日志无 `recover_orphaned_runs` 清扫异常。
-- **告警（17.3 交付前）**：暂无主动外发，巡检需人工执行；控制台调度页签（17.2）
-  交付后可在页签查看失败与连续失败计数。
+- **告警（17.3 交付前）**：暂无主动外发，巡检需人工执行；v0.83 起在控制台
+  「调度」页签看「连续失败」与「最近尝试」，点「尝试明细」看 `run_id` / 原因；
+  也可在「审计日志」页签按动作「调度执行失败」筛选。
 
 ## 8. 上线核对
 
@@ -122,3 +155,6 @@ Select-String -Path logs\pap-*.log -Pattern "自动触发执行失败|触发跳�
 - [ ] 人为制造一次失败（如定义校验失败），确认日志一行含 `schedule_id` 与定义名，
       且 `list_trigger_attempts()` 显示 `终态：failed 耗时：... 原因：执行异常（...）`。
 - [ ] 触发历史容量与保留策略已告知运维（10 万条上限，超限自动裁剪最旧 10%）。
+- [ ] 管理员登录控制台「调度」页签能看到该调度，连续失败数在人为制造一次失败后
+      变为 1，「审计日志」按动作「调度执行失败」能查到对应 `schedule_id` 与 `run_id`；
+      恢复定义并成功触发一轮后连续失败数归零。

@@ -258,3 +258,155 @@ def list_trigger_attempts(schedule_id: str = "", limit: int = 20) -> str:
             line += f" 原因：{r['reason']}"
         lines.append(line)
     return "\n".join(lines)
+
+# ================= P17.2：控制台调度页签管理查询（admin） =================
+
+_RECENT_ATTEMPTS = 5
+_FAILURE_OUTCOMES = ("failed", "abandoned")
+_TERMINAL_OK = ("completed", "cancelled")
+
+
+def _duration_ms(created_at, finished_at) -> int:
+    try:
+        created = float(created_at)
+        finished = float(finished_at)
+    except (TypeError, ValueError):
+        return 0
+    if not finished or finished < created:
+        return 0
+    return int((finished - created) * 1000)
+
+
+def _attempt_dict(r) -> dict:
+    d = dict(r)
+    d["duration_ms"] = _duration_ms(d.get("created_at"), d.get("finished_at"))
+    return d
+
+
+def admin_list_schedules() -> dict:
+    """管理视图：全部未删除调度 + 最近尝试 + 连续失败计数（P17.2）。
+
+    连续失败 = 从最新一条 created_at 往前数，result='triggered' 且
+    outcome ∈ failed/abandoned 的连续条数；命中 completed/cancelled 截断；
+    未终结（outcome 为空）与 skipped/denied 尝试不计入也不截断。
+    """
+    schedules: list[dict] = []
+    try:
+        with _schema._SCHED_LOCK:
+            conn = _schema._connect()
+            try:
+                _schema._ensure_schema(conn)
+                srows = conn.execute(
+                    "SELECT * FROM workflow_schedules"
+                    " WHERE status != 'deleted'"
+                    " ORDER BY created_at DESC").fetchall()
+                arows = conn.execute(
+                    "SELECT * FROM workflow_trigger_attempts"
+                    " ORDER BY created_at DESC, attempt_id DESC").fetchall()
+            finally:
+                conn.close()
+    except Exception as e:
+        logger.error("[scheduler] 调度管理查询失败（%s）", type(e).__name__)
+        return {"schedules": [], "error": "调度查询失败"}
+    recent: dict[str, list[dict]] = {}
+    totals: dict[str, int] = {}
+    fails: dict[str, int] = {}
+    streak: dict[str, int] = {}
+    counting: dict[str, bool] = {}
+    for a in arows:
+        sid = a["schedule_id"]
+        totals[sid] = totals.get(sid, 0) + 1
+        bucket = recent.setdefault(sid, [])
+        if len(bucket) < _RECENT_ATTEMPTS:
+            bucket.append(_attempt_dict(a))
+        outcome = a["outcome"] or ""
+        if outcome in _FAILURE_OUTCOMES:
+            fails[sid] = fails.get(sid, 0) + 1
+        if a["result"] != "triggered" or not outcome:
+            continue
+        if sid not in counting:
+            counting[sid] = True
+        if not counting[sid]:
+            continue
+        if outcome in _FAILURE_OUTCOMES:
+            streak[sid] = streak.get(sid, 0) + 1
+        elif outcome in _TERMINAL_OK:
+            counting[sid] = False
+    for r in srows:
+        d = dict(r)
+        sid = d["schedule_id"]
+        d["params_summary"] = _params_summary(d.get("params_json", ""))
+        d["created_at_text"] = _fmt_ts(d.get("created_at"))
+        d["next_run_text"] = _fmt_ts(d.get("next_run")) if d.get("next_run") else ""
+        d["running"] = bool(d.get("running_trigger_id"))
+        d["consecutive_failures"] = streak.get(sid, 0)
+        d["attempt_count"] = totals.get(sid, 0)
+        d["fail_count"] = fails.get(sid, 0)
+        d["recent_attempts"] = recent.get(sid, [])
+        d["last_attempt"] = d["recent_attempts"][0] if d["recent_attempts"] else None
+        schedules.append(d)
+    return {"schedules": schedules}
+
+
+def admin_list_attempts(schedule_id: str, limit: int = 100) -> dict | None:
+    """管理视图：单个调度的触发尝试明细（含 run_id / owner_id / 耗时）。
+
+    调度行不存在（含已删除）时返回 None，供路由映射 404。
+    """
+    try:
+        limit = max(1, min(int(limit), 500))
+    except (TypeError, ValueError):
+        limit = 100
+    try:
+        with _schema._SCHED_LOCK:
+            conn = _schema._connect()
+            try:
+                _schema._ensure_schema(conn)
+                srow = conn.execute(
+                    "SELECT * FROM workflow_schedules WHERE schedule_id = ?",
+                    (schedule_id,)).fetchone()
+                if srow is None:
+                    return None
+                total = conn.execute(
+                    "SELECT COUNT(*) FROM workflow_trigger_attempts"
+                    " WHERE schedule_id = ?", (schedule_id,)).fetchone()[0]
+                arows = conn.execute(
+                    "SELECT * FROM workflow_trigger_attempts"
+                    " WHERE schedule_id = ?"
+                    " ORDER BY created_at DESC, attempt_id DESC LIMIT ?",
+                    (schedule_id, limit)).fetchall()
+                all_outcomes = conn.execute(
+                    "SELECT result, outcome FROM workflow_trigger_attempts"
+                    " WHERE schedule_id = ?"
+                    " ORDER BY created_at DESC, attempt_id DESC",
+                    (schedule_id,)).fetchall()
+            finally:
+                conn.close()
+    except Exception as e:
+        logger.error("[scheduler] 调度尝试明细查询失败（%s）", type(e).__name__)
+        return {"schedule_id": schedule_id, "attempts": [], "total": 0,
+                "consecutive_failures": 0, "error": "查询失败"}
+    streak = 0
+    counting = True
+    for a in all_outcomes:
+        outcome = a["outcome"] or ""
+        if a["result"] != "triggered" or not outcome:
+            continue
+        if outcome in _FAILURE_OUTCOMES:
+            if counting:
+                streak += 1
+        elif outcome in _TERMINAL_OK:
+            counting = False
+    schedule = dict(srow)
+    schedule["running"] = bool(schedule.get("running_trigger_id"))
+    schedule["params_summary"] = _params_summary(schedule.get("params_json", ""))
+    schedule["next_run_text"] = (_fmt_ts(schedule.get("next_run"))
+                                 if schedule.get("next_run") else "")
+    return {
+        "schedule_id": schedule_id,
+        "schedule": schedule,
+        "attempts": [_attempt_dict(a) for a in arows],
+        "total": total,
+        "limit": limit,
+        "consecutive_failures": streak,
+    }

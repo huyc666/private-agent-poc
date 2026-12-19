@@ -4,7 +4,7 @@ import sys
 import types
 
 from .claims import (
-    _acquire_run, _claim_common, _definition_dept_ok, _event_vars, _finish_attempt,
+    _acquire_run, _audit_failure, _claim_common, _definition_dept_ok, _event_vars, _finish_attempt,
     _has_legacy_stale, _heartbeat_run, _heartbeat_run_at, _insert_attempt, _job,
     _load_for_claim, _release_run, _resolve_creator, _trim_attempts, on_file_uploaded,
     process_due, recover_orphaned_runs, sweep_stale_running
@@ -22,7 +22,8 @@ from .schema import (
 )
 from .store import (
     _context_identity, _fmt_ts, _params_summary, _visible_schedules, create_schedule,
-    delete_schedule, list_schedules, list_trigger_attempts
+    delete_schedule, list_schedules, list_trigger_attempts,
+    admin_list_schedules, admin_list_attempts
 )
 from .schema import MIN_INTERVAL_SECONDS, SCHED_LOOP_INTERVAL, STALE_RUNNING_GRACE, RUN_LEASE_TTL, ATTEMPT_CAPACITY, ATTEMPT_TRIM_RATIO, _SCHED_LOCK, _connect, _ensure_columns, _ensure_schema
 from .store import _context_identity, create_schedule, delete_schedule, _visible_schedules, _fmt_ts, _params_summary, list_schedules, list_trigger_attempts
@@ -44,6 +45,7 @@ _OWNERS = {
     "_SCHED_LOCK": "schema",
     "_TASKS": "runtime",
     "_acquire_run": "claims",
+    "_audit_failure": "claims",
     "_claim_common": "claims",
     "_connect": "schema",
     "_context_identity": "store",
@@ -68,6 +70,8 @@ _OWNERS = {
     "_task_done": "runtime",
     "_trim_attempts": "claims",
     "_visible_schedules": "store",
+    "admin_list_attempts": "store",
+    "admin_list_schedules": "store",
     "create_schedule": "store",
     "delete_schedule": "store",
     "dispatch_upload_event": "runtime",

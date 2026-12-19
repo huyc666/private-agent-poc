@@ -32,6 +32,7 @@
       <span class="ctab" data-view="view-outputs" tabindex="0" role="button" aria-label="产出文件">产出文件</span>
       <span class="ctab" data-view="view-market" tabindex="0" role="button" aria-label="包市场">包市场</span>
       <span class="ctab" data-view="view-instances" tabindex="0" role="button" aria-label="流程实例">流程实例</span>
+      <span class="ctab" data-view="view-schedules" data-admin-only="1" tabindex="0" role="button" aria-label="调度">调度</span>
       <span class="ctab" data-view="view-drafts" tabindex="0" role="button" aria-label="流程草稿">流程草稿</span>
       <span class="ctab" data-view="view-pack-drafts" tabindex="0" role="button" aria-label="包草稿">包草稿</span>
       <span class="ctab" data-view="view-connectors" data-admin-only="1" tabindex="0" role="button" aria-label="连接器">连接器</span>
@@ -99,6 +100,7 @@
             <option value="重建知识库索引">重建知识库索引</option>
             <option value="知识库批量导入">知识库批量导入</option>
             <option value="修改包授权">修改包授权</option>
+            <option value="调度执行失败">调度执行失败</option>
           </select>
         </div>
         <button class="btn primary" id="afQuery">查询</button>
@@ -460,6 +462,51 @@
       <div id="instanceDetail" style="margin-top:16px"></div>
       <div class="foot-note">实例与节点状态来自 <code>workflow_instances</code>；待办任务只存在于进程内，服务重启后未完成的人工节点会由流程侧判定超时。</div>
     </div><!-- /view-instances -->
+
+    <!-- 调度（v0.83，PLAN P17.2）：调度列表 + 连续失败计数 + 触发尝试明细 -->
+    <div class="view" id="view-schedules">
+      <div class="page-head">
+        <h2>调度</h2>
+        <p>查看已登记的定时/文件上传事件调度，以及每次触发的终态、连续失败次数与 run_id。管理员可见全部调度；登记与删除请在对话里通过工具完成。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="scheduleRefresh">刷新</button>
+        <span class="audit-count" id="scheduleCount"></span>
+      </div>
+      <div class="card">
+        <div class="table-wrap" tabindex="0" aria-label="调度列表，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>调度</th><th>流程定义</th><th>触发方式</th><th>状态</th>
+                <th>创建者</th><th>下次触发</th><th>最近尝试</th>
+                <th>连续失败</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="scheduleRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="scheduleEmpty" style="display:none">暂无调度登记<br>在对话里通过工具登记定时或文件上传事件调度后会出现</div>
+      </div>
+      <div class="card" id="scheduleAttemptCard" style="display:none">
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+          <strong id="scheduleAttemptTitle"></strong>
+          <span class="audit-count" id="scheduleAttemptMeta"></span>
+        </div>
+        <div class="table-wrap" tabindex="0" aria-label="调度触发尝试，可横向滚动">
+          <table>
+            <thead>
+              <tr>
+                <th>创建时间</th><th>触发</th><th>结果</th><th>终态</th>
+                <th>耗时</th><th>run_id</th><th>实例</th><th>原因</th>
+              </tr>
+            </thead>
+            <tbody id="scheduleAttemptRows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="foot-note">连续失败 = 从最新一条触发尝试向前数，连续 <code>failed</code>/<code>abandoned</code> 的条数（<code>completed</code>/<code>cancelled</code> 截断；未终结与 skipped/denied 尝试不计入也不截断）。每次失败同时写入审计「调度执行失败」，可在「审计日志」页按动作筛选。</div>
+    </div><!-- /view-schedules -->
 
     <!-- 流程草稿（v0.34.0，PLAN 4.3）：草稿清单 + 详情 + 确认/丢弃 -->
     <div class="view" id="view-drafts">

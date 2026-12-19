@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.82**（2026-12-19）
+**版本：v0.83**（2026-12-19）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -566,7 +566,7 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 | [KEY_ROTATION.md](docs/KEY_ROTATION.md) | 九类密钥的轮换步骤、验证与回滚 |
 | [SANDBOX_OPS.md](docs/SANDBOX_OPS.md) | 沙箱容器约束、令牌一致性、出网封锁验证、依赖构建 |
 | [FDE_TROUBLESHOOTING.md](docs/FDE_TROUBLESHOOTING.md) | 现场排障：三分钟分诊、错误码、preflight 42 项 |
-| [CONSOLE_GUIDE.md](docs/CONSOLE_GUIDE.md) | 管理控制台 18 个页签与角色门禁 |
+| [CONSOLE_GUIDE.md](docs/CONSOLE_GUIDE.md) | 管理控制台 19 个页签与角色门禁 |
 | [KB_GUIDE.md](docs/KB_GUIDE.md) | 知识库运维：建库、文档/ZIP 入库、重建索引、授权、检索预览、原文预览/下载、排障 |
 | [SCHEDULER_OPS.md](docs/SCHEDULER_OPS.md) | 调度运维：尝试表字段、失败日志 grep、`list_trigger_attempts` 口径、失败分诊与巡检节奏 |
 
@@ -601,10 +601,13 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 离线回归 + 沙箱出网封锁重放，见 `docs/reviews/production-readiness-summary.md`），
 以及两个已立项、进行中的批次：
 - **P17 调度失败告警通道**（2026-12-18 立项，PLAN 序号 67–69）：17.1 失败留痕可诊断
-  已交付（v0.82，手册 `docs/SCHEDULER_OPS.md`）；17.2 控制台调度页签 + 失败审计、
-  17.3 webhook 外发未开工。背景：失败此前只写 `workflow_trigger_attempts` 与一行
+  （v0.82，手册 `docs/SCHEDULER_OPS.md`）与 17.2 控制台调度页签 + 失败审计（v0.83）
+  已交付；17.3 webhook 外发未开工。背景：失败此前只写 `workflow_trigger_attempts`
+  与一行无上下文的日志，控制台无调度页、失败不写审计、notifications 结构上接不通。
 
 ## 版本记录
+
+- **v0.83**：调度失败可查看（PLAN P17.2，手册 `docs/SCHEDULER_OPS.md` / `docs/CONSOLE_GUIDE.md` / `docs/FDE_TROUBLESHOOTING.md`）——P17 三档的第二档，补齐「失败写在哪、谁看得到」，不动调度触发语义：① **两条管理员只读端点**（`server/routes/schedules.py`，`_admin_guard` + `asyncio.to_thread`）：`GET /api/admin/schedules`（`schedulers.store.admin_list_schedules()`：全部未删除调度 + `recent_attempts` ≤5 + `last_attempt` + `attempt_count`/`fail_count`/`consecutive_failures`，附 `params_summary`/`next_run_text`/`running`）与 `GET /api/admin/schedules/{schedule_id}/attempts?limit=100`（`admin_list_attempts()`，`limit` 夹 1–500，不存在 404「调度不存在」，每项补 `duration_ms`）；连续失败 = 从最新一条往前数 `result=triggered` 且 `outcome ∈ failed/abandoned` 的连续条数，`completed`/`cancelled` 截断，未终结与 `skipped`/`denied` 不计入也不截断。② **失败写审计**：`claims._finish_attempt()` 仅在实际改到行（`rowcount > 0`）且终态为 `failed`/`abandoned` 时写审计「调度执行失败」（`actor`=创建者、`target`=schedule_id、`detail`=`<outcome> · run_id=<run_id> · <reason>`），重复回写不重复记；`claims.recover_orphaned_runs()` 启动清扫把遗留尝试置为 `abandoned` 时同样逐条补审计；`completed`/`cancelled` 不写。③ **控制台「调度」页签**（第 11 个页签，admin-only，共 19 个页签，`view-schedules`）：调度表 9 列 + 顶部计数，行内「尝试明细」展示 8 列（含 `run_id`/实例/原因）；懒加载，审计动作下拉与徽章表新增「调度执行失败」。④ 文档同步：`SCHEDULER_OPS.md` 升 v0.83（§1 现状、§4 两条端点表 + 连续失败口径、§4.1 失败审计、§7 巡检、§8 核对）；`CONSOLE_GUIDE.md` 升 v0.83（19 页签、新增 §19 调度、API 两行、周检一条）；`FDE_TROUBLESHOOTING.md` 新增 §2.7「定时任务没跑 / 跑失败」；`PLAN.md` 17.2 标 ✅。新增 `tests/test_scheduler_admin_v083.py` 8 例；全量 **2398 passed / 32 skipped**（684.23s）。
 
 - **v0.82**：调度失败留痕可诊断（PLAN P17.1，手册 `docs/SCHEDULER_OPS.md`）——P17 三档的第一档，只改留痕、不动调度语义：① `executor.execute_job()` 异常分支日志由「只有异常类型名」改为一行含 `schedule=%s definition=%s（异常类型）：异常消息`（消息单行化、截断 200 字），异常终态 `reason` 带同消息；实例终态非 completed 的分支补一条 WARNING 同上下文日志。② `schedulers/store.py` 新增 `_fmt_duration()`，`list_trigger_attempts()` 输出在 `终态：…` 后追加 `耗时：…`（<1s 显示 ms，否则 N.Ns），并新增 `run_id：…` 便于定位 `workflow_instances`。③ 新增 `docs/SCHEDULER_OPS.md`（尝试表 14 字段、result/outcome 枚举、日志关键字表、查询与输出示例、失败形态分诊表、运行机制配置、巡检节奏、上线核对）。④ 新增 `tests/test_scheduler_ops_v082.py` 5 例（异常分支日志上下文与 reason、200 字截断、非 completed 分支、耗时格式化、文档与 PLAN/README 断言）。全量 **2390 passed / 32 skipped**。
 

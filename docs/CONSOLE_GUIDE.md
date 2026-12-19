@@ -1,6 +1,6 @@
 # 管理控制台操作手册
 
-适用版本：v0.81。地址 `http://<host>:7100/console`。
+适用版本：v0.83。地址 `http://<host>:7100/console`。
 
 控制台是**运营与治理界面**，不承担日常对话——对话在 `/`。这里的每个
 写操作都落审计，删除类操作不可撤销。
@@ -23,7 +23,7 @@
 
 | 角色 | 徽章 | 可见页签 |
 |---|---|---|
-| `admin` | 管理员 | 全部 18 个 |
+| `admin` | 管理员 | 全部 19 个 |
 | `approver` | 审批人 | 除 admin-only 外的全部（含审批） |
 | `user` | 用户 | 会话、用量、知识库（只读）、上传/产出、包市场、流程、草稿、记忆 |
 
@@ -48,14 +48,15 @@
 | 8 | 产出文件 | 全部（范围不同） | 交付物清单与下载 |
 | 9 | 包市场 | 全部 | 安装已发布领域包 |
 | 10 | 流程实例 | 全部（范围不同） | 实例与人工待办 |
-| 11 | 流程草稿 | 全部（范围不同） | 文档生成的流程草稿 |
-| 12 | 包草稿 | 全部（范围不同） | 包创建/更新草稿 |
-| 13 | 企业连接器 | admin | 入站/出站状态 |
-| 14 | 代码沙箱 | admin | 依赖预演与镜像重建 |
-| 15 | 系统日志 | admin | 按日切分的本地日志 |
-| 16 | 生产自检 | admin | 42 项只读检查 |
-| 17 | 审批 | admin / approver | 全局审批池 |
-| 18 | 记忆管理 | 全部 | 用户长期记忆 |
+| 11 | 调度 | admin | 调度登记、最近尝试与连续失败（v0.83） |
+| 12 | 流程草稿 | 全部（范围不同） | 文档生成的流程草稿 |
+| 13 | 包草稿 | 全部（范围不同） | 包创建/更新草稿 |
+| 14 | 企业连接器 | admin | 入站/出站状态 |
+| 15 | 代码沙箱 | admin | 依赖预演与镜像重建 |
+| 16 | 系统日志 | admin | 按日切分的本地日志 |
+| 17 | 生产自检 | admin | 42 项只读检查 |
+| 18 | 审批 | admin / approver | 全局审批池 |
+| 19 | 记忆管理 | 全部 | 用户长期记忆 |
 
 ## 3. 用户与 Key 管理
 
@@ -406,7 +407,32 @@ CLI **没有** `setrole`；改角色用控制台或
 记忆会进入模型上下文，属于「用户可感知的数据」——清理策略应与
 数据保留政策一致。
 
-## 19. 弹窗与前端约定
+## 19. 调度（v0.83）
+
+定时 / 文件上传事件触发的调度登记与最近尝试（PLAN 17.2），仅管理员可见。
+登记与删除调度仍在对话里用调度工具完成，本页只读。
+
+调度表列：调度 / 流程定义 / 触发方式 / 状态 / 创建者 / 下次触发 / 最近尝试 /
+连续失败 / 操作。工具栏 `scheduleRefresh` 刷新，`scheduleCount` 显示总数与
+当前有连续失败的调度数。
+
+- 「最近尝试」取该调度最新一条尝试的结果与终态（最多回显 5 条，`recent_attempts`）。
+- 「连续失败」= 从最新一条 `created_at` 往前数，`result=triggered` 且终态为
+  `failed` / `abandoned` 的连续条数；命中 `completed` / `cancelled` 截断；
+  未终结（`outcome` 为空）与 `skipped` / `denied` 尝试不计入也不截断。
+- 行内「尝试明细」打开该调度的尝试表：创建时间 / 触发 / 结果 / 终态 / 耗时 /
+  run_id / 实例 / 原因。明细单次最多 100 条（API 上限 500）。`run_id` 可到
+  「流程实例」页签继续追本轮执行，`owner_id` 是执行节点 `INSTANCE_ID`。
+
+终态 `failed` / `abandoned` 由 `claims._finish_attempt()` 与启动清扫
+`recover_orphaned_runs()` 写审计「调度执行失败」（`target` = schedule_id，
+`detail` 形如 `failed · run_id=wfr-… · reason`），可在「审计日志」页签按动作
+筛选。`completed` / `cancelled` 不写审计。
+
+外发 webhook 告警（17.3）交付前，本页签 + 审计是唯一主动查看入口；口径与分诊
+见 `docs/SCHEDULER_OPS.md`。
+
+## 20. 弹窗与前端约定
 
 8 个弹窗：新建用户、一次性 Key、重置密码、吊销确认、认领会话、轮换 Key、
 知识库授权编辑（`kbScopeMask`）、文档分块明细（`kbChunkMask`，v0.80）。
@@ -417,7 +443,7 @@ CLI **没有** `setrole`；改角色用控制台或
 - 吊销、删除会话、删除上传件均二次确认且不可撤销
 - 所有写操作成功后有 toast 提示，失败显示服务端原文
 
-## 20. 管理 API 对照表
+## 21. 管理 API 对照表
 
 控制台按钮背后就是这些端点，脚本化运维可直接调用（需 admin 身份）：
 
@@ -451,6 +477,8 @@ CLI **没有** `setrole`；改角色用控制台或
 | 审计查询/导出 | `GET /api/audit`、`GET /api/audit/export` |
 | 用量 | `GET /api/usage`、`/api/usage/departments`、`/api/usage/departments.csv` |
 | 系统日志 | `GET /api/admin/logs?level=&since=&until=&q=&page=&size=` |
+| 调度列表 + 最近尝试 + 连续失败（v0.83） | `GET /api/admin/schedules` |
+| 单个调度的尝试明细（v0.83） | `GET /api/admin/schedules/{id}/attempts?limit=100` |
 | 审批 | `GET /api/approvals`、`POST /api/approve`、`POST /api/approvals/{aid}/retry` |
 | 记忆 | `GET /api/memories`、`POST /api/memories`、`PATCH /api/memories/{id}`、`DELETE /api/memories/{id}`、`GET /api/memories/similar`、`POST /api/memories/merge` |
 
@@ -460,13 +488,14 @@ CLI **没有** `setrole`；改角色用控制台或
 「非法角色」（400）、「不能把自己的角色改为非 admin」（400）、
 「不能吊销自己」（400）、「LDAP 未启用或配置不完整」（400）。
 
-## 21. 日常操作清单
+## 22. 日常操作清单
 
 每周：
 
 - 审计日志导出归档（超过 10 万条会裁剪）
 - 用量报表核对部门金额
 - 系统日志扫 ERROR
+- 「调度」页签看连续失败与最近尝试（或按审计动作「调度执行失败」筛选）
 
 每次变更后：
 

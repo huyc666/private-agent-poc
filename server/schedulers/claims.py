@@ -363,6 +363,20 @@ def _release_run(schedule_id: str, trigger_id: str,
     except Exception as e:
         logger.error("[scheduler] 运行租约释放失败（%s）", type(e).__name__)
 
+def _audit_failure(schedule_id: str, creator: str, outcome: str,
+                   reason: str = "", run_id: str = "") -> None:
+    """P17.2：failed/abandoned 终态写审计「调度执行失败」（写失败不影响调度）。"""
+    detail = outcome
+    if run_id:
+        detail += f" · run_id={run_id}"
+    if reason:
+        detail += f" · {reason}"
+    try:
+        audit.log(creator or "scheduler", "", "调度执行失败",
+                  target=schedule_id, detail=detail)
+    except Exception as e:
+        logger.warning("[scheduler] 调度失败审计写入异常（%s）", type(e).__name__)
+
 def _finish_attempt(schedule_id: str, trigger_id: str, outcome: str,
                     reason: str = "", run_id: str = "",
                     owner: str | None = None) -> None:
@@ -370,12 +384,23 @@ def _finish_attempt(schedule_id: str, trigger_id: str, outcome: str,
 
     只回写尚未终结（outcome 为空）的尝试，避免覆盖启动清扫的 abandoned；
     run_id 关联本次实际执行（P2-1：不用 trigger_id 推断实例）。
+    P17.2：failed/abandoned 且确实回写成功时补写审计「调度执行失败」。
     """
     try:
+        updated = False
+        creator = ""
         with _schema._SCHED_LOCK:
             conn = _schema._connect()
             try:
                 _schema._ensure_schema(conn)
+                row = conn.execute(
+                    "SELECT creator, run_id FROM workflow_trigger_attempts"
+                    " WHERE schedule_id = ? AND trigger_id = ?",
+                    (schedule_id, trigger_id)).fetchone()
+                if row is not None:
+                    creator = row["creator"] or ""
+                    if not run_id:
+                        run_id = row["run_id"] or ""
                 sql = (
                     "UPDATE workflow_trigger_attempts SET outcome = ?,"
                     " reason = ?, finished_at = ?, run_id = ?"
@@ -391,10 +416,13 @@ def _finish_attempt(schedule_id: str, trigger_id: str, outcome: str,
                         " AND s.running_trigger_id = ?"
                         " AND s.running_owner = ?)")
                     params.extend((owner, schedule_id, trigger_id, owner))
-                conn.execute(sql, tuple(params))
+                cur = conn.execute(sql, tuple(params))
+                updated = cur.rowcount > 0
                 conn.commit()
             finally:
                 conn.close()
+        if updated and outcome in ("failed", "abandoned"):
+            _audit_failure(schedule_id, creator, outcome, reason, run_id)
     except Exception as e:
         logger.error("[scheduler] 触发尝试终态回写失败（%s）", type(e).__name__)
 
@@ -436,6 +464,7 @@ def recover_orphaned_runs(now: float | None = None, dead: set[str] | None = None
                 conn.close()
     except Exception as e:
         logger.error("[scheduler] 失联实例恢复失败（%s）", type(e).__name__)
+    abandoned: list[tuple[str, str, str, str]] = []
     try:
         with _schema._SCHED_LOCK:
             conn = _schema._connect()
@@ -443,6 +472,15 @@ def recover_orphaned_runs(now: float | None = None, dead: set[str] | None = None
                 _schema._ensure_schema(conn)
                 if dead:
                     placeholders = ",".join("?" for _ in dead)
+                    for a in conn.execute(
+                            "SELECT schedule_id, creator, run_id"
+                            " FROM workflow_trigger_attempts"
+                            " WHERE result = 'triggered' AND outcome = ''"
+                            f" AND owner_id IN ({placeholders})",
+                            tuple(sorted(dead))).fetchall():
+                        abandoned.append((a["schedule_id"], a["creator"] or "",
+                                          a["run_id"] or "",
+                                          "实例失联，执行结果未知"))
                     cur = conn.execute(
                         "UPDATE workflow_schedules SET running_since = NULL,"
                         " running_trigger_id = '', running_owner = '',"
@@ -466,6 +504,19 @@ def recover_orphaned_runs(now: float | None = None, dead: set[str] | None = None
                     " AND (running_owner = '' OR running_owner IS NULL)"
                     " AND running_since <= ?", (now - grace,))
                 result["schedules"] += cur.rowcount
+                for a in conn.execute(
+                        "SELECT schedule_id, creator, run_id"
+                        " FROM workflow_trigger_attempts"
+                        " WHERE result = 'triggered' AND outcome = ''"
+                        " AND (owner_id = '' OR owner_id IS NULL)"
+                        " AND NOT EXISTS (SELECT 1 FROM workflow_schedules s"
+                        "  WHERE s.schedule_id = workflow_trigger_attempts.schedule_id"
+                        "  AND s.running_trigger_id = workflow_trigger_attempts.trigger_id"
+                        "  AND s.running_trigger_id != '')"
+                        " AND created_at <= ?", (now - grace,)).fetchall():
+                    abandoned.append((a["schedule_id"], a["creator"] or "",
+                                      a["run_id"] or "",
+                                      "进程重启中断，执行结果未知"))
                 cur = conn.execute(
                     "UPDATE workflow_trigger_attempts SET outcome = 'abandoned',"
                     " reason = '进程重启中断，执行结果未知', finished_at = ?"
@@ -480,6 +531,8 @@ def recover_orphaned_runs(now: float | None = None, dead: set[str] | None = None
                 conn.commit()
             finally:
                 conn.close()
+        for sid, creator, run_id, reason in abandoned:
+            _audit_failure(sid, creator, "abandoned", reason, run_id)
     except Exception as e:
         logger.error("[scheduler] 孤儿调度恢复失败（%s）", type(e).__name__)
     return result
