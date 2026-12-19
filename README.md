@@ -595,11 +595,12 @@ docker compose -f docker/docker-compose.langfuse.yml up -d
 分功能生产级评价（P11）、上线前置条件 A 类收尾（P12）与 C 类业务裁决
 （P13）、知识库管理面（P14）、知识库诊断与批量运维（P15）、知识库使用侧
 可见性与授权模拟（P16）已全部交付。
-总评级「有条件生产就绪」，剩余开放项仅为 P11 汇总的
+总评级「有条件生产就绪」，剩余开放项为 P11 汇总的
 B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、备份恢复演练、
-离线回归 + 沙箱出网封锁重放），见 `docs/reviews/production-readiness-summary.md`。
-执行优先级与依赖见 `docs/PLAN.md`。
-
+离线回归 + 沙箱出网封锁重放，见 `docs/reviews/production-readiness-summary.md`），
+以及两个已立项未开工的批次：
+- **P17 调度失败告警通道**（2026-12-18 立项，PLAN 序号 67–69）：失败目前只写
+  `workflow_trigger_attempts` 与一行无上下文的日志，控制台无调度页、失败不写审计、
 
 ## 版本记录
 

@@ -241,6 +241,57 @@ executor 并发口径、FencedCheckpointer TOCTOU 接受项、四本运维手册
 库一致；管理员用「模拟身份」能复现任一用户的授权判定并定位是角色维还是部门维拒绝；
 任一文档可在控制台直接看全文、下载原件核对版本。
 
+## P17 调度失败告警通道（2026-12-18 立项）
+
+来源：`docs/reviews/production-readiness-kb-orchestration.md` §4 运维可用性缺口
+「调度任务失败的通知/告警通道（仅留痕，未接入 notifications 的确认路径需验证）」
+与同文「上线前置条件 2. 调度失败告警通道验证并文档化」。
+
+现状（立项时核验，v0.81）：失败**有留痕、无触达**。
+
+- 留痕：`workflow_trigger_attempts` 按 attempt 记录 `result/outcome/reason`
+  （`server/schedulers/schema.py:77`），终态由 `claims._finish_attempt()` 回写，
+  `outcome ∈ completed/failed/cancelled/skipped/denied/abandoned`，容量 10 万条。
+- 日志：`executor.execute_job()` 的异常分支只打印异常类型名
+  （`server/schedulers/executor.py:97`），不含 schedule_id、定义名与异常消息。
+- 查询入口只有对话工具 `list_trigger_attempts()`（`server/tools_admin.py:592`）；
+  控制台 18 页签无调度页；执行失败不写审计。
+- notifications 结构上接不通：`human_tasks._notify_workflow_done()` 的收件人来自
+  「完成过人工节点的用户 + 会话归属人」，自动触发 `session_id=""`、纯 LLM 节点流程
+  participants 为空集 → 循环零次；且 `notifications.session_id NOT NULL`，无会话可挂。
+- readiness 只探 `schedulers.is_running()`（循环活着即 ok），preflight 42 项无调度项；
+  `connectors/im-notify.json` 是 `enabled: false` 示例，无任何事件钩子。
+
+分三档递进，每档独立验收；17.3 依赖 17.2 的失败判定口径。
+
+| # | 优先级 | 事项 | 实现 | 规模 | 验收标准 |
+|---|---|---|---|---|---|
+| 17.1 | **67** | 失败留痕可诊断 | `executor.execute_job()` 异常分支补 `schedule_id`/`definition_name`/异常消息（截断）；`_finish_attempt()` 的 `reason` 带同信息；`list_trigger_attempts()` 输出补 `outcome` 与终态耗时 | S | 失败日志一行可 grep 到 schedule_id 与定义名；尝试表 reason 含异常消息；既有调度用例全通过 |
+| 17.2 | **68** | 控制台调度页签 + 失败审计 | `GET /api/admin/schedules`（调度列表 + 最近尝试 + 连续失败计数）、`GET /api/admin/schedules/{id}/attempts`；控制台新增「调度」页签（admin-only，19 页签）；`failed`/`abandoned` 终态写审计「调度执行失败」 | M | 页签可见最近失败与连续失败次数；失败可定位到实例与 run_id；审计可按「调度执行失败」筛选 |
+| 17.3 | **69** | 外发告警（webhook） | `SCHEDULER_ALERT_WEBHOOK` + 连续失败阈值/去重窗口配置；在 `failed`/`abandoned` 分支挂 hook，复用 `server/connectors.py` 的 HTTP 外发路径（`_post_json`）或等价最小实现，不引入新依赖；发送失败只 WARNING，不影响调度 | M | 连续失败达阈值触发一次外发（窗口内去重）；webhook 不可达不阻断执行；告警内容含 schedule_id/定义名/连续失败数/run_id |
+
+验收方式：把某定时流程改造成必然失败（定义校验错误或运行期异常），在控制台
+「调度」页签看到失败与连续失败计数，审计出现「调度执行失败」，配置 webhook 后
+收到一次外发告警且窗口内不重复；恢复定义后计数归零。
+
+文档：17.1 后先出最小版 `docs/SCHEDULER_OPS.md`（尝试表字段、grep 口径、巡检节奏），
+17.2 补 `CONSOLE_GUIDE.md` 新页签与 `FDE_TROUBLESHOOTING.md`「定时任务没跑/跑失败」
+分诊，17.3 补 webhook 配置与去重语义。
+
+## P18 知识库成熟度整改（2026-12-18 立项）
+
+来源：`docs/reviews/kb-maturity-evaluation-2026-12-18.md`（对标 ima 等成熟知识库产品，
+完成度评估约 60-65%：检索链路达生产水位，产品化形态差距明显）。
+每项开工走 spec-first 流程，分别提交、独立验收。
+
+| # | 优先级 | 事项 | 整改内容 | 依赖 | 规模 | 验收标准 |
+|---|---|---|---|---|---|---|
+| 18.1 | **70** | 知识库增量索引 | 文档指纹比对，单文档新增/删除/更新只重建受影响部分，不再全库重建；原子替换语义保留 | 无 | M | 单文档变更后检索即时生效；指纹变化检测准确；回归含并发重建防线 |
+| 18.2 | **71** | 共享知识库协作流 | 建库 → 邀请/申请 → 审批（复用 approval 体系）→ 成员管理闭环，面向 FDE/业务用户对话流内完成；与产品定位「组织全员协同办公」对齐 | 无 | M | 成员申请-审批-授权全链路用例；越权访问 fail-closed 防线 |
+| 18.3 | **72** | Rerank 精排接入 | bge-reranker（fastembed 同栈）二次精排 Top-k，引擎不可用退化现有混合检索 + WARNING | 无 | S | 精排开关配置项；退化路径用例；Top-k 质量对比记录 |
+| 18.4 | **73** | 知识库索引 PG 后端与容量基线 | 知识库索引从 SQLite 单文件扩展为双后端（STATE_BACKEND 同口径）。PG 形态充分利用 PG 能力：BM25 换 PG 全文索引（tsvector/GIN 或 pg_search）、向量换 pgvector（HNSW 索引）、检索 SQL 化后与平台数据库栈统一，解除单文件规模上限并与多实例部署对齐；SQLite 保留为单实例默认（BM25+fastembed 现状不变）。附容量基线压测（文档数/chunk 数 → 索引耗时/问答延迟曲线） | 10.6 | M | PG/SQLite 双后端检索结果一致；pgvector 与全文索引基准对比现有栈有记录；压测报告含曲线与建议上限；切换配置项与迁移路径成文 |
+
+执行顺序：18.1 优先（落地第一短板）；18.2 与产品定位强相关紧随；18.3/18.4 可并行。
 ## 关键依赖链
 
 - 6.1（部门字段，序号 1）→ 2.3 / 6.2 / 7.2
@@ -252,6 +303,7 @@ executor 并发口径、FencedCheckpointer TOCTOU 接受项、四本运维手册
 - 6.4（STATE_DB Postgres 化）→ 8.1（记忆持久化）
 - 8.1 → 8.2 / 8.3
 - 8.3 → 8.5
+- 17.1 → 17.2 → 17.3（失败判定口径先行，外发告警依赖连续失败计数）
 - 执行序号已按依赖排布：任何事项开始时其依赖均已完成
 
 ## 计划外交付记录（评审与修复）
