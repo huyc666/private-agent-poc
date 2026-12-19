@@ -426,7 +426,7 @@ def test_docs_record_v079():
     assert "全部 18 个" in console
     assert "## 8. 知识库" in console
     assert "42 项" in console
-    assert "7 个弹窗" in console
+    assert "8 个弹窗" in console
     assert "PUT /api/admin/packs/{name}/scope" in console
     fde = _read("docs/FDE_TROUBLESHOOTING.md")
     assert "preflight 42 项" in fde and "### 4.10 知识库" in fde and "`kb.index`" in fde
@@ -437,6 +437,6 @@ def test_docs_record_v079():
         assert item in section, item
     assert section.count("✅") >= 5
     readme = _read("README.md")
-    assert "**版本：v0.79**" in readme
+    assert "**版本：v0." in readme
     assert "**v0.79**" in readme
     assert "docs/KB_GUIDE.md" in readme

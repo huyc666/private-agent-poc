@@ -156,6 +156,93 @@ async def admin_delete_kb_doc(request: Request, name: str, doc: str) -> Any:
     return {"ok": True, "name": name, "doc": safe, "rebuild": rebuild}
 
 
+@router.get("/api/admin/kb/{name}/search")
+async def admin_search_kb(request: Request, name: str, q: str = "",
+                          top_k: int = 5) -> Any:
+    """检索预览：返回 BM25 / 向量两通道明细与 RRF 融合结果（只读）。"""
+    if err := _admin_guard(request):
+        return err
+    name = name.strip().lower()
+    try:
+        data = await asyncio.to_thread(
+            kb_admin.search_preview, name, q, top_k=top_k)
+    except kb_admin.KbAdminError as exc:
+        message = str(exc)
+        code = 404 if "不存在" in message and "知识库" in message else 400
+        return JSONResponse({"error": message}, status_code=code)
+    except Exception as exc:
+        logger.warning("[kb] 检索预览失败 %s: %s", name, type(exc).__name__)
+        return JSONResponse(
+            {"error": f"检索预览失败（{type(exc).__name__}），详见服务日志"},
+            status_code=500)
+    return data
+
+
+@router.get("/api/admin/kb/{name}/chunks")
+async def admin_kb_chunks(request: Request, name: str, doc: str = "",
+                          offset: int = 0, limit: int = 50) -> Any:
+    """文档分块明细：核对切分边界、锚点与向量覆盖情况（只读）。"""
+    if err := _admin_guard(request):
+        return err
+    name = name.strip().lower()
+    try:
+        data = await asyncio.to_thread(
+            kb_admin.doc_chunks, name, doc, offset=offset, limit=limit)
+    except kb_admin.KbAdminError as exc:
+        message = str(exc)
+        code = 404 if "不存在" in message and "知识库" in message else 400
+        return JSONResponse({"error": message}, status_code=code)
+    return data
+
+
+@router.post("/api/admin/kb/{name}/import")
+async def admin_import_kb_zip(request: Request, name: str, overwrite: int = 0) -> Any:
+    """ZIP 批量导入（raw body）：解包校验后逐个写盘，再统一重建一次索引。"""
+    if err := _admin_guard(request):
+        return err
+    name = name.strip().lower()
+    limit = kb_admin.MAX_IMPORT_BYTES
+    raw_len = request.headers.get("content-length")
+    if raw_len:
+        try:
+            declared = int(raw_len)
+        except ValueError:
+            return JSONResponse({"error": "非法 Content-Length"}, status_code=400)
+        if declared > limit:
+            return JSONResponse(
+                {"error": f"压缩包超过上限（{limit // (1024 * 1024)}MB）"},
+                status_code=413)
+    body = await request.body()
+    if len(body) > limit:
+        return JSONResponse(
+            {"error": f"压缩包超过上限（{limit // (1024 * 1024)}MB）"},
+            status_code=413)
+    try:
+        result = await asyncio.to_thread(
+            kb_admin.import_zip, name, "import.zip", body,
+            overwrite=bool(overwrite))
+    except kb_admin.KbAdminError as exc:
+        message = str(exc)
+        code = 404 if "不存在" in message and "知识库" in message else 400
+        return JSONResponse({"error": message}, status_code=code)
+    except Exception as exc:
+        logger.warning("[kb] ZIP 导入失败 %s: %s", name, type(exc).__name__)
+        return JSONResponse(
+            {"error": f"ZIP 导入失败（{type(exc).__name__}），详见服务日志"},
+            status_code=500)
+    operator, role = _operator(request)
+    _audit(operator, "知识库批量导入", name, role=role,
+           detail=f"{len(result['imported'])} 份 / {result['bytes']} bytes")
+    rebuild: dict | None = None
+    try:
+        rebuild = await asyncio.to_thread(kb_admin.rebuild_library, name)
+        _audit(operator, "重建知识库索引", name, role=role,
+               detail=f"{rebuild.get('docs', 0)} 份文档 / {rebuild.get('chunks', 0)} 块")
+    except kb_admin.KbAdminError as exc:
+        logger.warning("[kb] 导入后重建被跳过 %s: %s", name, exc)
+    return {"ok": True, **result, "rebuild": rebuild}
+
+
 @router.put("/api/admin/packs/{name}/scope")
 async def admin_pack_scope(request: Request, name: str, req: PackScopeRequest) -> Any:
     """编辑领域包授权字段（文本级改写 pack.yaml，保留注释）。"""

@@ -1,4 +1,8 @@
-"""知识库管理面（v0.79，PLAN P14）：库盘点、索引重建、文档增删、包授权编辑。
+"""知识库管理面（v0.79 / v0.80，PLAN P14/P15）。
+
+v0.79：库盘点、索引重建、文档增删、包授权编辑。
+v0.80：检索预览（BM25 + 向量双通道与 RRF 明细）、文档分块明细、
+ZIP 批量导入（单层目录、防穿越/符号链接/炸弹、重名与覆盖策略）。
 
 叶子模块：只依赖 config / file_assets / packs / packsign / tools.build_kb，
 不反向引用 main 或 routes。所有写盘动作都在调用方（路由）以
@@ -10,12 +14,16 @@ import contextlib
 import io
 import json
 import logging
+import math
 import re
 import sqlite3
+import stat
 import threading
 import time
+import zipfile
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 from . import config, file_assets, packs, packsign
@@ -35,6 +43,13 @@ _WIN_RESERVED = {"con", "prn", "aux", "nul",
 RESERVED_NAMES = {"kb.db", "kb.db.bak", "kb.db.tmp"}
 VALID_ROLES = ("user", "approver", "admin")
 SCOPE_KEYS = ("knowledge_bases", "allowed_roles", "allowed_departments")
+
+_SEARCH_TOPN = 20      # 每通道参与 RRF 融合的条数（与包内检索工具同口径）
+_RRF_K = 60            # RRF 平滑常数
+_SNIPPET_MAX = 400
+MAX_IMPORT_ENTRIES = 500
+MAX_IMPORT_BYTES = 200 * 1024 * 1024
+_UNSET = object()      # search_preview 的 embed_fn 缺省哨兵
 
 _REBUILD_LOCKS: dict[str, threading.Lock] = {}
 _REBUILD_LOCKS_GUARD = threading.Lock()
@@ -181,6 +196,13 @@ def list_libraries() -> dict:
         active = [p for p in declaring if p["enabled"]]
         docs = _doc_list(lib_dir)
         index = index_state(lib_dir)
+        if index["exists"]:
+            counts = doc_chunk_counts(name)
+            for doc in docs:
+                doc["chunks"] = counts.get(doc["name"], 0)
+        else:
+            for doc in docs:
+                doc["chunks"] = 0
         if not docs and not index["exists"]:
             status, status_text = "empty", "空库（无文档、无索引）"
         elif not index["exists"]:
@@ -304,6 +326,334 @@ def delete_document(name: str, filename: str) -> str:
     except OSError as exc:
         raise KbAdminError("文档删除失败（检查知识库目录权限）") from exc
     return safe
+
+
+# ---------------------------------------------------------------- 索引读取
+
+def _open_index(db_path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+
+
+def _parse_anchor(raw) -> dict | None:
+    if not raw:
+        return None
+    try:
+        anchor = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return anchor if isinstance(anchor, dict) and anchor.get("kind") else None
+
+
+def _snippet(text: str, limit: int = _SNIPPET_MAX) -> str:
+    text = (text or "").strip()
+    return text if len(text) <= limit else text[:limit] + "……"
+
+
+def doc_chunk_counts(name: str) -> dict[str, int]:
+    """各文档在索引中的分块数（供文档列表展示；索引缺失返回空字典）。"""
+    lib_dir = _library_dir(name)
+    if lib_dir is None:
+        raise KbAdminError(f"知识库「{name}」不存在")
+    db_path = lib_dir / "kb.db"
+    if not db_path.is_file():
+        return {}
+    try:
+        conn = _open_index(db_path)
+        try:
+            rows = conn.execute(
+                "SELECT doc, COUNT(*) FROM chunks GROUP BY doc").fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
+    return {str(doc): int(n) for doc, n in rows}
+
+
+def doc_chunks(name: str, doc: str, *, offset: int = 0,
+               limit: int = 50) -> dict:
+    """按文档名读取索引分块明细（含锚点），用于核对切分质量。"""
+    lib_dir = _library_dir(name)
+    if lib_dir is None:
+        raise KbAdminError(f"知识库「{name}」不存在")
+    db_path = lib_dir / "kb.db"
+    if not db_path.is_file():
+        raise KbAdminError("该知识库尚未建立索引，请先重建索引")
+    doc = (doc or "").strip()
+    if not doc:
+        raise KbAdminError("缺少文档名")
+    offset = max(0, int(offset or 0))
+    limit = min(200, max(1, int(limit or 50)))
+    try:
+        conn = _open_index(db_path)
+        try:
+            total = conn.execute(
+                "SELECT COUNT(*) FROM chunks WHERE doc = ?", (doc,)).fetchone()[0]
+            rows = conn.execute(
+                "SELECT rowid, heading, content, dl, anchor, vec IS NOT NULL"
+                " FROM chunks WHERE doc = ? ORDER BY rowid LIMIT ? OFFSET ?",
+                (doc, limit, offset)).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        raise KbAdminError("索引不可读或已损坏，请重建索引") from exc
+    if not total:
+        raise KbAdminError(f"索引中没有文档「{doc}」的分块，可能尚未重建")
+    chunks = []
+    for i, (rowid, heading, content, dl, anchor, has_vec) in enumerate(rows):
+        chunks.append({
+            "i": offset + i,
+            "rowid": int(rowid),
+            "heading": heading or "",
+            "dl": int(dl or 0),
+            "chars": len(content or ""),
+            "content": content or "",
+            "anchor": _parse_anchor(anchor),
+            "has_vec": bool(has_vec),
+        })
+    return {"kb": name, "doc": doc, "total": int(total), "offset": offset,
+            "limit": limit, "chunks": chunks}
+
+
+def _query_vector(query: str, embed_fn) -> tuple[list[float] | None, str | None]:
+    """取查询向量；失败返回 (None, 原因)。向量通道不可用时检索退化 BM25。"""
+    try:
+        fn = build_kb._resolve_embed() if embed_fn is _UNSET else embed_fn
+        if fn is None:
+            return None, "未启用向量通道"
+        vecs = fn([query])
+    except Exception as exc:  # noqa: BLE001 - 任何后端异常都退化为 BM25
+        return None, f"{type(exc).__name__}: {exc}"[:200]
+    if not vecs:
+        return None, "向量服务返回空结果"
+    return list(vecs[0]), None
+
+
+def search_preview(name: str, query: str, *, top_k: int = 5,
+                   embed_fn=_UNSET) -> dict:
+    """检索预览：复现包内检索工具的双通道打分与 RRF 融合，输出可解释明细。
+
+    只读，不写任何文件；仅用于控制台核对「为什么这条被检索到」。
+    """
+    lib_dir = _library_dir(name)
+    if lib_dir is None:
+        raise KbAdminError(f"知识库「{name}」不存在")
+    db_path = lib_dir / "kb.db"
+    if not db_path.is_file():
+        raise KbAdminError("该知识库尚未建立索引，请先重建索引")
+    query = (query or "").strip()
+    if not query:
+        raise KbAdminError("请输入检索词")
+    if len(query) > 500:
+        raise KbAdminError("检索词过长（上限 500 字）")
+    top_k = min(20, max(1, int(top_k or 5)))
+    terms = list(dict.fromkeys(build_kb.tokenize(query)))
+    if not terms:
+        raise KbAdminError("检索词无法分词（需包含汉字、字母或数字）")
+
+    started = time.time()
+    bm25: list[dict] = []
+    vec: list[dict] = []
+    vec_error: str | None = None
+    has_vec = False
+    try:
+        conn = _open_index(db_path)
+        try:
+            meta = dict(conn.execute("SELECT key, value FROM meta"))
+            has_vec = meta.get("has_vec") == "1"
+            n_chunks = int(meta.get("n_chunks") or 0)
+            avgdl = float(meta.get("avgdl") or 0) or 1.0
+            df = dict(conn.execute(
+                f"SELECT term, n FROM df WHERE term IN ({','.join('?' * len(terms))})",
+                terms))
+            if df:
+                rows = conn.execute(
+                    "SELECT rowid, doc, heading, content, dl, terms, anchor"
+                    " FROM chunks WHERE EXISTS (SELECT 1 FROM json_each(chunks.terms)"
+                    f" WHERE json_each.key IN ({','.join('?' * len(terms))}))",
+                    terms).fetchall()
+                k1, b = 1.5, 0.75
+                scored = []
+                for rowid, doc, heading, content, dl, terms_json, anchor in rows:
+                    tf = json.loads(terms_json)
+                    score = 0.0
+                    for t in terms:
+                        if t not in tf or t not in df:
+                            continue
+                        idf = math.log(
+                            (n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
+                        score += idf * tf[t] * (k1 + 1) / (
+                            tf[t] + k1 * (1 - b + b * dl / avgdl))
+                    if score > 0:
+                        scored.append((score, rowid, doc, heading, content, anchor))
+                scored.sort(key=lambda x: -x[0])
+                for rank, (score, rowid, doc, heading, content, anchor) in \
+                        enumerate(scored[:_SEARCH_TOPN], 1):
+                    bm25.append({
+                        "rank": rank, "score": round(score, 6), "rowid": int(rowid),
+                        "doc": doc, "heading": heading or "",
+                        "anchor": _parse_anchor(anchor),
+                        "snippet": _snippet(content),
+                    })
+            if has_vec:
+                qv, vec_error = _query_vector(query, embed_fn)
+                if qv:
+                    vrows = conn.execute(
+                        "SELECT rowid, doc, heading, content, vec, anchor"
+                        " FROM chunks WHERE vec IS NOT NULL").fetchall()
+                    if vrows:
+                        mat = np.frombuffer(b"".join(r[4] for r in vrows),
+                                            dtype="<f4").reshape(len(vrows), -1)
+                        q = np.asarray(qv, dtype="<f4")
+                        if mat.shape[1] == len(q):
+                            dots = mat @ q
+                            order = np.argsort(-dots, kind="stable")[:_SEARCH_TOPN]
+                            for rank, i in enumerate(order, 1):
+                                vec.append({
+                                    "rank": rank,
+                                    "score": round(float(dots[i]), 6),
+                                    "rowid": int(vrows[i][0]),
+                                    "doc": vrows[i][1],
+                                    "heading": vrows[i][2] or "",
+                                    "anchor": _parse_anchor(vrows[i][5]),
+                                    "snippet": _snippet(vrows[i][3]),
+                                })
+                        else:
+                            vec_error = (f"向量维度不一致（索引 {mat.shape[1]} / "
+                                         f"查询 {len(q)}），请重建索引")
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        raise KbAdminError("索引不可读或已损坏，请重建索引") from exc
+
+    fused: dict[int, dict] = {}
+    for channel, entries in (("bm25", bm25), ("vector", vec)):
+        for e in entries:
+            slot = fused.setdefault(e["rowid"], {
+                "rowid": e["rowid"], "doc": e["doc"], "heading": e["heading"],
+                "anchor": e["anchor"], "snippet": e["snippet"],
+                "rrf": 0.0, "bm25_rank": None, "vector_rank": None,
+                "bm25_score": None, "vector_score": None,
+            })
+            slot["rrf"] += 1.0 / (_RRF_K + e["rank"])
+            slot[f"{channel}_rank"] = e["rank"]
+            slot[f"{channel}_score"] = e["score"]
+    ranked = sorted(fused.values(), key=lambda x: -x["rrf"])
+    for i, item in enumerate(ranked, 1):
+        item["rank"] = i
+        item["rrf"] = round(item["rrf"], 6)
+    mode = "hybrid" if bm25 and vec else ("bm25" if bm25 else
+                                          ("vector" if vec else "empty"))
+    return {
+        "kb": name, "query": query, "terms": terms, "mode": mode,
+        "top_k": top_k, "fused": ranked[:top_k], "bm25": bm25, "vector": vec,
+        "has_vec": has_vec, "vector_error": vec_error,
+        "elapsed_ms": int((time.time() - started) * 1000),
+    }
+
+
+# ---------------------------------------------------------------- ZIP 批量导入
+
+def _zip_entry_name(info: zipfile.ZipInfo) -> str:
+    """取 zip 条目的相对路径（反斜杠归一化），并拒绝符号链接条目。"""
+    mode = (info.external_attr >> 16) & 0o170000
+    if stat.S_ISLNK(mode):
+        raise KbAdminError(f"压缩包含符号链接条目：{info.filename}")
+    return info.filename.replace("\\", "/").strip("/")
+
+
+def _import_rel_name(raw: str) -> str:
+    """把 zip 内路径压成单层文档名；超过一层子目录视为不合法。"""
+    parts = [p for p in raw.split("/") if p and p != "."]
+    if any(p == ".." for p in parts):
+        raise KbAdminError(f"压缩包含路径穿越条目：{raw}")
+    if not parts:
+        raise KbAdminError(f"压缩包含空路径条目：{raw}")
+    if len(parts) > 2:
+        raise KbAdminError(f"压缩包目录层级过深（最多一层子目录）：{raw}")
+    return parts[-1]
+
+
+def import_zip(name: str, filename: str, data: bytes, *,
+               overwrite: bool = False) -> dict:
+    """把 zip 内的文档批量导入知识库（不触发重建，由路由层统一重建）。
+
+    安全约束：条目数 ≤ MAX_IMPORT_ENTRIES、解压总量 ≤ MAX_IMPORT_BYTES、
+    拒绝符号链接与 ``..``、只接受单层子目录、只导入 DOC_EXTS 后缀。
+    返回 imported / skipped / conflicts 三张清单，便于前端逐条说明。
+    """
+    lib_dir = _library_dir(name)
+    if lib_dir is None:
+        raise KbAdminError(f"知识库「{name}」不存在")
+    if not data:
+        raise KbAdminError("压缩包内容为空")
+    if len(data) > MAX_IMPORT_BYTES:
+        raise KbAdminError(
+            f"压缩包超过上限（{MAX_IMPORT_BYTES // (1024 * 1024)}MB）")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise KbAdminError("不是有效的 zip 压缩包") from exc
+
+    imported: list[dict] = []
+    skipped: list[dict] = []
+    conflicts: list[dict] = []
+    seen: dict[str, str] = {}
+    total_bytes = 0
+    try:
+        infos = [i for i in zf.infolist() if not i.is_dir()]
+        if len(infos) > MAX_IMPORT_ENTRIES:
+            raise KbAdminError(
+                f"压缩包条目过多（{len(infos)} > {MAX_IMPORT_ENTRIES}）")
+        for info in infos:
+            raw = _zip_entry_name(info)
+            if not raw:
+                continue
+            base = raw.rsplit("/", 1)[-1]
+            if base.startswith(".") or "__MACOSX" in raw or base.lower() in (
+                    "thumbs.db", "desktop.ini"):
+                skipped.append({"name": raw, "reason": "系统/隐藏文件"})
+                continue
+            doc_name = _import_rel_name(raw)
+            if Path(doc_name).suffix.lower() not in DOC_EXTS:
+                skipped.append({"name": raw, "reason": "不支持的文件类型"})
+                continue
+            try:
+                safe = safe_doc_name(doc_name)
+            except KbAdminError as exc:
+                skipped.append({"name": raw, "reason": str(exc)})
+                continue
+            if safe in seen:
+                skipped.append({"name": raw,
+                                "reason": f"包内重名（已按 {seen[safe]} 处理）"})
+                continue
+            total_bytes += info.file_size
+            if total_bytes > MAX_IMPORT_BYTES:
+                raise KbAdminError(
+                    f"解压后总量超过上限（{MAX_IMPORT_BYTES // (1024 * 1024)}MB）")
+            target = lib_dir / safe
+            if target.exists() and not overwrite:
+                conflicts.append({"name": safe, "reason": "同名文档已存在"})
+                continue
+            with zf.open(info) as src:
+                payload = src.read(MAX_IMPORT_BYTES + 1)
+            if len(payload) > MAX_IMPORT_BYTES:
+                raise KbAdminError(f"条目解压后超过上限：{raw}")
+            try:
+                file_assets.atomic_write_bytes(target, payload)
+            except OSError as exc:
+                raise KbAdminError("文档写入失败（检查知识库目录权限）") from exc
+            seen[safe] = raw
+            imported.append({"name": safe, "bytes": len(payload), "source": raw})
+    finally:
+        zf.close()
+    if not imported:
+        reason = "压缩包内没有可导入的文档"
+        if conflicts:
+            reason = "压缩包内文档全部同名（勾选覆盖后可重试）"
+        raise KbAdminError(reason)
+    return {"kb": name, "zip": filename or "", "imported": imported,
+            "skipped": skipped, "conflicts": conflicts,
+            "bytes": sum(i["bytes"] for i in imported)}
 
 
 # ---------------------------------------------------------------- 包授权编辑

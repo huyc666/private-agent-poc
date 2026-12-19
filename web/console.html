@@ -272,7 +272,7 @@
         </div>
         <div class="table-wrap" tabindex="0" aria-label="知识库文档清单">
           <table>
-            <thead><tr><th>文档</th><th>大小</th><th>修改时间</th><th>操作</th></tr></thead>
+            <thead><tr><th>文档</th><th>大小</th><th>分块</th><th>修改时间</th><th>操作</th></tr></thead>
             <tbody id="kbDocRows"></tbody>
           </table>
         </div>
@@ -286,6 +286,37 @@
             <tbody id="kbPackRows"></tbody>
           </table>
         </div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 8px;font-size:14px">检索预览 <span class="muted" style="font-weight:400">（诊断「为什么这条被检索到」，只读）</span></h3>
+        <div class="toolbar">
+          <input id="kbSearchQ" placeholder="输入业务问题，如「年假有几天」" maxlength="500" style="max-width:420px">
+          <select id="kbSearchTopK" aria-label="返回条数">
+            <option value="3">前 3 条</option>
+            <option value="5" selected>前 5 条</option>
+            <option value="10">前 10 条</option>
+          </select>
+          <button class="btn primary" id="kbSearchBtn">检索</button>
+          <span class="audit-count" id="kbSearchMode"></span>
+        </div>
+        <div class="table-wrap" tabindex="0" aria-label="检索预览结果，可横向滚动">
+          <table>
+            <thead><tr><th>#</th><th>RRF</th><th>BM25</th><th>向量</th><th>文档 · 章节</th><th>片段</th></tr></thead>
+            <tbody id="kbSearchRows"></tbody>
+          </table>
+        </div>
+        <div class="audit-empty" id="kbSearchResult">在所选库上检索，展示 BM25 / 向量两通道排名与 RRF 融合分</div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 8px;font-size:14px">批量导入 <span class="muted" style="font-weight:400">（zip，最多一层子目录）</span></h3>
+        <div class="toolbar">
+          <input id="kbImportFile" type="file" accept=".zip" style="max-width:320px">
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+            <input type="checkbox" id="kbImportOverwrite"> 覆盖同名文档
+          </label>
+          <button class="btn primary" id="kbImportBtn">导入到所选库</button>
+        </div>
+        <div class="audit-empty" id="kbImportResult">先在库列表点击「文档」选定目标库；导入后自动重建一次索引</div>
       </div>
       <div class="foot-note">上传或删除文档后会自动重建该库索引（文档格式：<code>.md / .txt / .docx / .pdf / .xlsx / .pptx / .html</code>，单文件上限 50MB）。索引原子替换并保留一版 <code>kb.db.bak</code>。<strong>删除文档会同步移出索引，不可恢复</strong>；修改授权会改写领域包 <code>pack.yaml</code>（保留注释），强制签名模式下自动重签并记审计。平台包授权只读。</div>
     </div><!-- /view-kb -->
@@ -811,6 +842,19 @@
     <div class="btns">
       <button class="btn" data-close="kbScopeMask">取消</button>
       <button class="btn primary" id="kbScopeOk">保存授权</button>
+    </div>
+  </div>
+</div>
+
+<!-- 知识库文档分块明细（v0.80）：核对切分边界与锚点 -->
+<div class="modal-mask" id="kbChunkMask">
+  <div class="modal" style="max-width:900px">
+    <h3 id="kbChunkTitle">文档分块明细 <button class="close" data-close="kbChunkMask" aria-label="关闭分块明细">✕</button></h3>
+    <div class="consequence" id="kbChunkMeta"></div>
+    <div id="kbChunkBody" style="max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:8px"></div>
+    <div class="btns">
+      <button class="btn" data-close="kbChunkMask">关闭</button>
+      <button class="btn primary" id="kbChunkOk" data-close="kbChunkMask">知道了</button>
     </div>
   </div>
 </div>

@@ -611,8 +611,12 @@ function renderKbDocs() {
     tr.innerHTML =
       `<td><span class="uname">${esc(d.name)}</span></td>` +
       `<td>${fmtBytes(d.size)}</td>` +
+      `<td>${d.chunks ? d.chunks + ' 块' : '—'}</td>` +
       `<td>${fmtTime(d.mtime)}</td>` +
-      `<td><div class="ops"><button class="btn ghost sm danger-text" data-kbdocdel="${esc(d.name)}">删除</button></div></td>`;
+      `<td><div class="ops">` +
+        `<button class="btn sm" data-kbchunks="${esc(d.name)}">分块</button>` +
+        `<button class="btn ghost sm danger-text" data-kbdocdel="${esc(d.name)}">删除</button>` +
+      `</div></td>`;
     tb.appendChild(tr);
   }
   $('kbDocEmpty').style.display = (lib.docs || []).length ? 'none' : '';
@@ -671,11 +675,16 @@ $('kbRows').addEventListener('click', async e => {
     kbSelected = docsBtn.dataset.kbdocs;
     $('kbDocEmpty').textContent = '';
     renderKbDocs();
+    $('kbSearchRows').innerHTML = '';
+    $('kbSearchResult').style.display = '';
+    $('kbSearchResult').textContent = `在「${kbSelected}」上检索：输入问题后点击「检索」`;
     return;
   }
   if (rebuildBtn) { rebuildKb(rebuildBtn.dataset.kbrebuild); }
 });
 $('kbDocRows').addEventListener('click', async e => {
+  const chunkBtn = e.target.closest('button[data-kbchunks]');
+  if (chunkBtn) { kbShowChunks(chunkBtn.dataset.kbchunks); return; }
   const delBtn = e.target.closest('button[data-kbdocdel]');
   if (!delBtn || !kbSelected) return;
   const doc = delBtn.dataset.kbdocdel;
@@ -687,6 +696,120 @@ $('kbDocRows').addEventListener('click', async e => {
   toast(`「${doc}」已删除并重建索引`);
   loadKb();
 });
+
+/* ---- 检索预览（v0.80）：BM25 / 向量双通道排名 + RRF 融合 ---- */
+function pct(x) {
+  const v = Number(x);
+  return Number.isFinite(v) ? v.toFixed(4) : '—';
+}
+function anchorText(a) {
+  if (!a || !a.kind) return '无锚点';
+  const kind = { line: '行', para: '段', page: '页', sheet: '表' }[a.kind] || a.kind;
+  if (a.b !== null && a.b !== undefined) return `${kind} ${a.a}-${a.b}`;
+  if (a.sheet) return `${kind} ${a.sheet}`;
+  return `${kind} ${a.a ?? '—'}`;
+}
+function renderKbSearch(data) {
+  const tb = $('kbSearchRows');
+  tb.innerHTML = '';
+  const fused = data.fused || [];
+  const modeText = { hybrid: '双通道融合', bm25: '仅 BM25（无向量命中）', vector: '仅向量', empty: '无命中' }[data.mode] || data.mode;
+  $('kbSearchMode').textContent = `${modeText} · 分词 ${(data.terms || []).length} 项 · ${data.elapsed_ms}ms`;
+  for (const hit of fused) {
+    const tr = document.createElement('tr');
+    const bm = hit.bm25_rank ? `#${hit.bm25_rank}（${pct(hit.bm25_score)}）` : '—';
+    const vc = hit.vector_rank ? `#${hit.vector_rank}（${pct(hit.vector_score)}）` : '—';
+    tr.innerHTML =
+      `<td>${hit.rank}</td>` +
+      `<td><span class="uname">${pct(hit.rrf)}</span></td>` +
+      `<td>${esc(bm)}</td>` +
+      `<td>${esc(vc)}</td>` +
+      `<td class="detail-cell" title="${esc(hit.doc + ' · ' + hit.heading + ' · ' + anchorText(hit.anchor))}">${esc(hit.doc)} · ${esc(hit.heading || '（无章节）')}<br><span class="muted">${esc(anchorText(hit.anchor))}</span></td>` +
+      `<td class="detail-cell">${esc(hit.snippet || '')}</td>`;
+    tb.appendChild(tr);
+  }
+  const empty = $('kbSearchResult');
+  empty.style.display = fused.length ? 'none' : '';
+  if (!fused.length) {
+    empty.textContent = data.vector_error
+      ? `无命中；向量通道不可用（${data.vector_error}），已退化为 BM25`
+      : '无命中 / 换用更口语化的关键词或确认该库已建索引';
+  }
+}
+async function kbSearch() {
+  if (!kbSelected) { toast('请先在库列表点击「文档」选择知识库'); return; }
+  const q = $('kbSearchQ').value.trim();
+  if (!q) { toast('请输入检索词'); return; }
+  const topK = $('kbSearchTopK').value || '5';
+  const { ok, status, data } = await api(
+    `/api/admin/kb/${encodeURIComponent(kbSelected)}/search?q=${encodeURIComponent(q)}&top_k=${topK}`);
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast(data.error || '检索失败'); return; }
+  renderKbSearch(data);
+}
+$('kbSearchBtn').onclick = kbSearch;
+$('kbSearchQ').addEventListener('keydown', e => { if (e.key === 'Enter') kbSearch(); });
+
+/* ---- 分块明细（v0.80）：核对切分边界、锚点与向量覆盖 ---- */
+async function kbShowChunks(doc) {
+  if (!kbSelected) { toast('请先选择知识库'); return; }
+  const { ok, status, data } = await api(
+    `/api/admin/kb/${encodeURIComponent(kbSelected)}/chunks?doc=${encodeURIComponent(doc)}&limit=100`);
+  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!ok) { toast(data.error || '读取分块失败'); return; }
+  $('kbChunkTitle').firstChild.textContent = `「${data.doc}」分块明细 `;
+  $('kbChunkMeta').textContent =
+    `共 ${data.total} 块，本页 ${data.chunks.length} 块（最多 100 块）· ` +
+    `库「${data.kb}」· 核对切分边界与出处锚点`;
+  const body = $('kbChunkBody');
+  body.innerHTML = '';
+  for (const c of data.chunks) {
+    const box = document.createElement('div');
+    box.style.cssText = 'border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fbfcff';
+    box.innerHTML =
+      `<div class="muted" style="font-size:12px;margin-bottom:4px">` +
+      `#${c.i} · ${esc(c.heading || '（无章节）')} · ${c.chars} 字 · ` +
+      `${esc(anchorText(c.anchor))} · ${c.has_vec ? '有向量' : '无向量'}</div>` +
+      `<div style="white-space:pre-wrap;font-size:13px">${esc(c.content)}</div>`;
+    body.appendChild(box);
+  }
+  openModal('kbChunkMask');
+}
+
+/* ---- ZIP 批量导入（v0.80）---- */
+async function kbImport() {
+  if (!kbSelected) { toast('请先在库列表点击「文档」选择目标知识库'); return; }
+  const file = $('kbImportFile').files[0];
+  if (!file) { toast('请先选择 zip 文件'); return; }
+  const overwrite = $('kbImportOverwrite').checked ? 1 : 0;
+  toast(`正在导入「${file.name}」并重建「${kbSelected}」索引…`);
+  const r = await fetch(
+    `/api/admin/kb/${encodeURIComponent(kbSelected)}/import?overwrite=${overwrite}`,
+    { method: 'POST', headers: authHdr({ 'Content-Type': 'application/zip' }), body: file });
+  let d = {};
+  try { d = await r.json(); } catch (e) {}
+  if (r.status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
+  if (!r.ok) { toast(d.error || '导入失败'); return; }
+  $('kbImportFile').value = '';
+  const rb = d.rebuild || {};
+  const result = $('kbImportResult');
+  result.style.display = '';
+  const skipped = d.skipped || [];
+  const conflicts = d.conflicts || [];
+  result.innerHTML =
+    `已导入 <strong>${d.imported.length}</strong> 份（${fmtBytes(d.bytes)}）` +
+    (skipped.length ? ` · 跳过 ${skipped.length} 份` : '') +
+    (conflicts.length ? ` · 同名未覆盖 ${conflicts.length} 份` : '') +
+    (rb.skipped ? '' : ` · 索引 ${rb.chunks} 块 / ${rb.elapsed_ms}ms`) +
+    (skipped.length || conflicts.length
+      ? `<br><span class="muted">${esc([...skipped, ...conflicts]
+          .map(x => `${x.name}：${x.reason}`).slice(0, 12).join('；'))}</span>`
+      : '');
+  toast(`「${kbSelected}」已导入 ${d.imported.length} 份文档并重建索引`);
+  loadKb();
+}
+$('kbImportBtn').onclick = kbImport;
+
 function openKbScope(pack) {
   kbScopePack = pack.name;
   $('kbScopePack').textContent = `领域包「${pack.name}」：授权维度为角色 + 部门 AND（未配置的维度放行）`;

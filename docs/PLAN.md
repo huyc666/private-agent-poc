@@ -207,11 +207,25 @@ executor 并发口径、FencedCheckpointer TOCTOU 接受项、四本运维手册
 | 14.2 | **53** ✅ | 文档入库与索引统计 | `tools/build_kb.build()` 返回统计 dict（`docs/chunks/terms/dim/has_vec/failed/skipped/db`）；`meta` 表新增 `n_docs`/`built_at`；`build_kb.py` CLI 行为与输出不变 | S | 空库返回 `skipped` 不落库；`n_docs`/`built_at` 可读；解析失败逐条记录不阻断 |
 | 14.3 | **54** ✅ | 领域包授权编辑 | `update_pack_scope` 文本级改写 `pack.yaml` 三个顶层键（保留注释与其余行）；写前自检、写后重扫包状态，异常回滚原文；强制签名模式自动重签；成功后热重载 | M | 注释保留；空列表删键；平台包拒绝；冲突包状态 error 时回滚并返回「授权未生效」 |
 | 14.4 | **55** ✅ | 控制台「知识库」页签 | `web/console.html` 第 6 个页签（admin-only，18 个页签）：库列表（状态/向量/声明包授权）、文档管理卡片（上传/删除/重建）、领域包授权卡片 + `kbScopeMask` 弹窗；`main.js` 懒加载与审计动作徽章 | M | 页签 admin-only 且无权限隐藏；上传自动重建；删除二次确认；授权弹窗回显并保存 |
-| 14.5 | **56** ✅ | 运维可见性与文档 | `preflight` 新增第 42 项 `kb.index`（分组「知识库」：无声明包 skip、目录/索引缺失 fail、过期 warn、就绪 pass）；`docs/KB_GUIDE.md` 运维手册；`CONSOLE_GUIDE.md` 18 页签/42 项/7 弹窗；`FDE_TROUBLESHOOTING.md` 42 项；`tests/test_kb_admin_v079.py` 21 例 | M | preflight 42 项顺序与注册表一致；手册与实现同步；定向 186 passed / 2 skipped，全量通过 |
+| 14.5 | **56** ✅ | 运维可见性与文档 | `preflight` 新增第 42 项 `kb.index`（分组「知识库」：无声明包 skip、目录/索引缺失 fail、过期 warn、就绪 pass）；`docs/KB_GUIDE.md` 运维手册；`CONSOLE_GUIDE.md` 18 页签/42 项（v0.80 起 8 弹窗）；`FDE_TROUBLESHOOTING.md` 42 项；`tests/test_kb_admin_v079.py` 22 例 | M | preflight 42 项顺序与注册表一致；手册与实现同步；定向 186 passed / 2 skipped，全量通过 |
 
 验收方式：管理员在控制台可完成「建库 → 上传文档 → 自动重建 → 点开原文定位」与
 「修改领域包授权 → 自动重签 → 免重启生效」两条闭环；每次变更落审计；
 `kb.index` 能在上线前暴露缺目录、缺索引与索引过期。
+
+## P15 知识库诊断与批量运维（2026-12-18 立项，v0.80）
+
+| # | 优先级 | 事项 | 实现 | 规模 | 验收标准 |
+|---|---|---|---|---|---|
+| 15.1 | **57** ✅ | 检索预览（双通道明细） | `kb_admin.search_preview()` 复刻包内检索算法：BM25（k1=1.5/b=0.75，中文 bigram）+ 向量点积 top20 + RRF（k=60）融合；`fused[]` 每项带 `rrf/bm25_rank/vector_rank/bm25_score/vector_score` 与片段；`mode ∈ hybrid/bm25/vector/empty`，向量失败给 `vector_error`；`GET /api/admin/kb/{name}/search` | M | 融合分与包内工具同口径（单通道 1/61、双通道 2/61）；无索引/查询非法有明确 400/404；只读不改盘 |
+| 15.2 | **58** ✅ | 文档分块明细 | `doc_chunk_counts()` + `doc_chunks()`（offset/limit，limit ≤200）返回 `i/rowid/heading/dl/chars/content/anchor/has_vec`；`list_libraries()` 每库 `docs[].chunks` 补分块数；`GET /api/admin/kb/{name}/chunks`；控制台文档表加「分块」列与 `kbChunkMask` 弹窗 | S | 分块计数与索引 `COUNT(*)` 一致；未重建文档报「索引中没有分块」；弹窗可核对切分边界与锚点 |
+| 15.3 | **59** ✅ | ZIP 批量导入 | `import_zip()`：最多一层子目录、≤500 条目（`MAX_IMPORT_ENTRIES`）、解压总量 ≤200MB（`MAX_IMPORT_BYTES`）、拒绝路径穿越/符号链接/空路径、仅 `DOC_EXTS`、跳系统文件、包内重名保留第一个、库内同名按 `overwrite` 冲突或覆盖；`POST /api/admin/kb/{name}/import` 保存后自动重建一次 | M | 五类异常包（穿越/软链/超条目/超体积/非法 zip）全部拒绝且不落盘；导入成功只重建一次；审计记「知识库批量导入」+「重建知识库索引」 |
+| 15.4 | **60** ✅ | 控制台接线 | 知识库页新增「检索预览」卡（`kbSearchQ`/`kbSearchTopK`/`kbSearchRows`/`kbSearchMode`）与「批量导入」卡（`kbImportFile`/`kbImportOverwrite`/`kbImportResult`）；`renderKbSearch()`/`kbShowChunks()`/`kbImport()`/`pct()`/`anchorText()`；Enter 触发检索 | S | `node --check` 通过；结果区分导入/跳过/冲突；`kbChunkMask` 弹窗使总数达 8 个 |
+| 15.5 | **61** ✅ | 文档与测试 | `docs/KB_GUIDE.md` 新增 2.5/2.6、端点与错误码、审计动作、排障四行、核对表两项；`CONSOLE_GUIDE.md` 8.3/8.4、8 弹窗、API 对照 3 行；`FDE_TROUBLESHOOTING.md` 4.11 检索质量分诊；`tests/test_kb_diag_v080.py` 17 例 | M | 文档断言覆盖新端点与约束；全量 pytest 通过 |
+
+验收方式：管理员在控制台对任一库用业务原话跑检索预览，能判断「召回问题」还是
+「生成问题」；点文档「分块」能定位切分异常；用 zip 一次导入多份文档并在一次重建后
+可检索；恶意 zip 全部被拒。
 
 ## 关键依赖链
 
