@@ -43,6 +43,11 @@ _ENV_DEFAULTS = {
     "SANDBOX_URL": "",              # 沙箱不可达 → auto 模式回退 local / fail-closed
     "PACK_SIGNING_KEY": "",
     "AUTH_BOOTSTRAP_ADMIN": "",
+    "SCHEDULER_ALERT_WEBHOOK": "",
+    "SCHEDULER_ALERT_THRESHOLD": "3",
+    "SCHEDULER_ALERT_WINDOW_SECONDS": "3600",
+    "SCHEDULER_ALERT_TIMEOUT": "5.0",
+    "SCHEDULER_ALERT_HEADERS": "",
 }
 
 

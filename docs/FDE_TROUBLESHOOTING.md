@@ -157,7 +157,7 @@ curl -s http://127.0.0.1:7100/api/approvals -H "Authorization: Bearer <approver-
 登录令牌固定 TTL（`AUTH_TOKEN_TTL_HOURS`，默认 12 小时），到期强制重登，
 不滑动续签。改密、重置密码、吊销会立即让该用户全部令牌失效——这是特性。
 
-### 2.7 定时任务没跑 / 跑失败（v0.83）
+### 2.7 定时任务没跑 / 跑失败（v0.84）
 
 调度失败以前只留痕，现在控制台可见。按下面顺序定位：
 
@@ -184,7 +184,12 @@ curl -s http://127.0.0.1:7100/api/approvals -H "Authorization: Bearer <approver-
    `scheduler` 项为 `ok`（只说明循环活着）、以及只有持有 `scheduler` 租约的节点
    在执行。等价 HTTP：`GET /api/admin/schedules`、
    `GET /api/admin/schedules/{id}/attempts?limit=100`；对话侧等价工具
-   `list_trigger_attempts(schedule_id=...)`。外发 webhook 告警（17.3）尚未交付。
+   `list_trigger_attempts(schedule_id=...)`。
+5. 想要主动告警而不是人工巡检：配置 `SCHEDULER_ALERT_WEBHOOK`（v0.84）并在
+   「系统日志」筛 `调度告警` 看是否已发送/为何跳过（`SCHEDULER_ALERT_THRESHOLD`
+   默认 3 次、`SCHEDULER_ALERT_WINDOW_SECONDS` 默认 3600 秒去重；请求体不含异常
+   原文，只有 `reason_code` 四值枚举）。完整配置、请求体与排障表见
+   `docs/SCHEDULER_OPS.md` §6.1。
 
 完整口径（尝试表字段、日志关键字、连续失败定义、巡检节奏）见 `docs/SCHEDULER_OPS.md`。
 

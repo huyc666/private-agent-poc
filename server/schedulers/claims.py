@@ -256,9 +256,17 @@ def on_file_uploaded(*, event_id: str, rel_path: str, uploader: str,
             conn.close()
     return jobs
 
+_TAKEOVER_REASON = "运行租约被接管，执行结果未知"
+
 def _acquire_run(schedule_id: str, definition_name: str, trigger_id: str,
                  now: float) -> bool:
-    """领取定义级运行租约；活动租约互斥，过期租约可原子接管。"""
+    """领取定义级运行租约；活动租约互斥，过期租约可原子接管。
+
+    P17.3（VR-01）：接管过期租约把旧尝试判 abandoned 时，同事务记下
+    (schedule_id, creator, run_id)，提交并离开 _SCHED_LOCK 后逐条
+    _audit_failure（触发失败审计与告警）；回滚路径不回调。
+    """
+    taken: list[tuple[str, str, str]] = []
     with _schema._SCHED_LOCK:
         conn = _schema._connect()
         try:
@@ -296,12 +304,23 @@ def _acquire_run(schedule_id: str, definition_name: str, trigger_id: str,
                     " WHERE schedule_id = ? AND trigger_id = ?"
                     " AND status = 'running'",
                     (now, row["schedule_id"], row["running_trigger_id"]))
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE workflow_trigger_attempts SET outcome = 'abandoned',"
-                    " reason = '运行租约被接管，执行结果未知', finished_at = ?"
+                    " reason = ?, finished_at = ?"
                     " WHERE schedule_id = ? AND trigger_id = ?"
                     " AND outcome = ''",
-                    (now, row["schedule_id"], row["running_trigger_id"]))
+                    (_TAKEOVER_REASON, now, row["schedule_id"],
+                     row["running_trigger_id"]))
+                if cur.rowcount > 0:
+                    attempt_row = conn.execute(
+                        "SELECT creator, run_id FROM workflow_trigger_attempts"
+                        " WHERE schedule_id = ? AND trigger_id = ?",
+                        (row["schedule_id"],
+                         row["running_trigger_id"])).fetchone()
+                    taken.append((
+                        row["schedule_id"],
+                        (attempt_row["creator"] if attempt_row else "") or "",
+                        (attempt_row["run_id"] if attempt_row else "") or ""))
             cur = conn.execute(
                 "UPDATE workflow_schedules SET running_since = ?,"
                 " running_trigger_id = ?, running_owner = ?,"
@@ -312,9 +331,11 @@ def _acquire_run(schedule_id: str, definition_name: str, trigger_id: str,
                 conn.rollback()
                 return False
             conn.commit()
-            return True
         finally:
             conn.close()
+    for sid, creator, run_id in taken:
+        _audit_failure(sid, creator, "abandoned", _TAKEOVER_REASON, run_id)
+    return True
 
 def _heartbeat_run(schedule_id: str, trigger_id: str, owner: str,
                    now: float | None = None) -> bool | None:
@@ -376,6 +397,13 @@ def _audit_failure(schedule_id: str, creator: str, outcome: str,
                   target=schedule_id, detail=detail)
     except Exception as e:
         logger.warning("[scheduler] 调度失败审计写入异常（%s）", type(e).__name__)
+    try:
+        from .. import scheduler_alerts
+        scheduler_alerts.notify_failure(schedule_id, outcome=outcome,
+                                        reason=reason, run_id=run_id,
+                                        creator=creator)
+    except Exception as e:
+        logger.warning("[scheduler] 调度失败告警派发异常（%s）", type(e).__name__)
 
 def _finish_attempt(schedule_id: str, trigger_id: str, outcome: str,
                     reason: str = "", run_id: str = "",
@@ -471,31 +499,37 @@ def recover_orphaned_runs(now: float | None = None, dead: set[str] | None = None
             try:
                 _schema._ensure_schema(conn)
                 if dead:
-                    placeholders = ",".join("?" for _ in dead)
-                    for a in conn.execute(
-                            "SELECT schedule_id, creator, run_id"
-                            " FROM workflow_trigger_attempts"
-                            " WHERE result = 'triggered' AND outcome = ''"
-                            f" AND owner_id IN ({placeholders})",
-                            tuple(sorted(dead))).fetchall():
-                        abandoned.append((a["schedule_id"], a["creator"] or "",
-                                          a["run_id"] or "",
-                                          "实例失联，执行结果未知"))
+                    dead_sorted = tuple(sorted(dead))
+                    placeholders = ",".join("?" for _ in dead_sorted)
+                    dead_reason = "实例失联，执行结果未知"
+                    rows = conn.execute(
+                        "SELECT attempt_id, schedule_id, trigger_id, creator,"
+                        " run_id FROM workflow_trigger_attempts"
+                        " WHERE result = 'triggered' AND outcome = ''"
+                        f" AND owner_id IN ({placeholders})",
+                        dead_sorted).fetchall()
                     cur = conn.execute(
                         "UPDATE workflow_schedules SET running_since = NULL,"
                         " running_trigger_id = '', running_owner = '',"
                         " running_heartbeat = NULL"
                         f" WHERE running_owner IN ({placeholders})",
-                        tuple(sorted(dead)))
+                        dead_sorted)
                     result["schedules"] += cur.rowcount
-                    cur = conn.execute(
-                        "UPDATE workflow_trigger_attempts SET"
-                        " outcome = 'abandoned',"
-                        " reason = '实例失联，执行结果未知', finished_at = ?"
-                        " WHERE result = 'triggered' AND outcome = ''"
-                        f" AND owner_id IN ({placeholders})",
-                        (now, *sorted(dead)))
-                    result["attempts"] += cur.rowcount
+                    for a in rows:
+                        ucur = conn.execute(
+                            "UPDATE workflow_trigger_attempts SET"
+                            " outcome = 'abandoned', reason = ?,"
+                            " finished_at = ?"
+                            " WHERE attempt_id = ?"
+                            " AND result = 'triggered' AND outcome = ''"
+                            f" AND owner_id IN ({placeholders})",
+                            (dead_reason, now, a["attempt_id"], *dead_sorted))
+                        if ucur.rowcount > 0:
+                            abandoned.append((a["schedule_id"],
+                                              a["creator"] or "",
+                                              a["run_id"] or "", dead_reason))
+                            result["attempts"] += 1
+                # legacy 三步次序（VR-03）：①批量清过期 legacy 租约 ②SELECT 候选 ③逐行按 attempt_id 重判 UPDATE
                 cur = conn.execute(
                     "UPDATE workflow_schedules SET running_since = NULL,"
                     " running_trigger_id = '', running_owner = '',"
@@ -504,30 +538,31 @@ def recover_orphaned_runs(now: float | None = None, dead: set[str] | None = None
                     " AND (running_owner = '' OR running_owner IS NULL)"
                     " AND running_since <= ?", (now - grace,))
                 result["schedules"] += cur.rowcount
-                for a in conn.execute(
-                        "SELECT schedule_id, creator, run_id"
-                        " FROM workflow_trigger_attempts"
-                        " WHERE result = 'triggered' AND outcome = ''"
-                        " AND (owner_id = '' OR owner_id IS NULL)"
-                        " AND NOT EXISTS (SELECT 1 FROM workflow_schedules s"
-                        "  WHERE s.schedule_id = workflow_trigger_attempts.schedule_id"
-                        "  AND s.running_trigger_id = workflow_trigger_attempts.trigger_id"
-                        "  AND s.running_trigger_id != '')"
-                        " AND created_at <= ?", (now - grace,)).fetchall():
-                    abandoned.append((a["schedule_id"], a["creator"] or "",
-                                      a["run_id"] or "",
-                                      "进程重启中断，执行结果未知"))
-                cur = conn.execute(
-                    "UPDATE workflow_trigger_attempts SET outcome = 'abandoned',"
-                    " reason = '进程重启中断，执行结果未知', finished_at = ?"
-                    " WHERE result = 'triggered' AND outcome = ''"
+                legacy_where = (
+                    "result = 'triggered' AND outcome = ''"
                     " AND (owner_id = '' OR owner_id IS NULL)"
                     " AND NOT EXISTS (SELECT 1 FROM workflow_schedules s"
                     "  WHERE s.schedule_id = workflow_trigger_attempts.schedule_id"
                     "  AND s.running_trigger_id = workflow_trigger_attempts.trigger_id"
                     "  AND s.running_trigger_id != '')"
-                    " AND created_at <= ?", (now, now - grace))
-                result["attempts"] += cur.rowcount
+                    " AND created_at <= ?")
+                legacy_rows = conn.execute(
+                    "SELECT attempt_id, schedule_id, trigger_id, creator, run_id"
+                    " FROM workflow_trigger_attempts WHERE " + legacy_where,
+                    (now - grace,)).fetchall()
+                legacy_reason = "进程重启中断，执行结果未知"
+                for a in legacy_rows:
+                    ucur = conn.execute(
+                        "UPDATE workflow_trigger_attempts SET"
+                        " outcome = 'abandoned', reason = ?,"
+                        " finished_at = ?"
+                        " WHERE attempt_id = ? AND " + legacy_where,
+                        (legacy_reason, now, a["attempt_id"], now - grace))
+                    if ucur.rowcount > 0:
+                        abandoned.append((a["schedule_id"],
+                                          a["creator"] or "",
+                                          a["run_id"] or "", legacy_reason))
+                        result["attempts"] += 1
                 conn.commit()
             finally:
                 conn.close()

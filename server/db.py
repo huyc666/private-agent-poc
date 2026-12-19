@@ -35,7 +35,7 @@ PG_TABLES = (
     "workflow_schedules", "workflow_trigger_attempts", "disabled_packs",
     "usage_records", "run_records", "user_memories", "session_notifications",
     "context_summaries", "cluster_instances", "cluster_leases",
-    "api_rate_limits", "concurrency_slots",
+    "api_rate_limits", "concurrency_slots", "workflow_scheduler_alerts",
 )
 
 PG_DDL = """
@@ -198,6 +198,15 @@ ALTER TABLE workflow_trigger_attempts
     ADD COLUMN IF NOT EXISTS owner_id TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX IF NOT EXISTS uq_wf_attempt_key
     ON workflow_trigger_attempts(schedule_id, trigger_id);
+CREATE TABLE IF NOT EXISTS workflow_scheduler_alerts (
+    schedule_id TEXT PRIMARY KEY,
+    last_alert_at DOUBLE PRECISION NOT NULL DEFAULT 0,
+    last_streak INTEGER NOT NULL DEFAULT 0,
+    last_outcome TEXT NOT NULL DEFAULT '',
+    last_run_id TEXT NOT NULL DEFAULT '',
+    claim_token TEXT NOT NULL DEFAULT '',
+    claim_until DOUBLE PRECISION NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS disabled_packs (
     name TEXT PRIMARY KEY
 );

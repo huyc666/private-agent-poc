@@ -123,7 +123,7 @@ def test_ac6_sqlite_behavior_unchanged(tmp_path):
 
 @PG_TEST_MARK
 def test_ac7_postgres_schema_inventory_exact():
-    """AC7：PG schema 必须逐张包含 19 表。"""
+    """AC7：PG schema 必须逐张包含 22 表。"""
     schema_url, _ = _create_test_schema()
     _configure_postgres(schema_url)
     app_db = db.connect("state")
@@ -133,7 +133,7 @@ def test_ac7_postgres_schema_inventory_exact():
             "SELECT table_name FROM information_schema.tables"
             " WHERE table_schema = current_schema()").fetchall()
     assert set(PG_TABLES) <= {row[0] for row in rows}
-    assert len(PG_TABLES) == 19
+    assert len(PG_TABLES) == 22
 
 
 @PG_TEST_MARK
@@ -192,10 +192,10 @@ def test_ac8_sqlite_to_postgres_migration_roundtrip(tmp_path):
 
 
 def test_ac13_migration_sources_cover_all_pg_tables():
-    """AC13：迁移来源映射必须覆盖全部 21 张 PG 业务表。"""
+    """AC13：迁移来源映射必须覆盖全部 22 张 PG 业务表。"""
     from tools import migrate_db
     assert set(migrate_db.TABLE_SOURCES) == set(db.PG_TABLES)
-    assert len(db.PG_TABLES) == 21
+    assert len(db.PG_TABLES) == 22
     for table in LATE_STATE_TABLES:
         assert migrate_db.TABLE_SOURCES[table] == "state"
 
@@ -594,3 +594,75 @@ def _drop_late_state_tables(path):
         conn.commit()
     finally:
         conn.close()
+
+@PG_TEST_MARK
+def test_ac9_pg_scheduler_alert_claim_roundtrip():
+    """AC9-PG（v0.84）：workflow_scheduler_alerts 在 PG 上的占位/提交/释放 CAS。"""
+    from server import scheduler_alerts
+    schema_url, _ = _create_test_schema()
+    _configure_postgres(schema_url)
+    app_db = db.connect("state")
+    app_db.close()
+    with psycopg.connect(schema_url) as conn:
+        cols = conn.execute(
+            "SELECT column_name, data_type FROM information_schema.columns"
+            " WHERE table_schema = current_schema()"
+            " AND table_name = 'workflow_scheduler_alerts'"
+            " ORDER BY ordinal_position").fetchall()
+    assert [c[0] for c in cols] == [
+        "schedule_id", "last_alert_at", "last_streak", "last_outcome",
+        "last_run_id", "claim_token", "claim_until"]
+    assert [c[1] for c in cols] == [
+        "text", "double precision", "integer", "text", "text", "text",
+        "double precision"]
+    sid = "sched-pg-1"
+    now = 5000.0
+    assert scheduler_alerts._claim(
+        sid, "tok-1", now=now, lease=60.0, window_seconds=3600) is True
+    with psycopg.connect(schema_url) as conn:
+        row = conn.execute(
+            "SELECT claim_token, claim_until FROM workflow_scheduler_alerts"
+            " WHERE schedule_id = %s", (sid,)).fetchone()
+    assert row[0] == "tok-1" and abs(row[1] - 5060.0) < 1e-6
+    assert scheduler_alerts._claim(
+        sid, "tok-2", now=now + 1.0, lease=60.0, window_seconds=3600) is False
+    with psycopg.connect(schema_url) as conn:
+        assert conn.execute(
+            "SELECT claim_token FROM workflow_scheduler_alerts"
+            " WHERE schedule_id = %s", (sid,)).fetchone()[0] == "tok-1"
+    assert scheduler_alerts._commit_success(
+        sid, "tok-1", now=now + 2.0, streak=3, outcome="failed",
+        run_id="wfr-1") is True
+    with psycopg.connect(schema_url) as conn:
+        row = conn.execute(
+            "SELECT last_alert_at, last_streak, last_outcome, last_run_id,"
+            " claim_token, claim_until FROM workflow_scheduler_alerts"
+            " WHERE schedule_id = %s", (sid,)).fetchone()
+    assert abs(row[0] - (now + 2.0)) < 1e-6
+    assert row[1] == 3 and row[2] == "failed" and row[3] == "wfr-1"
+    assert row[4] == "" and row[5] == 0
+    assert scheduler_alerts._commit_success(
+        sid, "tok-1", now=now + 3.0, streak=9, outcome="abandoned",
+        run_id="wfr-x") is False
+    with psycopg.connect(schema_url) as conn:
+        row = conn.execute(
+            "SELECT last_streak, last_outcome, last_run_id"
+            " FROM workflow_scheduler_alerts WHERE schedule_id = %s",
+            (sid,)).fetchone()
+    assert row == (3, "failed", "wfr-1")
+    assert scheduler_alerts._claim(
+        sid, "tok-3", now=now + 10000.0, lease=60.0,
+        window_seconds=3600) is True
+    assert scheduler_alerts._release(sid, "wrong") is False
+    with psycopg.connect(schema_url) as conn:
+        assert conn.execute(
+            "SELECT claim_token FROM workflow_scheduler_alerts"
+            " WHERE schedule_id = %s", (sid,)).fetchone()[0] == "tok-3"
+    assert scheduler_alerts._release(sid, "tok-3") is True
+    with psycopg.connect(schema_url) as conn:
+        row = conn.execute(
+            "SELECT claim_token, claim_until, last_alert_at"
+            " FROM workflow_scheduler_alerts WHERE schedule_id = %s",
+            (sid,)).fetchone()
+    assert row[0] == "" and row[1] == 0
+    assert abs(row[2] - (now + 2.0)) < 1e-6

@@ -1,6 +1,6 @@
 # 调度运维手册（SCHEDULER_OPS）
 
-- 适用版本：v0.83（PLAN P17.1 失败留痕可诊断 + P17.2 控制台页签与失败审计）
+- 适用版本：v0.84（PLAN P17.1 失败留痕可诊断 + P17.2 控制台页签与失败审计 + P17.3 外发告警）
 - 相关：`docs/specs/4.2-scheduled-triggers.md`、`docs/specs/multi-node-scheduling-v0.63.md`、`docs/CONCURRENCY.md`
 
 ## 1. 现状与边界
@@ -13,8 +13,10 @@
   `reason` 带异常消息，`list_trigger_attempts` 输出终态与耗时。
 - v0.83（17.2）：控制台新增「调度」页签与两个管理端点，`failed` / `abandoned`
   终态写审计「调度执行失败」，可按连续失败次数识别持续出错的调度。
-- 未交付（17.3）：外发 webhook 告警（`SCHEDULER_ALERT_WEBHOOK`）——目前需要人
-  打开控制台或查审计才能发现失败。
+- v0.84（17.3）：外发 webhook 告警——`SCHEDULER_ALERT_WEBHOOK` 非空时，同一调度
+  连续失败达到 `SCHEDULER_ALERT_THRESHOLD` 次后 POST 一条 JSON 到 webhook；窗口
+  `SCHEDULER_ALERT_WINDOW_SECONDS` 内去重（best-effort），发送失败只 WARNING，
+  不阻断调度。配置为空时行为与 v0.83 完全相同（不建表、不发送、不告警）。
 
 ## 2. 数据模型：`workflow_trigger_attempts`
 
@@ -97,9 +99,12 @@ Select-String -Path logs\pap-*.log -Pattern "自动触发执行失败|触发跳�
 ### 4.1 失败审计
 
 - 动作名：`调度执行失败`（审计容量 10 万条，超出裁剪最旧；`detail` 截断 200 字）。
-- 写入点：`claims._finish_attempt()`（仅当 UPDATE 实际改到行，即本次调用首次把该
-  attempt 置为终态时写，重复调用不重复写）与 `claims.recover_orphaned_runs()`
-  （启动清扫写入 `abandoned` 时逐条写）。
+- 写入点（三条 abandoned/failed 路径都汇入 `claims._audit_failure()`）：
+  `claims._finish_attempt()`（仅当 UPDATE 实际改到行，即本次调用首次把该
+  attempt 置为终态时写，重复调用不重复写）；`claims.recover_orphaned_runs()`
+  （启动清扫写入 `abandoned` 时逐条写）；`claims._acquire_run()`（v0.84 / VR-01：
+  接管过期运行租约把旧尝试置 `abandoned` 且 UPDATE 命中行时，提交并离开锁后
+  逐条写；回滚路径不写）。
 - 字段：`actor` = 调度创建者（缺失时为 `scheduler`），`role` 空，`target` =
   `schedule_id`，`detail` = `<outcome> · run_id=<run_id> · <reason>`（`run_id` 为空
   则写 `run_id=-`）。
@@ -132,6 +137,59 @@ Select-String -Path logs\pap-*.log -Pattern "自动触发执行失败|触发跳�
 | 启动清扫 | `recover_orphaned_runs()`（`server/main.py` lifespan 内）；`STALE_RUNNING_GRACE = 3600s` |
 | 积压告警阈值 | `SCHEDULER_MAX_CONCURRENT × 8`（`server/schedulers/runtime.py:67`） |
 
+### 6.1 外发告警（v0.84 / PLAN 17.3）
+
+配置（均可留空/缺省；`.env.example` 有注释模板）：
+
+| 配置项 | 默认 | 含义 |
+|---|---|---|
+| `SCHEDULER_ALERT_WEBHOOK` | 空 | Webhook URL；空 = 关闭告警（不建表、不发送、不告警）。仅接受 http/https 且主机有效的 URL；非法时 WARNING 一次（不含 URL 原文）并禁用 |
+| `SCHEDULER_ALERT_THRESHOLD` | `3` | 连续失败阈值（最小 1；非数字/小于下限回退默认；nan/inf 回退默认） |
+| `SCHEDULER_ALERT_WINDOW_SECONDS` | `3600` | 同一调度两次外发的最小间隔秒数；`0` = 不去重 |
+| `SCHEDULER_ALERT_TIMEOUT` | `5.0` | 单次 POST 超时秒数（最小 0.5） |
+| `SCHEDULER_ALERT_HEADERS` | 空 | 可选附加请求头 JSON 对象（如 `{"Authorization": "Bearer xxx"}`）；非 JSON 对象、键名含非 `[A-Za-z0-9-]`、值非字符串或含 CR/LF 时整体忽略并 WARNING 一次（不含原值） |
+
+- **触发口径**：与 §4 的连续失败口径一致（`store.admin_list_schedules` 同规则：
+  `result=triggered` 且 `outcome` 非空的尝试按 `created_at DESC, attempt_id DESC`
+  遍历，`failed`/`abandoned` 计数 +1，`completed`/`cancelled` 截断）。失败事件发生
+  时同步做一次短 DB 读固化快照；`streak >= THRESHOLD` 才派发。阈值以下不发送，
+  不写状态行（捕获时会确保表存在）。
+- **请求体**（POST，`Content-Type: application/json`，13 个键）：
+  `event`（固定 `scheduler_failure`）、`schedule_id`、`definition_name`、`creator`、
+  `owner_id`、`outcome`（`failed`/`abandoned`）、`reason_code`、`run_id`、
+  `consecutive_failures`、`threshold`、`window_seconds`、`ts`、`text`。
+  **不含 `reason` 原文**：异常文本可能带 token/URL/用户输入，`reason_code` 只取
+  4 个枚举值——`abandoned`（outcome 为 abandoned）、`exception`（reason 以
+  `执行异常（` 开头）、`instance_status`（reason 以 `执行失败（实例状态：` 开头）、
+  `other`。
+- **去重与租约**：状态表 `workflow_scheduler_alerts`（state 库，7 列：`schedule_id`
+  主键、`last_alert_at`、`last_streak`、`last_outcome`、`last_run_id`、`claim_token`、
+  `claim_until`）。发送前用条件 upsert 原子占位（`claim_until = now + TIMEOUT + 5s`）；
+  发送成功后 CAS 写 `last_alert_at`；失败则 CAS 释放占位（不碰 `last_alert_at`），
+  下一次失败可立即重试。`last_alert_at` 距现在不足窗口秒数时不再发送；`window_seconds=0`
+  时不去重。崩溃遗留的占位在 `claim_until` 过期后可被重占。窗口内去重是
+  **best-effort / at-least-once**：进程暂停、网络超时或跨节点时钟偏差下可能重复
+  发送一次，多节点部署须 NTP 同步时钟。
+- **HTTP 语义**：不跟随 3xx 重定向（3xx 按失败处理）；`200 <= 状态码 < 300` 为成功，
+  其余（含 300、4xx、5xx）、连接失败、超时均为失败。失败只 WARNING（含
+  `schedule_id` 与状态码/异常类型名，不含 URL、头值、响应体），不影响调度执行。
+- **线程模型**：`claims._audit_failure()` 调 `scheduler_alerts.notify_failure()`——
+  调用方线程只做配置检查与快照读，HTTP 在后台 daemon 线程中执行（进程内最多 4 个
+  在途，超出则跳过本次派发并 WARNING）；线程创建失败只 WARNING、不影响审计与调度。
+- **表登记**：`db.PG_TABLES`（共 22 张）与 `db.PG_DDL` 含该表；`tools/migrate_db.py`
+  的 `STATE_TABLES` 与 `OPTIONAL_TABLES` 含该表（旧 SQLite 源缺该表不阻断迁移）。
+
+告警排障：
+
+| 现象 | 检查 |
+|---|---|
+| 完全不发 | `SCHEDULER_ALERT_WEBHOOK` 是否非空；日志是否出现「调度告警 webhook url 非法」；`consecutive_failures` 是否达到 `SCHEDULER_ALERT_THRESHOLD` |
+| 第一次发之后不再发 | 是否还在 `SCHEDULER_ALERT_WINDOW_SECONDS` 窗口内（改 `0` 关闭去重）；查 `workflow_scheduler_alerts` 的 `last_alert_at` 与 `claim_until` |
+| 日志有「调度告警发送失败（<id>，status=NNN）」 | 对端返回非 2xx（3xx 不跟随）；核对 webhook 地址与鉴权头（`SCHEDULER_ALERT_HEADERS`） |
+| 日志有「调度告警发送失败（<id>，URLError/TimeoutError）」 | 网络不可达或超过 `SCHEDULER_ALERT_TIMEOUT`；占位已释放，下一次失败会重试 |
+| 日志有「调度告警并发已满」 | 在途发送已达 4 个；确认 webhook 响应是否过慢 |
+| 想确认哪些调度告过警 | 查 state 库 `workflow_scheduler_alerts`：`last_alert_at` / `last_streak` / `last_outcome` / `last_run_id` |
+
 ## 7. 巡检节奏
 
 - **每日**：grep 一次 `自动触发执行失败|触发跳过|触发拒绝|运行租约已被接管`；
@@ -141,9 +199,10 @@ Select-String -Path logs\pap-*.log -Pattern "自动触发执行失败|触发跳�
   接近 10 万上限（接近时先导出留存再清理）。
 - **变更后**：改动流程定义或调度参数后，手工触发一次并确认新尝试 `outcome` 为
   `completed`；重启后确认启动日志无 `recover_orphaned_runs` 清扫异常。
-- **告警（17.3 交付前）**：暂无主动外发，巡检需人工执行；v0.83 起在控制台
-  「调度」页签看「连续失败」与「最近尝试」，点「尝试明细」看 `run_id` / 原因；
-  也可在「审计日志」页签按动作「调度执行失败」筛选。
+- **告警**：v0.84 起配置 `SCHEDULER_ALERT_WEBHOOK` 后，连续失败达阈值会自动外发
+  （见 §6.1）；未配置时仍需人工巡检——在控制台「调度」页签看「连续失败」与
+  「最近尝试」，点「尝试明细」看 `run_id` / 原因；也可在「审计日志」页签按动作
+  「调度执行失败」筛选。
 
 ## 8. 上线核对
 
@@ -158,3 +217,7 @@ Select-String -Path logs\pap-*.log -Pattern "自动触发执行失败|触发跳�
 - [ ] 管理员登录控制台「调度」页签能看到该调度，连续失败数在人为制造一次失败后
       变为 1，「审计日志」按动作「调度执行失败」能查到对应 `schedule_id` 与 `run_id`；
       恢复定义并成功触发一轮后连续失败数归零。
+- [ ] 如需外发告警：已配置 `SCHEDULER_ALERT_WEBHOOK`（及阈值/窗口/超时/附加头），
+      人为制造连续失败达阈值后 webhook 收到 1 条 JSON（含 `schedule_id`、
+      `definition_name`、`consecutive_failures`、`run_id`、`reason_code`，不含异常
+      原文），窗口内再次失败不重复发送；webhook 不可达时调度执行与审计不受影响。

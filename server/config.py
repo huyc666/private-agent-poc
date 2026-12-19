@@ -1,6 +1,7 @@
 """配置：全部通过环境变量驱动，私有化部署友好。"""
 import hashlib
 import logging
+import math
 import os
 import re
 from pathlib import Path
@@ -27,6 +28,15 @@ def _env_num(name: str, default, cast, *, minimum=None, zero_ok=True):
         return default
     if (minimum is not None and val < minimum) or (not zero_ok and val == 0):
         logger.warning("[config] %s 越界，回退默认值 %s", name, default)
+        return default
+    return val
+
+
+def _env_finite(name: str, default, cast, *, minimum=None):
+    """数值配置读取（v0.84）：拒绝 nan/inf，避免不可解析的告警阈值/超时生效。"""
+    val = _env_num(name, default, cast, minimum=minimum)
+    if isinstance(val, float) and not math.isfinite(val):
+        logger.warning("[config] %s 非有限数值，回退默认值 %s", name, default)
         return default
     return val
 
@@ -428,6 +438,16 @@ SCHEDULER_ENABLED = os.environ.get(
 # 触发与上传事件作业数；超出的作业在内存排队，不额外占数据库连接。
 SCHEDULER_MAX_CONCURRENT = _env_num(
     "SCHEDULER_MAX_CONCURRENT", 2, int, minimum=1)
+# 调度失败外发告警（v0.84 / PLAN 17.3）：空 = 关闭；连续失败达阈值才外发一次，
+# 同一调度在 WINDOW_SECONDS 内去重（0 = 不去重）；TIMEOUT 为单次 POST 超时。
+SCHEDULER_ALERT_WEBHOOK = os.environ.get("SCHEDULER_ALERT_WEBHOOK", "").strip()
+SCHEDULER_ALERT_THRESHOLD = _env_finite(
+    "SCHEDULER_ALERT_THRESHOLD", 3, int, minimum=1)
+SCHEDULER_ALERT_WINDOW_SECONDS = _env_finite(
+    "SCHEDULER_ALERT_WINDOW_SECONDS", 3600, int, minimum=0)
+SCHEDULER_ALERT_TIMEOUT = _env_finite(
+    "SCHEDULER_ALERT_TIMEOUT", 5.0, float, minimum=0.5)
+SCHEDULER_ALERT_HEADERS = os.environ.get("SCHEDULER_ALERT_HEADERS", "")
 
 # ---- API 认证与多用户（v0.14.0，设计见 AUTH_DESIGN.md）----
 # 默认值联动运行模式（v0.17.6）：Mock 模式（MOCK_LLM=true）= 开发者模式，

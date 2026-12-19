@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.83**（2026-12-19）
+**版本：v0.84**（2026-12-19）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -602,10 +602,13 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 以及两个已立项、进行中的批次：
 - **P17 调度失败告警通道**（2026-12-18 立项，PLAN 序号 67–69）：17.1 失败留痕可诊断
   （v0.82，手册 `docs/SCHEDULER_OPS.md`）与 17.2 控制台调度页签 + 失败审计（v0.83）
-  已交付；17.3 webhook 外发未开工。背景：失败此前只写 `workflow_trigger_attempts`
+  已交付；17.3 webhook 外发已交付（v0.84，spec `docs/specs/17.3-scheduler-alerts.md`）。
+  背景：失败此前只写 `workflow_trigger_attempts`
   与一行无上下文的日志，控制台无调度页、失败不写审计、notifications 结构上接不通。
 
 ## 版本记录
+
+- **v0.84**：调度失败外发告警（PLAN P17.3，规格 `docs/specs/17.3-scheduler-alerts.md`，手册 `docs/SCHEDULER_OPS.md` §6.1）——P17 三档的最后一档，补齐「持续失败怎么主动通知到人」，不改调度触发与失败判定口径：① **可配置外发**：`SCHEDULER_ALERT_WEBHOOK`（留空即关闭，不建表、不发送、不告警）触发同一调度连续失败达到 `SCHEDULER_ALERT_THRESHOLD`（默认 3）时，向 webhook POST 一条 JSON 告警（含 `schedule_id`、定义名、连续失败数、`run_id`、`outcome`、`reason_code`），窗口 `SCHEDULER_ALERT_WINDOW_SECONDS`（默认 3600 秒，0 = 不去重）内去重，超时 `SCHEDULER_ALERT_TIMEOUT` 与可选附加头 `SCHEDULER_ALERT_HEADERS` 可配；请求体不含异常原文，只带四值枚举 `reason_code`（`exception` / `instance_status` / `abandoned` / `other`）。② **不阻断、不丢状态**：告警在后台线程发送（在途上限 4），发送失败只记 WARNING 并释放占位供下次重试；状态落 state 库新表 `workflow_scheduler_alerts`（占位 token + 租约 + 成功时间），支持失败重试与崩溃后租约过期重占；3xx 重定向按失败处理。③ **失败路径全覆盖**：`_finish_attempt`、启动孤儿清扫与租约接管（`_acquire_run`）三条 `failed`/`abandoned` 路径都汇入失败审计与告警，接管旧租约时旧尝试不再漏报。④ **PG 兼容与迁移**：新表登记进 `db.PG_TABLES`（共 22 张）/`PG_DDL` 与 `tools/migrate_db.py`（`OPTIONAL_TABLES`，旧 SQLite 源缺表不阻断迁移）。⑤ 测试 `tests/test_scheduler_alert_v084.py` 36 例 + `tests/test_state_db_postgres.py` 新增 1 例 PG 门控用例。
 
 - **v0.83**：调度失败可查看（PLAN P17.2，手册 `docs/SCHEDULER_OPS.md` / `docs/CONSOLE_GUIDE.md` / `docs/FDE_TROUBLESHOOTING.md`）——P17 三档的第二档，补齐「失败写在哪、谁看得到」，不动调度触发语义：① **两条管理员只读端点**（`server/routes/schedules.py`，`_admin_guard` + `asyncio.to_thread`）：`GET /api/admin/schedules`（`schedulers.store.admin_list_schedules()`：全部未删除调度 + `recent_attempts` ≤5 + `last_attempt` + `attempt_count`/`fail_count`/`consecutive_failures`，附 `params_summary`/`next_run_text`/`running`）与 `GET /api/admin/schedules/{schedule_id}/attempts?limit=100`（`admin_list_attempts()`，`limit` 夹 1–500，不存在 404「调度不存在」，每项补 `duration_ms`）；连续失败 = 从最新一条往前数 `result=triggered` 且 `outcome ∈ failed/abandoned` 的连续条数，`completed`/`cancelled` 截断，未终结与 `skipped`/`denied` 不计入也不截断。② **失败写审计**：`claims._finish_attempt()` 仅在实际改到行（`rowcount > 0`）且终态为 `failed`/`abandoned` 时写审计「调度执行失败」（`actor`=创建者、`target`=schedule_id、`detail`=`<outcome> · run_id=<run_id> · <reason>`），重复回写不重复记；`claims.recover_orphaned_runs()` 启动清扫把遗留尝试置为 `abandoned` 时同样逐条补审计；`completed`/`cancelled` 不写。③ **控制台「调度」页签**（第 11 个页签，admin-only，共 19 个页签，`view-schedules`）：调度表 9 列 + 顶部计数，行内「尝试明细」展示 8 列（含 `run_id`/实例/原因）；懒加载，审计动作下拉与徽章表新增「调度执行失败」。④ 文档同步：`SCHEDULER_OPS.md` 升 v0.83（§1 现状、§4 两条端点表 + 连续失败口径、§4.1 失败审计、§7 巡检、§8 核对）；`CONSOLE_GUIDE.md` 升 v0.83（19 页签、新增 §19 调度、API 两行、周检一条）；`FDE_TROUBLESHOOTING.md` 新增 §2.7「定时任务没跑 / 跑失败」；`PLAN.md` 17.2 标 ✅。新增 `tests/test_scheduler_admin_v083.py` 8 例；全量 **2398 passed / 32 skipped**（684.23s）。
 

@@ -220,4 +220,4 @@ def test_docs_and_plan_p172():
     plan = (ROOT / "docs" / "PLAN.md").read_text(encoding="utf-8")
     assert "| 17.2 | **68** ✅ |" in plan
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "**版本：v0.83**" in readme
+    assert "**版本：v0." in readme
