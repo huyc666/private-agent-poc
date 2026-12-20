@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.84**（2026-12-19）
+**版本：v0.85**（2026-12-20）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -605,8 +605,15 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   已交付；17.3 webhook 外发已交付（v0.84，spec `docs/specs/17.3-scheduler-alerts.md`）。
   背景：失败此前只写 `workflow_trigger_attempts`
   与一行无上下文的日志，控制台无调度页、失败不写审计、notifications 结构上接不通。
+- **P18 知识库成熟度整改**（2026-12-18 立项，PLAN 序号 70–73，来源
+  `docs/reviews/kb-maturity-evaluation-2026-12-18.md`）：对标成熟知识库产品，
+  完成度约 60–65%，补齐增量索引、共享协作流、Rerank 精排、索引 PG 双后端与容量基线。
+  其中 18.1 增量索引已交付（v0.85，spec `docs/specs/18.1-kb-incremental-index.md`）；
+  18.2–18.4 待开展。
 
 ## 版本记录
+
+- **v0.85**：知识库增量索引（PLAN P18.1，规格 `docs/specs/18.1-kb-incremental-index.md`，手册 `docs/KB_GUIDE.md`）——把每次上传/覆盖/删除/导入后的全库重建改为按文档指纹的增量索引，不改 BM25/向量/RRF 算法：① **指纹比对**：`doc = p.name`，对原始字节流式 SHA-256（`size` 仅诊断，不依赖 mtime/扩展名），新表 `doc_fingerprints` 与 `meta.fingerprint_version="1"` 存入 `kb.db`，随 tmp/quick_check/bak/原子替换一起切换；未变文档的 `chunks`/`vec` 字节不动，仅新增/更新文档解析、分块、向量化，删除/更新先清旧块与指纹，再全量重算 `df`/`meta`。② **状态与退化**：返回新增 `incremental` 统计（`mode=incremental/full/noop`、`reason`、`added/updated/deleted/unchanged/reused_chunks/rebuilt_chunks/embedded_chunks/rewritten`）；无变更 `noop/unchanged` 不重写 `kb.db`；仅新增不可读文件 `noop/no_effective_changes` 不重写；旧库缺指纹表/指纹或索引损坏/版本变更/重名文档回退全量（重名不写指纹）；向量引擎不可用或维度不一致整库降级 BM25-only（`vec=NULL`），`has_vec=0` 恢复向量走探测后全量重建。③ **删除至空**：删除最后一个文档写入有效空索引（`docs=0/chunks=0`、`skipped=False`、`rewritten=True`、`has_vec=0/dim=0`）；空目录首次构建仍 `skipped=True`。④ **并发防线**：保留进程内 `_REBUILD_LOCKS` 快速 409，`build()` 增加标准库 `msvcrt`/`fcntl` 跨进程非阻塞 `kb.lock`（覆盖扫描至 `os.replace`，`kb.lock` 纳入保留名），占用报 `BuildBusyError`（API 409 / CLI 非零），锁不可用 fail-closed 报 `RuntimeError`；原子替换三重试、`quick_check`、`kb.db.bak` 仅留一版与 tmp 清理不变。⑤ 测试 `tests/test_kb_incremental_v085.py` 41 例（AC1–AC13 + GUARD1–GUARD2）+ 既有知识库回归；全套测试 **2080 passed / 34 skipped**（整轮 2078 passed / 34 skipped + 2 例环境性失败隔离复跑通过，0 failed，707.00s）。
 
 - **v0.84**：调度失败外发告警（PLAN P17.3，规格 `docs/specs/17.3-scheduler-alerts.md`，手册 `docs/SCHEDULER_OPS.md` §6.1）——P17 三档的最后一档，补齐「持续失败怎么主动通知到人」，不改调度触发与失败判定口径：① **可配置外发**：`SCHEDULER_ALERT_WEBHOOK`（留空即关闭，不建表、不发送、不告警）触发同一调度连续失败达到 `SCHEDULER_ALERT_THRESHOLD`（默认 3）时，向 webhook POST 一条 JSON 告警（含 `schedule_id`、定义名、连续失败数、`run_id`、`outcome`、`reason_code`），窗口 `SCHEDULER_ALERT_WINDOW_SECONDS`（默认 3600 秒，0 = 不去重）内去重，超时 `SCHEDULER_ALERT_TIMEOUT` 与可选附加头 `SCHEDULER_ALERT_HEADERS` 可配；请求体不含异常原文，只带四值枚举 `reason_code`（`exception` / `instance_status` / `abandoned` / `other`）。② **不阻断、不丢状态**：告警在后台线程发送（在途上限 4），发送失败只记 WARNING 并释放占位供下次重试；状态落 state 库新表 `workflow_scheduler_alerts`（占位 token + 租约 + 成功时间），支持失败重试与崩溃后租约过期重占；3xx 重定向按失败处理。③ **失败路径全覆盖**：`_finish_attempt`、启动孤儿清扫与租约接管（`_acquire_run`）三条 `failed`/`abandoned` 路径都汇入失败审计与告警，接管旧租约时旧尝试不再漏报。④ **PG 兼容与迁移**：新表登记进 `db.PG_TABLES`（共 22 张）/`PG_DDL` 与 `tools/migrate_db.py`（`OPTIONAL_TABLES`，旧 SQLite 源缺表不阻断迁移）。⑤ 测试 `tests/test_scheduler_alert_v084.py` 36 例 + `tests/test_state_db_postgres.py` 新增 1 例 PG 门控用例。
 

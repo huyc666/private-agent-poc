@@ -40,7 +40,7 @@ _WIN_BAD_NAME = re.compile(r'[<>:"|?*\x00-\x1f]')
 _WIN_RESERVED = {"con", "prn", "aux", "nul",
                  *(f"com{i}" for i in range(1, 10)),
                  *(f"lpt{i}" for i in range(1, 10))}
-RESERVED_NAMES = {"kb.db", "kb.db.bak", "kb.db.tmp"}
+RESERVED_NAMES = {"kb.db", "kb.db.bak", "kb.db.tmp", "kb.lock"}
 VALID_ROLES = ("user", "approver", "admin")
 SCOPE_KEYS = ("knowledge_bases", "allowed_roles", "allowed_departments")
 
@@ -280,7 +280,11 @@ def rebuild_library(name: str) -> dict:
         started = time.time()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            stats = build_kb.build(lib_dir) or {}
+            try:
+                stats = build_kb.build(lib_dir) or {}
+            except build_kb.BuildBusyError as exc:
+                raise KbAdminError(
+                    f"知识库「{name}」正在重建索引，请稍后再试") from exc
         elapsed_ms = int((time.time() - started) * 1000)
         stats = dict(stats)
         stats["elapsed_ms"] = elapsed_ms

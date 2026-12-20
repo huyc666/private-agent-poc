@@ -1298,7 +1298,7 @@ def test_ac10_docs_and_env_example():
     row = [ln for ln in plan.splitlines() if ln.startswith("| 17.3 ")]
     assert len(row) == 1 and "✅" in row[0]
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "**版本：v0.84**" in readme
+    assert "**版本：v0." in readme
     assert "**v0.84**" in readme
     handoff = (ROOT / "docs" / "HANDOFF.md").read_text(encoding="utf-8")
     assert "v0.84" in handoff

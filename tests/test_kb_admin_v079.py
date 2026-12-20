@@ -341,7 +341,10 @@ def test_kb_endpoints_full_flow_and_audit(client_factory):
     r = c.delete("/api/admin/kb/hr/docs/制度.md")
     assert r.status_code == 200, r.text
     assert not (config.KB_HOME / "hr" / "制度.md").exists()
-    assert r.json()["rebuild"]["skipped"] is True
+    rebuild = r.json()["rebuild"]
+    assert rebuild["skipped"] is False
+    assert rebuild["docs"] == 0 and rebuild["chunks"] == 0
+    assert rebuild["incremental"]["rewritten"] is True
     assert c.delete("/api/admin/kb/hr/docs/制度.md").status_code == 404
 
     # 授权编辑
