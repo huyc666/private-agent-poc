@@ -123,7 +123,7 @@ def test_ac6_sqlite_behavior_unchanged(tmp_path):
 
 @PG_TEST_MARK
 def test_ac7_postgres_schema_inventory_exact():
-    """AC7：PG schema 必须逐张包含 22 表。"""
+    """AC7：PG schema 必须逐张包含 23 表。"""
     schema_url, _ = _create_test_schema()
     _configure_postgres(schema_url)
     app_db = db.connect("state")
@@ -133,7 +133,7 @@ def test_ac7_postgres_schema_inventory_exact():
             "SELECT table_name FROM information_schema.tables"
             " WHERE table_schema = current_schema()").fetchall()
     assert set(PG_TABLES) <= {row[0] for row in rows}
-    assert len(PG_TABLES) == 22
+    assert len(PG_TABLES) == 23
 
 
 @PG_TEST_MARK
@@ -192,10 +192,10 @@ def test_ac8_sqlite_to_postgres_migration_roundtrip(tmp_path):
 
 
 def test_ac13_migration_sources_cover_all_pg_tables():
-    """AC13：迁移来源映射必须覆盖全部 22 张 PG 业务表。"""
+    """AC13：迁移来源映射必须覆盖全部 23 张 PG 业务表（v0.86 增 kb_members）。"""
     from tools import migrate_db
     assert set(migrate_db.TABLE_SOURCES) == set(db.PG_TABLES)
-    assert len(db.PG_TABLES) == 22
+    assert len(db.PG_TABLES) == 23
     for table in LATE_STATE_TABLES:
         assert migrate_db.TABLE_SOURCES[table] == "state"
 

@@ -21,13 +21,14 @@ STATE_TABLES = (
     "user_memories", "session_notifications", "context_summaries",
     "cluster_instances", "cluster_leases",
     "api_rate_limits", "concurrency_slots", "workflow_scheduler_alerts",
+    "kb_members",
 )
 USAGE_TABLES = ("usage_records", "run_records")
 TABLE_SOURCES = {table: "state" for table in STATE_TABLES}
 TABLE_SOURCES.update({table: "usage" for table in USAGE_TABLES})
 OPTIONAL_TABLES = frozenset({
     "user_memories", "session_notifications", "context_summaries",
-    "workflow_scheduler_alerts"})
+    "workflow_scheduler_alerts", "kb_members"})
 TRANSIENT_TABLES = frozenset({
     "cluster_instances", "cluster_leases",
     "api_rate_limits", "concurrency_slots",

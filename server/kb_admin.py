@@ -830,7 +830,8 @@ def update_pack_scope(pack_name: str, *, knowledge_bases: list[str] | None = Non
 
 # ---------------------------------------------------------------- 使用侧可见性
 
-def visible_libraries(role: str | None, department: str | None = None) -> dict:
+def visible_libraries(role: str | None, department: str | None = None,
+                      username: str | None = None) -> dict:
     """当前身份可见的知识库（v0.81）：非管理员的使用侧只读视图。
 
     判定完全复用 kb_access.kb_allowed（与 /api/kb/source 同一条链路），
@@ -842,7 +843,7 @@ def visible_libraries(role: str | None, department: str | None = None) -> dict:
     for lib_dir in _library_dirs():
         name = lib_dir.name
         if not kb_access.kb_allowed(name, role, department or "",
-                                    packs_list=all_packs):
+                                    packs_list=all_packs, username=username):
             continue
         declaring = [p for p in all_packs
                      if name in (p.get("knowledge_bases") or [])]

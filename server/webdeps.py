@@ -8,11 +8,15 @@ server.main 或 server.routes）。
 routes/admin_users.py，_safe_rel/_docx_to_text 等 → routes/files.py，
 知识库权限判定 → server/kb_access.py）。
 """
+import logging
+
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from server import auth
+
+logger = logging.getLogger(__name__)
 
 
 def _bearer_token(request: Request) -> str:
@@ -31,6 +35,33 @@ def _admin_guard(request: Request) -> JSONResponse | None:
     if request.state.user.get("role") != "admin":
         return JSONResponse({"error": "需要管理员角色"}, status_code=403)
     return None
+
+
+def _kb_maintain_guard(request: Request, kb: str) -> JSONResponse | None:
+    """知识库文档维护守卫（v0.86 / PLAN 18.2）：重建/上传/删除/导入四端点复用。
+
+    开放模式 400、未登录 401、全局 admin 直接放行；其余身份须为该库
+    （kb.strip().lower()）的 active owner 或 editor，否则 403。
+    查询异常 fail-closed 403。返回 JSONResponse 表示拦截。"""
+    if not auth.enabled():
+        return JSONResponse(
+            {"error": "开放模式无用户体系，管理端点不可用"}, status_code=400)
+    user = request.state.user
+    if user is None:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    if user.get("role") == "admin":
+        return None
+    try:
+        from . import kb_members
+        row = kb_members.get_member((kb or "").strip().lower(),
+                                    user.get("username", ""))
+        if (row and row.get("status") == kb_members.STATUS_ACTIVE
+                and row.get("role") in ("owner", "editor")):
+            return None
+    except Exception as exc:
+        logger.warning("[kb] 维护权限查询失败: %s", type(exc).__name__)
+    return JSONResponse(
+        {"error": "需要管理员或知识库维护权限"}, status_code=403)
 
 
 def _acl_identity(request: Request) -> dict | None:

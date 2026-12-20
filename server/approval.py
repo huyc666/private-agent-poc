@@ -48,6 +48,10 @@ APPROVAL_RESUME_LEASE_TTL = instance.APPROVAL_RESUME_LEASE_TTL
 
 _lock = threading.Lock()
 
+# 直接审批（v0.86 / PLAN 18.2）：不进入后台 resume 执行队列的审批类型，
+# 批准时由决议动作在同一事务内完成状态变更（如共享知识库成员授予）。
+RESUME_STATE_DIRECT = "direct"
+
 
 def _db_path() -> Path:
     p = Path(config.STATE_DB)
@@ -188,6 +192,40 @@ def create_approval_fenced(session_id: str, generation: int,
             conn.close()
 
 
+def create_direct_approval(tool: str, args: dict, user_id: str,
+                           session_id: str = "", conn=None) -> str | None:
+    """登记一条「直接审批」（v0.86 / PLAN 18.2）：批准动作在决议事务内完成，
+    不进入 approval_worker 的 resume 队列（resume_state='direct'）。
+
+    user_id 为空返回 None（fail-closed，不写库）。
+    conn 传入时复用调用方事务（不加 _lock、不提交、不关闭）；否则自行加锁提交。"""
+    import json
+    if not user_id:
+        return None
+    aid = uuid.uuid4().hex[:12]
+    sql = ("INSERT INTO approvals (aid, tool, args, status, created, user_id,"
+           " session_id, worker_id, resume_state)"
+           " VALUES (?,?,?,?,?,?,?,?,?)")
+    params = (aid, tool, json.dumps(args, ensure_ascii=False)[:2000], "pending",
+              time.time(), user_id, session_id or "", WORKER_ID,
+              RESUME_STATE_DIRECT)
+    if conn is not None:
+        db.execute(conn, sql, params)
+        return aid
+    with _lock:
+        own = _connect()
+        try:
+            _ensure_schema(own)
+            db.execute(own, sql, params)
+            own.commit()
+        except Exception:
+            own.rollback()
+            raise
+        finally:
+            own.close()
+    return aid
+
+
 async def wait_decision(aid: str, timeout: float | None = None):
     """等待用户审批决定。返回 True(批准) / False(拒绝) / None(超时或记录丢失)。
 
@@ -230,7 +268,11 @@ async def wait_decision(aid: str, timeout: float | None = None):
 
 
 def resolve(aid: str, approve: bool, username: str = "", role: str = "admin") -> str:
-    """前端提交审批决定。返回 "ok" / "forbidden" / "not_found"。
+    """前端提交审批决定。返回 "ok" / "forbidden" / "not_found"（kb_* 另可能 "not_applicable"）。
+
+    v0.86：共享知识库协作类审批（kb_*，见 kb_collab.KB_APPROVAL_TOOLS）转发到
+    kb_collab.decide_kb_approval（负责人/受邀人/受让人专属决议 + 成员事务落库）；
+    其余工具保持既有 admin/approver 决议路径不变。
 
     决议权限（v0.14.0，v0.17.9 收紧）：仅 admin / approver 可决议任何 pending。
     此前「普通 user 可决议自己创建的」存在自审自批漏洞——发起者自己批准即可
@@ -238,9 +280,14 @@ def resolve(aid: str, approve: bool, username: str = "", role: str = "admin") ->
     user 角色发起的审批等待 approver/admin 决议；开放模式调用方传 role="admin"。
     仅 pending → 决议 算成功（原子 UPDATE，并发重复提交安全）。
     """
-    rec = _query_one("SELECT status, user_id FROM approvals WHERE aid = ?", (aid,))
+    rec = _query_one(
+        "SELECT status, user_id, tool, args, created FROM approvals WHERE aid = ?",
+        (aid,))
     if rec is None or rec["status"] != "pending":
         return "not_found"
+    from . import kb_collab
+    if rec["tool"] in kb_collab.KB_APPROVAL_TOOLS:
+        return kb_collab.decide_kb_approval(aid, approve, username, role)
     if role not in ("admin", "approver"):
         return "forbidden"
     # 职责分离（v0.17.41，spec 4.2）：发起者身份可判定（非 NULL、非 anonymous）

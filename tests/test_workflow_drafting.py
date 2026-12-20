@@ -921,6 +921,9 @@ def test_guard_forbidden_tools_include_new_draft_tools():
         "draft_orchestration_from_doc", "confirm_orchestration_draft",
         "list_orchestration_drafts", "discard_orchestration_draft",
         "rebuild_sandbox_image",
+        "kb_list_libraries", "kb_create_library", "kb_apply_join",
+        "kb_invite_member", "kb_list_members", "kb_remove_member",
+        "kb_transfer_owner", "kb_list_my_approvals", "kb_decide_request",
     }
     assert set(orch.FORBIDDEN_TOOL_NAMES) == expected
 

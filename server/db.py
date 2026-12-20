@@ -36,6 +36,7 @@ PG_TABLES = (
     "usage_records", "run_records", "user_memories", "session_notifications",
     "context_summaries", "cluster_instances", "cluster_leases",
     "api_rate_limits", "concurrency_slots", "workflow_scheduler_alerts",
+    "kb_members",
 )
 
 PG_DDL = """
@@ -303,6 +304,16 @@ CREATE TABLE IF NOT EXISTS cluster_leases (
     acquired_at DOUBLE PRECISION NOT NULL,
     heartbeat_at DOUBLE PRECISION NOT NULL,
     expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kb_members (
+    kb TEXT NOT NULL,
+    username TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'viewer',
+    status TEXT NOT NULL DEFAULT 'active',
+    invited_by TEXT NOT NULL DEFAULT '',
+    created DOUBLE PRECISION NOT NULL,
+    updated DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (kb, username)
 );
 """
 

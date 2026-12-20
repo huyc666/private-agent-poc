@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.85**（2026-12-20）
+**版本：v0.86**（2026-12-20）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -608,10 +608,13 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 - **P18 知识库成熟度整改**（2026-12-18 立项，PLAN 序号 70–73，来源
   `docs/reviews/kb-maturity-evaluation-2026-12-18.md`）：对标成熟知识库产品，
   完成度约 60–65%，补齐增量索引、共享协作流、Rerank 精排、索引 PG 双后端与容量基线。
-  其中 18.1 增量索引已交付（v0.85，spec `docs/specs/18.1-kb-incremental-index.md`）；
-  18.2–18.4 待开展。
+  其中 18.1 增量索引（v0.85，spec `docs/specs/18.1-kb-incremental-index.md`）与
+  18.2 共享知识库协作流（v0.86，spec `docs/specs/18.2-kb-sharing.md`，手册
+  `docs/KB_GUIDE.md`）已交付；18.3–18.4 待开展。
 
 ## 版本记录
+
+- **v0.86**：共享知识库协作流（PLAN P18.2，规格 `docs/specs/18.2-kb-sharing.md` v3.1，手册 `docs/KB_GUIDE.md`）——补齐组织全员协同的「建库 → 邀请/申请 → 审批 → 成员管理」闭环，不改包内检索工具与既有包 RBAC 口径：① **数据层**：STATE_DB 新表 `kb_members(kb, username, role, status, invited_by, created, updated)`，库内角色 `owner`/`editor`/`viewer`；登记进 `server/db.py`（`PG_TABLES` 23 张 + `PG_DDL`）与 `tools/migrate_db.py`（`STATE_TABLES` 21 张、`OPTIONAL_TABLES`），旧 SQLite 源缺表不阻断迁移；`doc_fingerprints` 仍只存 `kb.db`。② **对话流 9 个内置工具**（`server/tools_kb_collab.py`，入 `BUILTIN_TOOLS`/`builtin_langchain_tools` 与编排名单 `FORBIDDEN_TOOL_NAMES`，身份取 `usage.current_identity`，开放/匿名拒绝）：`kb_list_libraries`、`kb_create_library`（建库即 owner）、`kb_apply_join`、`kb_invite_member`（仅 owner）、`kb_list_members`（owner/admin/approver）、`kb_remove_member`（owner 或 admin，owner 不可移除）、`kb_transfer_owner`（仅 owner 发起）、`kb_list_my_approvals`、`kb_decide_request`。③ **复用 approvals 直连审批**：新增 `approval.create_direct_approval`（`resume_state='direct'`，不落 worker 恢复队列）；`kb_join_request` 决议人 = 库 active owner ∪ 全局 admin/approver（≠申请人；库 owner 即使全局角色为 `user` 也可批）、`kb_invite` 仅被邀请人、`kb_owner_transfer` 仅受让人；全部 kb_* 禁止自批与空用户名；批准与成员生效（`activate`/`transfer_ownership` CAS）同一事务，`rowcount` 异常回滚；非 kb_* 审批路径不变。④ **授权四态**：`kb_allowed(..., username=None)` 成员 `active` 放行、`removed` 否决（优先于包 RBAC）、无成员行回退包 RBAC、查询异常 fail-closed；`/api/kb/source`、`/api/kb/mine`/`visible_libraries` 同口径；`/api/admin/kb/{name}` 的 rebuild/上传/删除/导入四端点改由 `_kb_maintain_guard`（admin 或 active owner/editor，其余 403「需要管理员或知识库维护权限」）。⑤ **审批列表与语义审计**：`GET /api/approvals` 在本人发起分支之外合并「待我决议」非过期 pending `kb_*`（`list_decidable_for`/`list_my_pending` 复用 `allowed_to_decide`；按 aid 去重、`created` 倒序、共用 `min(limit if limit > 0 else 50, 200)`、12 列同构）；`POST /api/approve` 仅新增 `not_applicable`→409；过期懒过期 `expired`、状态失配 `not_applicable`（`decided_by='system'`）；锁外 best-effort 语义审计（新建/申请/邀请/加入/驳回/移除/失效等），工具错误脱敏不回显路径与异常原文。⑥ 测试 `tests/test_kb_sharing_v086.py` 64 例（18 个 AC 共 61 例 + 3 守护；红 60 failed / 4 passed → 绿 64 passed）、`tests/test_workflow_drafting.py` 编排名单守护同步、计数断言 22→23；公开基线全量结果：全套测试 2153 passed / 34 skipped（整轮 2143 passed / 34 skipped + 10 例环境性失败隔离复跑通过，0 failed，655.10s），见 `docs/HANDOFF.md` §3。
 
 - **v0.85**：知识库增量索引（PLAN P18.1，规格 `docs/specs/18.1-kb-incremental-index.md`，手册 `docs/KB_GUIDE.md`）——把每次上传/覆盖/删除/导入后的全库重建改为按文档指纹的增量索引，不改 BM25/向量/RRF 算法：① **指纹比对**：`doc = p.name`，对原始字节流式 SHA-256（`size` 仅诊断，不依赖 mtime/扩展名），新表 `doc_fingerprints` 与 `meta.fingerprint_version="1"` 存入 `kb.db`，随 tmp/quick_check/bak/原子替换一起切换；未变文档的 `chunks`/`vec` 字节不动，仅新增/更新文档解析、分块、向量化，删除/更新先清旧块与指纹，再全量重算 `df`/`meta`。② **状态与退化**：返回新增 `incremental` 统计（`mode=incremental/full/noop`、`reason`、`added/updated/deleted/unchanged/reused_chunks/rebuilt_chunks/embedded_chunks/rewritten`）；无变更 `noop/unchanged` 不重写 `kb.db`；仅新增不可读文件 `noop/no_effective_changes` 不重写；旧库缺指纹表/指纹或索引损坏/版本变更/重名文档回退全量（重名不写指纹）；向量引擎不可用或维度不一致整库降级 BM25-only（`vec=NULL`），`has_vec=0` 恢复向量走探测后全量重建。③ **删除至空**：删除最后一个文档写入有效空索引（`docs=0/chunks=0`、`skipped=False`、`rewritten=True`、`has_vec=0/dim=0`）；空目录首次构建仍 `skipped=True`。④ **并发防线**：保留进程内 `_REBUILD_LOCKS` 快速 409，`build()` 增加标准库 `msvcrt`/`fcntl` 跨进程非阻塞 `kb.lock`（覆盖扫描至 `os.replace`，`kb.lock` 纳入保留名），占用报 `BuildBusyError`（API 409 / CLI 非零），锁不可用 fail-closed 报 `RuntimeError`；原子替换三重试、`quick_check`、`kb.db.bak` 仅留一版与 tmp 清理不变。⑤ 测试 `tests/test_kb_incremental_v085.py` 41 例（AC1–AC13 + GUARD1–GUARD2）+ 既有知识库回归；全套测试 **2080 passed / 34 skipped**（整轮 2078 passed / 34 skipped + 2 例环境性失败隔离复跑通过，0 failed，707.00s）。
 

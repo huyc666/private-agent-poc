@@ -92,10 +92,12 @@ async def kb_source(request: Request, kb: str, doc: str, kind: str = "line",
       （命中行 ±5 上下文、高亮标记）
     - kind=full（v0.81）→ 全文预览：范围放宽到全文后按扩展名走上面三条分流
     - kind=raw（v0.81）→ 原始文件下载（FileResponse，中文名按 RFC 5987 编码）
-    权限：认证开启时须登录，可见性跟随声明包的 allowed_roles + allowed_departments
-    （两维 AND，PLAN 2.3；部门取请求身份——SSO 部门头优先，与请求级 ACL 同口径）；
-    kb 未声明/文档名非法/文件不存在一律 404（不区分「不存在」与「无权」，
-    不暴露库清单）。逻辑路径 kb/<库名>/<文档名>，错误信息不含服务器绝对路径。"""
+    权限：认证开启时须登录，可见性先查 kb_members 成员表（v0.86 / PLAN 18.2：
+    active 成员放行含未声明共享库、removed 成员拒绝），无成员记录时回退声明包的
+    allowed_roles + allowed_departments（两维 AND，PLAN 2.3；部门取请求身份——
+    SSO 部门头优先，与请求级 ACL 同口径）；kb 未声明/无成员且包 RBAC 拒绝/文档名
+    非法/文件不存在一律 404（不区分「不存在」与「无权」，不暴露库清单）。逻辑路径
+    kb/<库名>/<文档名>，错误信息不含服务器绝对路径。"""
     # kb_allowed / _kb_home 经 kb_access 模块属性调用（测试 monkeypatch 锚点
     # 即该模块），保证补丁注入生效
     if auth.enabled():
@@ -104,10 +106,12 @@ async def kb_source(request: Request, kb: str, doc: str, kind: str = "line",
             return JSONResponse({"error": "未登录"}, status_code=401)
         role = ident.get("role", "")
         department = ident.get("department", "") or ""
+        username = ident.get("username", "") or ""
     else:
         role = None  # 开放模式：与现有开放部署行为一致
         department = None
-    if not kb_access.kb_allowed(kb, role, department):
+        username = None
+    if not kb_access.kb_allowed(kb, role, department, username=username):
         return JSONResponse({"error": "知识库不存在"}, status_code=404)
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", kb or ""):
         return JSONResponse({"error": "知识库不存在"}, status_code=404)
@@ -291,8 +295,11 @@ async def kb_mine(request: Request) -> Any:
             return JSONResponse({"error": "未登录"}, status_code=401)
         role = ident.get("role", "")
         department = ident.get("department", "") or ""
+        username = ident.get("username", "") or ""
     else:
         role = None
         department = None
-    data = await asyncio.to_thread(kb_admin.visible_libraries, role, department)
+        username = None
+    data = await asyncio.to_thread(kb_admin.visible_libraries, role, department,
+                                   username=username)
     return data

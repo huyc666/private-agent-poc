@@ -19,6 +19,11 @@ from .state import STATE
 from .tools_builtin import (calculate_formula, delete_workspace_file,
                             list_uploaded_docs, merge_memory, read_text_file,
                             run_python_code, save_memory, save_output_file)
+from .tools_kb_collab import (kb_apply_join, kb_create_library,
+                              kb_decide_request, kb_invite_member,
+                              kb_list_libraries, kb_list_members,
+                              kb_list_my_approvals, kb_remove_member,
+                              kb_transfer_owner)
 
 logger = logging.getLogger(__name__)
 
@@ -617,7 +622,10 @@ BUILTIN_TOOLS = [read_text_file, list_uploaded_docs, save_output_file,
                  draft_orchestration_from_doc, list_orchestration_drafts,
                  confirm_orchestration_draft, discard_orchestration_draft,
                  draft_pack_from_doc, list_pack_drafts, preview_pack_draft,
-                 edit_pack_draft, confirm_pack_draft, discard_pack_draft]
+                 edit_pack_draft, confirm_pack_draft, discard_pack_draft,
+                 kb_list_libraries, kb_create_library, kb_apply_join,
+                 kb_invite_member, kb_list_members, kb_remove_member,
+                 kb_transfer_owner, kb_list_my_approvals, kb_decide_request]
 
 
 def builtin_langchain_tools() -> list:
@@ -757,4 +765,31 @@ def builtin_langchain_tools() -> list:
         StructuredTool.from_function(
             func=discard_pack_draft, name="discard_pack_draft",
             description=discard_pack_draft.__doc__),
+        StructuredTool.from_function(
+            func=kb_list_libraries, name="kb_list_libraries",
+            description=kb_list_libraries.__doc__),
+        StructuredTool.from_function(
+            func=kb_create_library, name="kb_create_library",
+            description=kb_create_library.__doc__),
+        StructuredTool.from_function(
+            func=kb_apply_join, name="kb_apply_join",
+            description=kb_apply_join.__doc__),
+        StructuredTool.from_function(
+            func=kb_invite_member, name="kb_invite_member",
+            description=kb_invite_member.__doc__),
+        StructuredTool.from_function(
+            func=kb_list_members, name="kb_list_members",
+            description=kb_list_members.__doc__),
+        StructuredTool.from_function(
+            func=kb_remove_member, name="kb_remove_member",
+            description=kb_remove_member.__doc__),
+        StructuredTool.from_function(
+            func=kb_transfer_owner, name="kb_transfer_owner",
+            description=kb_transfer_owner.__doc__),
+        StructuredTool.from_function(
+            func=kb_list_my_approvals, name="kb_list_my_approvals",
+            description=kb_list_my_approvals.__doc__),
+        StructuredTool.from_function(
+            func=kb_decide_request, name="kb_decide_request",
+            description=kb_decide_request.__doc__),
     ]

@@ -62,6 +62,10 @@ FORBIDDEN_TOOL_NAMES = frozenset({
     "list_orchestration_drafts", "discard_orchestration_draft",
     # 7.4：沙箱镜像重建（部署动作，需审批；编排不得触发）
     "rebuild_sandbox_image",
+    # 18.2：共享知识库协作流工具（成员/负责人变更走审批门；编排不得触发）
+    "kb_list_libraries", "kb_create_library", "kb_apply_join",
+    "kb_invite_member", "kb_list_members", "kb_remove_member",
+    "kb_transfer_owner", "kb_list_my_approvals", "kb_decide_request",
 })
 
 DRAFT_TOOL_ALLOWLIST = frozenset({

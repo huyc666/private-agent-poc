@@ -1,6 +1,6 @@
 # 知识库运维手册
 
-适用版本：v0.85（PLAN P14 / P15 / P16 / P18.1）。面向平台管理员与 FDE：如何建库、入库文档、
+适用版本：v0.86（PLAN P14 / P15 / P16 / P18.1 / P18.2）。面向平台管理员与 FDE：如何建库、入库文档、
 重建索引、配置领域包授权、诊断检索质量、批量导入、核对使用侧可见性、排障与日常维护。
 
 ## 1. 它是什么
@@ -204,6 +204,88 @@ v0.80 新增的三个只读/批量端点（控制台按钮的等价入口）：
   「（已自动重签）」；随后触发 `maybe_reload_custom_tools()` 热重载，免重启。
 - 每次修改记审计动作「修改包授权」。
 
+### 2.7 共享知识库协作流（v0.86）
+
+面向组织全员协同的「建库 → 邀请/申请 → 审批 → 成员管理」闭环，入口在对话流
+（9 个内置工具），审批复用平台既有审批中心（`GET /api/approvals`、
+`POST /api/approve`）。开放模式或匿名身份下这 9 个工具一律拒绝。
+
+| 工具 | 谁能用 | 作用 |
+|---|---|---|
+| `kb_list_libraries` | 任意登录用户 | 列出当前身份可见的知识库（名称、文档数、说明） |
+| `kb_create_library(name)` | 任意登录用户 | 新建空库并把当前用户登记为 `owner` |
+| `kb_apply_join(name, role=viewer)` | 非成员登录用户 | 申请加入（`role` 仅 `viewer`/`editor`），生成待 owner 审批的 `kb_join_request` |
+| `kb_invite_member(name, username, role=viewer)` | 该库 active `owner` | 邀请已存在且未停用用户，生成待被邀请人确认的 `kb_invite` |
+| `kb_list_members(name)` | active `owner`、全局 `admin`/`approver` | 列出 active 成员（`username — role`） |
+| `kb_remove_member(name, username)` | 该库 active `owner`、全局 `admin`（不能移除 `owner`） | 置成员 `removed` 并关闭其未决审批 |
+| `kb_transfer_owner(name, username)` | 该库 active `owner` | 向现有成员发起转让，生成待受让人确认的 `kb_owner_transfer` |
+| `kb_list_my_approvals()` | 任意登录用户 | 列出本人发起的待办 + 待本人决议的共享库审批（admin/approver 另含全局非本人 `kb_join_request`） |
+| `kb_decide_request(approval_id, approve)` | 对应决议人 | 通过/驳回（也可在审批中心 `/api/approvals` 操作） |
+
+**库内角色（只在 `kb_members.role` 内，不改全局角色）**
+
+| 角色 | 权限 |
+|---|---|
+| `owner` | 全权：维护文档（上传/删除/导入/重建）、邀请、移除成员、发起转让；负责人不可被移除，需先转让 |
+| `editor` | 可维护文档（上传/删除/导入/重建），不能管理成员 |
+| `viewer` | 只读（经包检索/原文预览/下载） |
+
+**决议人规则（Q2）**
+
+- `kb_join_request`：该库 active `owner` ∪ 全局 `admin`/`approver`（且不能是申请人本人）。
+  库 owner 即使全局角色是 `user` 也能审批自己库的加入申请（用户特别确认）。
+- `kb_invite`：只能由被邀请人本人决定。
+- `kb_owner_transfer`：只能由受让人本人决定。
+- 所有 `kb_*` 审批禁止自批与空用户名；`kb_*` 决议**不经过审批 worker 恢复队列**
+  （`resume_state='direct'`），批准与成员写入在同一事务内完成。
+
+**授权四态（`kb_allowed(kb, role, department, packs_list, username)`）**
+
+| 成员表状态 | 结果 |
+|---|---|
+| `active` | 放行（即使该库未被任何启用包声明，也能读原文/在 `/api/kb/mine` 看到） |
+| `removed` | 否决（优先于包 RBAC，被移除后即使包 RBAC 放行也不能读） |
+| 无成员行 | 回退既有包 RBAC（与原行为一致） |
+| 查询异常 | fail-closed（拒绝） |
+
+`/api/kb/source`、`/api/kb/mine`（`visible_libraries`）与维护端点守卫同口径。
+未声明库对非成员仍不可见、不可读（404 同文案「知识库不存在」）。
+
+**维护端点权限变化（Q5）**
+
+`POST /api/admin/kb/{name}/rebuild`、`POST /api/admin/kb/{name}/docs`、
+`DELETE /api/admin/kb/{name}/docs/{doc}`、`POST /api/admin/kb/{name}/import`
+四个端点由仅管理员改为 `_kb_maintain_guard`：全局 `admin` 或该库 active
+`owner`/`editor` 放行；其余（普通用户、非成员、`viewer`、库不存在）一律 403
+「需要管理员或知识库维护权限」。其余 `/api/admin/kb` 端点仍仅管理员。
+
+**审批生命周期**
+
+- 过期：`created` 早于 `now - APPROVAL_TTL`（默认 7 天）的 pending `kb_*` 在决议
+  入口懒过期（`status='rejected'`、`decided_by='system'`、`reason='expired'`），
+  `/api/approve` 返回 409；`kb_*` 同样受既有 `cleanup_stale` 清扫。
+- 状态失配：被邀请人/受让人/申请人已是 active 成员、邀请目标已 active、转让发起
+  人已非 active owner、目标用户不存在等，决议时置 `rejected`/`system`/
+  `not_applicable`，`/api/approve` 返回 409；转让中任一步 CAS 未命中整事务回滚。
+- 列表：`GET /api/approvals` 合并「本人发起」（原样）与「待我决议」（仅未过期
+  pending `kb_*`），按 `aid` 去重、`created` 倒序，`limit` 夹取
+  `min(limit if limit > 0 else 50, 200)`，返回 12 列与既有同构。
+- 无主动消息通知：待办靠 `/api/approvals`、`kb_list_my_approvals` 或对话查询获知；
+  过期可重新发起。
+
+**数据表与运维**
+
+- `kb_members` 位于 STATE_DB（SQLite；PG 部署经 `PG_TABLES`/`PG_DDL` 同步，共 23
+  张表），迁移工具 `tools/migrate_db.py` 已登记（`STATE_TABLES` 21 张、`OPTIONAL_TABLES`，
+  旧 SQLite 源缺表不阻断迁移）。
+- 存量库（升级前已存在或被包声明）没有 `kb_members` 行与 owner：仍可按包 RBAC
+  访问、可被申请/审批与由 admin 维护，但不能邀请/转让/移除。运维可在 STATE_DB
+  认领 owner：
+  `INSERT INTO kb_members (kb, username, role, status, invited_by, created, updated) VALUES ('<kb>', '<admin>', 'owner', 'active', '<admin>', <now>, <now>);`
+- 已知边界：领域包包内自包含检索工具不接入 `kb_members`（新共享库未在启用包声明时，
+  成员可读原文但不能被包内检索工具检索）；无「修改成员角色」工具（移除后重新邀请）；
+  无文档级权限；无主动通知。
+
 ## 3. 命令行与脚本化
 
 ### 3.1 建索引
@@ -280,6 +362,10 @@ Invoke-WebRequest "http://127.0.0.1:7100/api/kb/source?kb=hr&doc=%E8%80%83%E5%8B
 | `GET /api/kb/mine` | 401 | 认证模式未登录（开放模式恒 200） |
 | `GET /api/kb/source`（`kind=full` / `kind=raw`） | 401 / 404 | 未登录 / 库未声明或无权限（与普通定位同口径） |
 | `GET /api/kb/source`（`kind=raw`） | 404 | 文档名含路径或 `..`（防穿越，不因 kind 放宽） |
+| 维护端点 `docs` / `import` / `rebuild`（v0.86） | 403 | 非管理员且非该库 active owner/editor（文案「需要管理员或知识库维护权限」） |
+| `GET /api/kb/source` / `GET /api/kb/mine`（v0.86） | 404 / 200 | 已移除成员被成员表否决（包 RBAC 不再放行）；active 成员可读未声明库 |
+| `POST /api/approve`（v0.86，`kb_*`） | 409 | 审批已过期或状态失配（`not_applicable`），审批已置 `rejected` |
+| `GET /api/approvals`（v0.86） | 200 | 合并本人发起与待我决议的非过期 pending `kb_*`（去重、倒序、limit ≤200） |
 
 ## 4. 审计动作
 
@@ -287,7 +373,16 @@ Invoke-WebRequest "http://127.0.0.1:7100/api/kb/source?kb=hr&doc=%E8%80%83%E5%8B
 
 | 动作 | target | detail |
 |---|---|---|
-| 新建知识库 | 库名 | — |
+| 新建知识库 | 库名 | `owner={operator}`（v0.86 起；对话建库同样记录） |
+| 知识库负责人登记失败 | 库名 | `owner={operator}`（管理端点登记 owner 失败时 WARNING + 审计，不回滚目录） |
+| 知识库申请提交 | 库名 | `{username}:{role}` |
+| 知识库邀请发出 | 库名 | `{target}:{role}` |
+| 知识库负责人转让发起 | 库名 | `{actor}->{target}` |
+| 知识库成员加入 | 库名 | `{username}:{role};via=apply` 或 `;via=invite` |
+| 知识库申请驳回 / 知识库邀请拒绝 | 库名 | `{username}:{role}`（随后另有「审批驳回」） |
+| 知识库负责人转让完成 / 转让驳回 | 库名 | `{from}->{to}`（随后另有「审批通过」/「审批驳回」） |
+| 知识库成员移除 | 库名 | 被移除用户名 |
+| 知识库审批失效 | 库名 | `aid={aid};reason={expired\|not_applicable\|member_removed}`（actor=system） |
 | 知识库文档上传 | `库名/文件名` | 字节数 |
 | 知识库文档删除 | `库名/文件名` | — |
 | 重建知识库索引 | 库名 | `N 份文档 / M 块 / Xms` |
@@ -357,6 +452,10 @@ prompt: prompt.md
 | 保存授权后包 `trust=invalid` | 手改 `pack.yaml` 后未重签 | 用控制台改授权（自动重签）或 `tools/sign_pack.py <name>` |
 | `kb.index` 为 `skip` 但业务说要用 | 没有任何**启用**的领域包声明库 | 在「领域包授权」给包加库并启用该包 |
 | `sandbox.kb_deps` fail | 沙箱镜像缺 numpy/fastembed | 按提示重建沙箱镜像（见 `docs/SANDBOX_OPS.md`） |
+| 维护端点返回 403「需要管理员或知识库维护权限」 | 当前用户不是管理员、也不是该库 active owner/editor（或成员已 removed / 库名不对） | 用 `kb_list_members` 核对成员状态；owner/editor 重新上传/重建前先确认登录身份 |
+| 成员被移除后仍以为能读库 | 已 `removed` 的成员行否决包 RBAC（v0.86 起）；但包内自包含检索工具未接入成员表 | `/api/kb/source` 应返回 404；若包内检索仍召回该库内容，属已知边界（共享库勿复用包内检索工具，见 §2.7） |
+| 对话里 `kb_*` 工具提示需登录 / 无权 | 开放模式无身份；或决议人不是对应 owner/受邀人/受让人；或尝试自批 | 认证模式登录后重试；核对待办列表 `kb_list_my_approvals` 与决议人规则（§2.7） |
+| `POST /api/approve` 返回 409「已失效」 | `kb_*` 审批已过期（`expired`）或状态失配（`not_applicable`，如已是成员/owner 已变更） | 查 `GET /api/approvals` 确认状态；需要时重新发起申请/邀请/转让 |
 
 ### 6.3 手工核对
 
@@ -416,3 +515,7 @@ Get-ChildItem kb\hr | Select-Object Name, Length, LastWriteTime
 - [ ] 在「检索预览」选 `user` + 该用户部门，确认授权表结论与该用户实际检索一致
 - [ ] 抽查一份文档的「预览」与「下载」，确认内容与 `kb/<库名>/` 下的原件一致
 - [ ] 审计日志能看到「知识库文档上传 / 重建知识库索引 / 修改包授权」的记录
+- [ ] 用普通用户经对话 `kb_create_library` 建一个共享库，确认其成为 owner，且可在控制台维护文档（上传/删除/导入/重建均 200）
+- [ ] 另一用户 `kb_apply_join` → owner 在 `GET /api/approvals` 或 `kb_list_my_approvals` 看到待办并批准 → `/api/kb/mine` 可见该库、`/api/kb/source` 可取原文；越权用户仍 404
+- [ ] `kb_remove_member` 移除成员后，该用户 `/api/kb/source` 返回 404（即使包 RBAC 放行）；其待决审批被关闭并记「知识库审批失效」
+- [ ] 审计日志能看到 v0.86 新增动作（新建知识库含 `owner=`、知识库成员加入/移除、审批失效等）

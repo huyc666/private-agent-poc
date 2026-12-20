@@ -5,7 +5,9 @@
   2. 领域包授权编辑（knowledge_bases / allowed_roles / allowed_departments
      文本级改写 pack.yaml，保留注释；强制签名模式下自动重签）
   3. 库盘点（文档清单、索引元数据、声明包与授权 —— 只读视图）
-全部写动作记审计；管理端点沿用 _admin_guard（开放模式不可用 / 401 / 403）。
+全部写动作记审计；管理端点沿用 _admin_guard（开放模式不可用 / 401 / 403）；
+v0.86（PLAN 18.2）起文档维护四端点（重建/上传/删除/导入）改用
+webdeps._kb_maintain_guard：admin 或该库 active owner/editor 放行，其余 403。
 """
 import asyncio
 import logging
@@ -14,8 +16,9 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import agent, audit, config, kb_admin
-from server.webdeps import KbCreateRequest, PackScopeRequest, _admin_guard
+from server import agent, audit, config, kb_admin, kb_members
+from server.webdeps import (KbCreateRequest, PackScopeRequest, _admin_guard,
+                            _kb_maintain_guard)
 from tools import build_kb
 
 logger = logging.getLogger(__name__)
@@ -60,14 +63,21 @@ async def admin_create_kb(request: Request, req: KbCreateRequest) -> Any:
     except kb_admin.KbAdminError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     operator, role = _operator(request)
-    _audit(operator, "新建知识库", name, role=role)
+    try:
+        await asyncio.to_thread(kb_members.register_owner, name, operator)
+    except Exception as exc:
+        logger.warning("[kb] 知识库负责人登记失败 %s: %s", name, type(exc).__name__)
+        _audit(operator, "知识库负责人登记失败", name, role=role,
+               detail=f"owner={operator}")
+    else:
+        _audit(operator, "新建知识库", name, role=role, detail=f"owner={operator}")
     return {"ok": True, "name": name, "message": message}
 
 
 @router.post("/api/admin/kb/{name}/rebuild")
 async def admin_rebuild_kb(request: Request, name: str) -> Any:
     """重建知识库索引（阻塞操作放线程池，事件循环不被卡住）。"""
-    if err := _admin_guard(request):
+    if err := _kb_maintain_guard(request, name):
         return err
     name = name.strip().lower()
     try:
@@ -91,7 +101,7 @@ async def admin_rebuild_kb(request: Request, name: str) -> Any:
 @router.post("/api/admin/kb/{name}/docs")
 async def admin_upload_kb_doc(request: Request, name: str, doc: str = "") -> Any:
     """上传文档到知识库（raw body，非 multipart）并自动重建索引。"""
-    if err := _admin_guard(request):
+    if err := _kb_maintain_guard(request, name):
         return err
     name = name.strip().lower()
     raw_len = request.headers.get("content-length")
@@ -135,7 +145,7 @@ async def admin_upload_kb_doc(request: Request, name: str, doc: str = "") -> Any
 @router.delete("/api/admin/kb/{name}/docs/{doc:path}")
 async def admin_delete_kb_doc(request: Request, name: str, doc: str) -> Any:
     """删除知识库文档并自动重建索引。"""
-    if err := _admin_guard(request):
+    if err := _kb_maintain_guard(request, name):
         return err
     name = name.strip().lower()
     try:
@@ -205,7 +215,7 @@ async def admin_kb_chunks(request: Request, name: str, doc: str = "",
 @router.post("/api/admin/kb/{name}/import")
 async def admin_import_kb_zip(request: Request, name: str, overwrite: int = 0) -> Any:
     """ZIP 批量导入（raw body）：解包校验后逐个写盘，再统一重建一次索引。"""
-    if err := _admin_guard(request):
+    if err := _kb_maintain_guard(request, name):
         return err
     name = name.strip().lower()
     limit = kb_admin.MAX_IMPORT_BYTES

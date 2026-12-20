@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from server import approval, approval_worker, audit
+from server import approval, approval_worker, audit, kb_collab
 from server.webdeps import ApproveRequest, _acl_identity
 
 logger = logging.getLogger(__name__)
@@ -18,12 +18,28 @@ router = APIRouter()
 async def approval_list(request: Request, limit: int = 50) -> dict:
     """最近审批记录（审计）：工具、参数摘要、状态（pending/approved/rejected/
     expired/abandoned，abandoned = 已批准但执行丢失，见 approval.mark_abandoned）。
-    user 角色只看自己创建的；approver/admin 看全部。"""
+    user 角色看自己创建的（全部状态）+ 待自己决议的共享知识库审批（v0.86）；
+    approver/admin 看全部。"""
     ident = _acl_identity(request)
-    uid = ident["username"] if ident and ident["role"] == "user" else ""
     # limit<=0 回退默认（全项目评审问题3：SQLite LIMIT 负数 = 全量返回，防绕过 200 条上限）
-    return {"approvals": approval.list_recent(
-        limit=min(limit if limit > 0 else 50, 200), user_id=uid)}
+    lim = min(limit if limit > 0 else 50, 200)
+    if ident and ident.get("role") == "user":
+        uid = ident.get("username", "")
+        own = approval.list_recent(limit=lim, user_id=uid)
+        decidable = kb_collab.list_decidable_for(uid, lim)
+        merged: list[dict] = []
+        seen: set = set()
+        for row in own:
+            if row.get("aid") not in seen:
+                seen.add(row.get("aid"))
+                merged.append(row)
+        for row in decidable:
+            if row.get("aid") not in seen:
+                seen.add(row.get("aid"))
+                merged.append(row)
+        merged.sort(key=lambda r: r.get("created") or 0, reverse=True)
+        return {"approvals": merged[:lim]}
+    return {"approvals": approval.list_recent(limit=lim, user_id="")}
 
 
 @router.post("/api/approve")
@@ -36,9 +52,12 @@ async def approve(req: ApproveRequest, request: Request) -> Any:
     u = request.state.user or {"username": "", "role": "admin"}  # 开放模式：任何人可决议（旧行为）
     result = approval.resolve(req.approval_id, req.approve, u["username"], u["role"])
     if result == "ok":
-        audit.log(u["username"], u["role"],
-                  "审批通过" if req.approve else "审批驳回",
-                  target=req.approval_id)
+        try:
+            audit.log(u["username"], u["role"],
+                      "审批通过" if req.approve else "审批驳回",
+                      target=req.approval_id)
+        except Exception as exc:
+            logger.warning("[approval] 审计写入失败: %s", type(exc).__name__)
         if req.approve:
             # v0.35.0：唤醒后台 worker 认领并 resume 中断现场。不在此协程里
             # 直接 resume——HTTP 请求不该承担长任务（工具可能跑满 120 秒）。
@@ -46,6 +65,8 @@ async def approve(req: ApproveRequest, request: Request) -> Any:
         return {"ok": True}
     if result == "forbidden":
         return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
+    if result == "not_applicable":
+        return JSONResponse({"ok": False, "error": "not_applicable"}, status_code=409)
     return {"ok": False, "error": "not_found_or_decided"}
 
 
