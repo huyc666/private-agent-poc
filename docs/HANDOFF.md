@@ -4,16 +4,25 @@
 
 ## 1. 现状
 
-- 版本：**v0.85**（2026-12-20），知识库增量索引（PLAN P18.1，spec `docs/specs/18.1-kb-incremental-index.md`，手册 `docs/KB_GUIDE.md` / `docs/FDE_TROUBLESHOOTING.md` §2.5）。上一版 v0.84 为调度失败外发告警（PLAN P17.3，spec `docs/specs/17.3-scheduler-alerts.md`，手册 `docs/SCHEDULER_OPS.md` §6.1）。
-  v0.77–v0.85 的公开平台能力与通用文档已同步到公开基线；不含内部业务领域包、取数连接器及相关内部测试与文档。
-- 分支：`master`（公开基线）已在本地完成 v0.77–v0.85 同步提交，**尚未推送**；`origin/master` 仍为 v0.76（`8bcb3c0`）。是否推送由用户决定。
+- 版本：**v0.86**（2026-12-20），共享知识库协作流（PLAN P18.2，spec `docs/specs/18.2-kb-sharing.md`，手册 `docs/KB_GUIDE.md` §2.7）。上一版 v0.85 为知识库增量索引（PLAN P18.1，spec `docs/specs/18.1-kb-incremental-index.md`，手册 `docs/KB_GUIDE.md` / `docs/FDE_TROUBLESHOOTING.md` §2.5）。
+  v0.77–v0.86 的公开平台能力与通用文档已同步到公开基线；不含内部业务领域包、取数连接器及相关内部测试与文档。
+- 分支：`master`（公开基线）已在本地完成 v0.77–v0.86 同步提交，**尚未推送**；`origin/master` 仍为 v0.76（`8bcb3c0`）。是否推送由用户决定。
 - 公开基线原则：`master` 只含平台能力、通用技能与公开文档，内部业务领域包、连接器与取数工具一律不进入。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
 - 换行：`.gitattributes` 为 `* text=auto eol=lf`，仓库本地 `core.autocrlf=false`。
 - 推送网络：只用直连（仓库级 `http.proxy`/`https.proxy` 已置空）；直连不可达时暂停推送等恢复，不用代理绕行、不改走 SSH。
 - 镜像：`poc-sandbox:latest` = `sha256:e505443e5950`，`poc-sandbox:v074` 保留作回滚基线。
 
-## 2. 已同步：v0.77–v0.85
+## 2. 已同步：v0.77–v0.86
+
+### v0.86（P18.2 共享知识库协作流）
+
+- 数据层（`server/kb_members.py`）：STATE_DB 新表 `kb_members(kb, username, role, status, invited_by, created, updated)`，PK `(kb, username)`；库内角色 `owner`/`editor`/`viewer`，状态 `active`/`removed`；建库即写入 active owner。表登记 `server/db.py` `PG_TABLES`（**23** 张）/`PG_DDL`、`tools/migrate_db.py` `STATE_TABLES`（**21** 张）+`OPTIONAL_TABLES`（旧 SQLite 源缺表不阻断迁移，不列入 `TRANSIENT_TABLES`）；`doc_fingerprints` 仍只存 `kb.db`。
+- 对话工具（`server/tools_kb_collab.py`）：新增 9 个内置工具 `kb_list_libraries`、`kb_create_library`、`kb_apply_join`、`kb_invite_member`、`kb_list_members`、`kb_remove_member`、`kb_transfer_owner`、`kb_list_my_approvals`、`kb_decide_request`；入 `BUILTIN_TOOLS`/`builtin_langchain_tools` 与编排名单 `server/orchestration/constants.py` `FORBIDDEN_TOOL_NAMES`；身份取 `usage.current_identity`，开放/匿名拒绝。
+- 审批分流（`server/approval.py` `create_direct_approval`）：`resume_state='direct'`，不落后台恢复队列；`kb_join_request` 决议人 = 库 active owner ∪ 全局 admin/approver（≠申请人；库 owner 即使全局角色为 `user` 也可批），`kb_invite` 仅被邀请人、`kb_owner_transfer` 仅受让人；全部 `kb_*` 禁止自批与空用户名；批准与成员生效（`activate`/`transfer_ownership` CAS）同一事务，`rowcount` 异常回滚；非 `kb_*` 审批路径不变。
+- 授权与维护守卫：`server/kb_access.py` `kb_allowed(..., username=None)` 四态——成员 `active` 放行、`removed` 否决（优先于包 RBAC）、无成员行回退既有包声明 RBAC、查询异常 fail-closed；`/api/kb/source`、`/api/kb/mine`/`visible_libraries` 同口径；`/api/admin/kb/{name}` 的 rebuild/上传/删除/导入四端点改由 `_kb_maintain_guard`（admin 或 active owner/editor，其余 403「需要管理员或知识库维护权限」）。
+- 审批列表与语义审计：`GET /api/approvals` 在本人发起分支之外合并「待我决议」非过期 pending `kb_*`（`list_decidable_for`/`list_my_pending` 复用 `allowed_to_decide`；按 aid 去重、`created` 倒序、共用 `min(limit if limit > 0 else 50, 200)`、12 列同构）；`POST /api/approve` 仅新增 `not_applicable`→409；过期懒过期 `expired`、状态失配 `not_applicable`（`decided_by='system'`）；锁外 best-effort 语义审计（新建/申请/邀请/加入/驳回/移除/失效等），工具错误脱敏不回显路径与异常原文。
+- 测试/文档：`tests/test_kb_sharing_v086.py` 64 例（18 个 AC 共 61 例 + 3 守护）；`tests/test_workflow_drafting.py` 编排名单守护同步、`tests/test_scheduler_alert_v084.py`/`tests/test_state_db_postgres.py` 计数断言 22→23；`docs/KB_GUIDE.md` 增 §2.7 协作流、错误码、审计动作与排障条目；`docs/PLAN.md` 18.2 ✅、`README.md` v0.86；spec 18.2 v3.1（`docs/specs/18.2-kb-sharing.md`）与四轮 spec 评审、两轮代码评审报告。公开基线全量结果见 §3。
 
 ### v0.85（P18.1 知识库增量索引）
 
@@ -81,15 +90,16 @@
 ### 同批同步的规划与评审文档
 
 - `docs/reviews/production-readiness-*.md`（P11 六域报告 + 总评级）、`docs/reviews/kb-maturity-evaluation-2026-12-18.md`。
-- P17 调度失败告警三档立项与交付记录（17.1–17.3）；P18 知识库成熟度整改立项（18.1 已交付 v0.85；18.2–18.4 未开工）。
-- `docs/specs/17.1-scheduler-failure-diagnostics.md`、`docs/specs/17.2-scheduler-admin-view.md`、`docs/specs/17.3-scheduler-alerts.md`、`docs/specs/18.1-kb-incremental-index.md`；`.trae/skills/spec-first/SKILL.md` 通用治理补充。
+- P17 调度失败告警三档立项与交付记录（17.1–17.3）；P18 知识库成熟度整改立项（18.1 已交付 v0.85、18.2 已交付 v0.86；18.3–18.4 未开工）。
+- `docs/specs/17.1-scheduler-failure-diagnostics.md`、`docs/specs/17.2-scheduler-admin-view.md`、`docs/specs/17.3-scheduler-alerts.md`、`docs/specs/18.1-kb-incremental-index.md`、`docs/specs/18.2-kb-sharing.md`；`.trae/skills/spec-first/SKILL.md` 通用治理补充。
 - 18.1 评审报告：`docs/reviews/2026-12-19-plan-18.1-spec-review.md`、`docs/reviews/2026-12-19-plan-18.1-spec-review-round2.md`、`docs/reviews/2026-12-20-plan-18.1-code-review.md`。
+- 18.2 评审报告：`docs/reviews/2026-12-20-plan-18.2-spec-review.md`、`-round2.md`、`-round3.md`、`-round4.md`、`docs/reviews/2026-12-20-plan-18.2-code-review.md`。
 
 ## 3. 验证
 
-- 全量回归（公开基线工作树，`.venv\Scripts\python.exe -m pytest -q`，独立本地临时目录）：整轮 `2 failed, 2078 passed, 34 skipped, 7 warnings in 707.00s`；两例失败均为已知 Windows 环境性抖动（MCP stdio 子进程 `[WinError 5]`、并发 `os.replace` 偶发 `[WinError 5]`），分别隔离复跑 `1 passed`（沙箱外 12.84s / 5.95s），合计有效 **2080 passed / 34 skipped**，0 failed，高于 v0.84 基线 2039 / 34。
-- `tests/test_kb_incremental_v085.py` 定向：41 passed；`tests/test_kb_admin_v079.py` 按 Q5 更新后通过；`tests/test_ops_manuals_v077.py` 定向：9 passed。
-- `PG_TABLES` 计数三处一致：`server/db.py` 22、`tools/migrate_db.py` STATE/OPTIONAL 表登记、`tests/test_state_db_postgres.py` 断言 22；`doc_fingerprints` 未登记进 PG 表。
+- 全量回归（公开基线工作树，`.venv\Scripts\python.exe -m pytest -q`，独立本地临时目录置于工作区所在盘）：整轮 `10 failed, 2143 passed, 34 skipped, 7 warnings in 655.10s (0:10:55)`；10 例失败均为已知 Windows 环境性抖动（9 例 SQLite `attempt to write a readonly database` 位于 `server/auth/users.py:47` 写入 `api_users`，1 例 `tests/test_scheduler_alert_v084.py::test_ac8_fast_thread_completion_no_leak` 断言 `11 == 12` 的 webhook 回调时序），逐例隔离复跑全部通过（其中 `test_session_acl.py::test_ac1_chat_race_window_admin_global_view_allowed`、`test_session_lifecycle.py::test_ac5_legacy_session_backfill` 首轮隔离仍偶发失败，随后同批复跑 `2 passed` 且各自连续 5/5 通过），合计有效 **2153 passed / 34 skipped**，0 failed，高于 v0.85 基线 2080 / 34。
+- `tests/test_kb_sharing_v086.py` 等 P18.2 专项：整轮 246 passed（另 1 例 `test_ac11_concurrent_decide_single_winner` 环境性抖动，隔离复跑 10/10 通过）；GUARD 套件（`test_kb_scope_v081.py`、`test_kb_citation.py`、`test_sso_identity_consistency.py`、`test_kb_incremental_v085.py`、`test_state_db_postgres.py`、`test_scheduler_alert_v084.py`、`test_workflow_drafting.py`）定向：249 passed / 9 skipped（105.33s）。
+- 表结构计数三处一致：`server/db.py` `PG_TABLES` 23（v0.86 增 `kb_members`）、`tools/migrate_db.py` `STATE_TABLES` 21 且 `OPTIONAL_TABLES` 追加 `kb_members`、`tests/test_state_db_postgres.py` 断言 23；`doc_fingerprints` 仍仅存 `kb.db`，未登记进 `PG_TABLES`/`STATE_TABLES`；`_assert_table_coverage()` 通过、`PG_DDL` 无 `?` 占位。
 - 公开工作树扫描：内部业务领域包、连接器、取数工具、内部测试/文档均不存在；公开文档已按公开基线口径核对。
 
 ## 4. 待办
@@ -97,7 +107,7 @@
 - 本轮只做本地提交，**不推送**；由用户决定推送 master 的时机与网络条件（只用直连）。
 - P11 汇总的 **B 类证据**仍未完成：PG 两节点故障演练、滚动升级/回滚证据、备份恢复演练、全量离线回归 + 沙箱出网封锁重放。
 - P17 调度失败告警三档已全部交付并关闭；上线前置条件 2「调度失败告警通道验证并文档化」可在 B 类演练中一并留证关闭。
-- **P18 知识库成熟度整改**（2026-12-18 立项，PLAN 序号 70–73）：18.1 增量索引已交付（v0.85）；18.2 共享知识库协作流 → 18.3 Rerank → 18.4 索引 PG 双后端与容量基线待开展。
+- **P18 知识库成熟度整改**（2026-12-18 立项，PLAN 序号 70–73）：18.1 增量索引（v0.85）与 18.2 共享知识库协作流（v0.86）已交付；18.3 Rerank → 18.4 索引 PG 双后端与容量基线待开展。
 - 依赖跟踪：`fastmcp 4.x`（等 mcp 2.x 生态）、`langfuse 5.x`、`orjson` 上游修复版；上游一有修复就重跑 `tools/lock_deps.py` + 全量回归。
 - 镜像侧：`python:3.12-slim` 仍有 49 条无修复 HIGH（util-linux / sqlite / ncurses / perl-base），等 Debian 补丁后重建基础镜像并重跑 `image_scan.py`。
 - `pgsty/minio` 为**长期采用**（2026-12-17 决定，不回切官方）；上游 tag 内容变化由 `pin_images.py --check` 的摘要比对暴露，升级须显式 `--write`。
@@ -105,9 +115,19 @@
 ## 5. 关键文件
 
 ```text
+server/kb_members.py                           v0.86 成员数据层（kb_members 表与 CAS 成员操作）
+server/kb_collab.py                            v0.86 协作流核心（建库/邀请/申请/决议/审批分流）
+server/tools_kb_collab.py                      v0.86 9 个 kb_* 对话工具
+tests/test_kb_sharing_v086.py                  v0.86 协作用例（64）
+docs/specs/18.2-kb-sharing.md                  v0.86 spec（v3.1）
+docs/reviews/2026-12-20-plan-18.2-spec-review.md
+docs/reviews/2026-12-20-plan-18.2-spec-review-round2.md
+docs/reviews/2026-12-20-plan-18.2-spec-review-round3.md
+docs/reviews/2026-12-20-plan-18.2-spec-review-round4.md
+docs/reviews/2026-12-20-plan-18.2-code-review.md
 tools/build_kb.py                              v0.85 增量索引/指纹/跨进程锁
 server/kb_admin.py                             v0.79–v0.85 管理面、可见性/授权模拟、kb.lock 锁忙映射
-tools/migrate_db.py                            STATE_TABLES/OPTIONAL_TABLES 加告警状态表
+tools/migrate_db.py                            STATE_TABLES 21 / OPTIONAL_TABLES（workflow_scheduler_alerts、kb_members）
 tests/test_kb_incremental_v085.py              v0.85 增量索引用例（41）
 docs/specs/18.1-kb-incremental-index.md        v0.85 spec（v2.1）
 docs/reviews/2026-12-19-plan-18.1-spec-review.md
@@ -115,7 +135,7 @@ docs/reviews/2026-12-19-plan-18.1-spec-review-round2.md
 docs/reviews/2026-12-20-plan-18.1-code-review.md
 server/scheduler_alerts.py                     v0.84 调度失败外发告警（新模块）
 server/schedulers/claims.py                    v0.83/v0.84 失败审计、告警钩子与孤儿清扫
-server/db.py                                   PG_TABLES 22 张（+workflow_scheduler_alerts）
+server/db.py                                   PG_TABLES 23 张（+workflow_scheduler_alerts/kb_members）
 tests/test_scheduler_alert_v084.py             v0.84 告警用例（42）
 docs/specs/17.3-scheduler-alerts.md            v0.84 spec（v3.1）
 docs/specs/17.1-scheduler-failure-diagnostics.md
@@ -129,7 +149,7 @@ server/routes/kb_admin.py                      v0.79–v0.81 知识库管理端�
 server/routes/kb.py                            v0.81 kb_source 增 kind=full/raw + GET /api/kb/mine
 server/preflight.py                            _check_kb_index（第 42 项 kb.index）
 web/console.html / web/assets/console/main.js v0.79–v0.83 知识库/调度页签与控制台视图
-docs/KB_GUIDE.md                               v0.79–v0.85 知识库运维手册
+docs/KB_GUIDE.md                               v0.79–v0.86 知识库运维手册
 tests/test_kb_admin_v079.py                    v0.79 知识库管理面用例（21，v0.85 Q5 更新）
 tests/test_kb_diag_v080.py                     v0.80 检索预览/分块/导入用例（17）
 tests/test_kb_scope_v081.py                    v0.81 可见性/授权模拟/预览下载用例（18）
@@ -160,9 +180,10 @@ Get-NetTCPConnection -LocalPort 7100 -State Listen
 ## 7. 续接提示
 
 ```text
-先读 docs/HANDOFF.md。master 公开基线已同步到 v0.85：
-知识库增量索引（doc_fingerprints 指纹、增量/回退/空索引/向量降级、
-kb.lock 跨进程锁，PLAN P18.1），以及调度失败外发告警（v0.84）、
+先读 docs/HANDOFF.md。master 公开基线已同步到 v0.86：
+共享知识库协作流（kb_members 数据层、9 个 kb_* 对话工具、
+create_direct_approval 审批分流、kb_allowed 四态授权、审批列表合并，
+PLAN P18.2），以及知识库增量索引（v0.85）、调度失败外发告警（v0.84）、
 调度管理页签与失败审计、知识库管理/诊断/可见性授权模拟、
 C 类裁决关闭、四本运维手册。
 本轮只做本地提交，尚未推送；由用户决定推送时机。
