@@ -21,7 +21,13 @@
 # 与沙箱共用一个 internal 网络，去掉 ports 映射，仅保留出网封锁。
 services:
   sandbox:
-    build: ../sandbox
+    build:
+      context: ../sandbox
+      args:
+        # 构建期预置的模型；SANDBOX_RERANK_MODEL 设为空串可跳过精排模型预下载
+        SANDBOX_EMBED_MODEL: "${SANDBOX_EMBED_MODEL:-BAAI/bge-small-zh-v1.5}"
+        SANDBOX_RERANK_MODEL: "${SANDBOX_RERANK_MODEL:-BAAI/bge-reranker-v2-m3-int8}"
+        SANDBOX_HF_ENDPOINT: "${SANDBOX_HF_ENDPOINT:-https://hf-mirror.com}"
     image: poc-sandbox:latest
     container_name: poc-sandbox
     restart: unless-stopped
@@ -30,21 +36,23 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=64m
-    cap_drop: [ALL]
+    cap_drop:
+      - ALL
     cap_add:
       - NET_ADMIN   # 仅用于 entrypoint.sh 的出网封锁规则（子进程无该能力）
       - SETUID      # 供 entrypoint.sh 降权到 sandbox 用户（no-new-privileges 仍禁止提权）
       - SETGID
     security_opt:
       - no-new-privileges:true
-    mem_limit: 256m
-    cpus: 0.5
+    # v0.87（P18.3）：精排模型常驻内存，256m 不足；隔离强度相对 v0.86 有实质放宽，
+    # 已在 docs/SANDBOX_OPS.md 明示（只读根文件系统/cap_drop/no-new-privileges/tmpfs/出网 DROP 均保留）。
+    mem_limit: 2g
+    cpus: 1.0
     pids_limit: 64
     environment:
       SANDBOX_RUN_TIMEOUT: "15"
       SANDBOX_TOOLS_DIR: /tools
       SANDBOX_PACKS_DIR: /packs
-      SANDBOX_HELPER_DIR: /app
       KB_COMMON_DIR: /kb/common
       KB_HR_DIR: /kb/hr
       KB_FINANCE_DIR: /kb/finance
@@ -55,6 +63,17 @@ services:
       # 兼容存量未鉴权部署需显式设 SANDBOX_OPEN_MODE=true
       SANDBOX_AUTH_TOKEN: "${SANDBOX_AUTH_TOKEN:-}"
       SANDBOX_OPEN_MODE: "${SANDBOX_OPEN_MODE:-false}"
+      # ---- 精排（v0.87，PLAN P18.3）：默认关闭；开启后容器内 127.0.0.1:9002 ----
+      # 注意：9002 只在容器 loopback 监听，**不发布宿主端口**；宿主经 SANDBOX_URL 代理。
+      RERANK_ENABLED: "${RERANK_ENABLED:-0}"
+      RERANK_MODEL: "${RERANK_MODEL:-BAAI/bge-reranker-v2-m3-int8}"
+      RERANK_CACHE_DIR: "${RERANK_CACHE_DIR:-}"
+      RERANK_CANDIDATES: "${RERANK_CANDIDATES:-5}"
+      RERANK_TIMEOUT: "${RERANK_TIMEOUT:-15.0}"
+      RERANK_PROBE_TIMEOUT: "${RERANK_PROBE_TIMEOUT:-1.0}"
+      RERANK_SERVICE_HOST: "${RERANK_SERVICE_HOST:-127.0.0.1}"
+      RERANK_SERVICE_PORT: "${RERANK_SERVICE_PORT:-9002}"
+      RERANK_SERVICE_URL: "${RERANK_SERVICE_URL:-}"
     volumes:
       # 已审批的自定义工具以只读卷挂入沙箱，/run_tool 端点在隔离子进程中执行它们
       - ../custom_tools:/tools:ro
@@ -64,3 +83,5 @@ services:
       - ../kb:/kb:ro
       # 生成工具共享的安全公式求值器；G4 以源码直传试跑时也能导入
       - ../server/formula_eval.py:/app/formula_eval.py:ro
+      # 精排共享纯函数：与 server/kb_rerank.py 是同一文件（禁止双份拷贝）
+      - ../server/kb_rerank.py:/app/kb_rerank.py:ro

@@ -4,16 +4,26 @@
 
 ## 1. 现状
 
-- 版本：**v0.86**（2026-12-20），共享知识库协作流（PLAN P18.2，spec `docs/specs/18.2-kb-sharing.md`，手册 `docs/KB_GUIDE.md` §2.7）。上一版 v0.85 为知识库增量索引（PLAN P18.1，spec `docs/specs/18.1-kb-incremental-index.md`，手册 `docs/KB_GUIDE.md` / `docs/FDE_TROUBLESHOOTING.md` §2.5）。
-  v0.77–v0.86 的公开平台能力与通用文档已同步到公开基线；不含内部业务领域包、取数连接器及相关内部测试与文档。
-- 分支：`master`（公开基线）已在本地完成 v0.77–v0.86 同步提交，**尚未推送**；`origin/master` 仍为 v0.76（`8bcb3c0`）。是否推送由用户决定。
+- 版本：**v0.87**（2026-12-22），Rerank 精排接入（PLAN P18.3，spec `docs/specs/18.3-rerank.md` v17，手册 `docs/KB_GUIDE.md` §5.1 / `docs/SANDBOX_OPS.md` §2.1）。上一版 v0.86 为共享知识库协作流（PLAN P18.2，spec `docs/specs/18.2-kb-sharing.md`）。
+  v0.77–v0.87 的公开平台能力与通用文档已同步到公开基线；不含内部业务领域包、取数连接器及相关内部测试与文档。
+- 分支：`master`（公开基线）已推送至 v0.86（`ac5ddd8`）；v0.87 同步本轮在 `master` 上完成本地提交后直连推送（仅直连，不走代理/SSH）。
 - 公开基线原则：`master` 只含平台能力、通用技能与公开文档，内部业务领域包、连接器与取数工具一律不进入。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
 - 换行：`.gitattributes` 为 `* text=auto eol=lf`，仓库本地 `core.autocrlf=false`。
 - 推送网络：只用直连（仓库级 `http.proxy`/`https.proxy` 已置空）；直连不可达时暂停推送等恢复，不用代理绕行、不改走 SSH。
 - 镜像：`poc-sandbox:latest` = `sha256:e505443e5950`，`poc-sandbox:v074` 保留作回滚基线。
 
-## 2. 已同步：v0.77–v0.86
+## 2. 已同步：v0.77–v0.87
+
+### v0.87（P18.3 Rerank 精排接入）
+
+- 共享纯函数（`server/kb_rerank.py`）：9 个 `RERANK_*` 键运行期读 env（`RERANK_ENABLED` 默认关、`RERANK_MODEL`、`RERANK_CACHE_DIR`、`RERANK_CANDIDATES` 5、`RERANK_TIMEOUT` 15.0、`RERANK_PROBE_TIMEOUT` 1.0、`RERANK_SERVICE_HOST` 仅 loopback、`RERANK_SERVICE_PORT` 9002、`RERANK_SERVICE_URL` 空则推导）；`rerank()` 按 `(-score, baseline_index)` 稳定排序、`round(score, 6)`。
+- 宿主薄客户端（`server/kb_rerank_client.py`）：经 `SANDBOX_URL` + `X-Sandbox-Token` 代理先 `GET /rerank/health` 再 `POST /rerank`；7 个错误码（`service_unavailable`/`probe_failed`/`timeout`/`model_unavailable`/`inference_error`/`invalid_response`/`invalid_score`），每进程每码 WARNING 一次，单调 deadline、无重试、无部分排序。
+- `search_preview`：在 `conn.close()` 前装配 `rowid → content`（送完整 chunk，非 snippet）；返回顶层新增 `reranked`/`rerank_error`，条目新增`rrf_rank`/`rerank_score`。3 个包内检索工具复用同一契约（`_rerank_hits`），失败退化原序。
+- 沙箱常驻服务（`sandbox/rerank_server.py` + `sandbox/rerank_probe.py`）：单线程 stdlib `HTTPServer` 监听 `127.0.0.1:9002`，四态 health（disabled 200 / loading 503 / model_missing 503 `model_unavailable` / ready 200）；唯一 `TextCrossEncoder` 构造点（`local_files_only=True`、`lazy_load=False`、`threads=1`）；entrypoint 在 iptables 后 `env -u` 三键无条件起服务并循环探活（rc=1 每 1s 最多 30 次）；`sandbox/server.py` 新增 `TRUSTED_HELPER_DIR` 常量、`/run_tool` 拒绝调用方覆盖三键、`/rerank/health` 与 `/rerank` 代理（1 MiB 上限，读超时 504 / 连接失败 503 / 其它 502）。
+- AST 白名单扩容（`server/custom_tools.py`）：`sqlite3`/`sys`/`numpy`/`fastembed`/`kb_rerank`/`__future__` 入白名单，加 ImportFrom/asname/作用域细则，`vars`/`globals`/`locals` 与常见 dunder 属性拒绝，`make_local_tool` 加载期注入 `server/`。
+- 部署：compose `build.args` 三 ARG（`SANDBOX_RERANK_MODEL` 非空默认，构建期预热失败只 WARNING）、`mem_limit: 2g`/`cpus: 1.0`/`pids_limit: 64`、只读挂载 `../server/kb_rerank.py:/app/kb_rerank.py:ro`、不发布 9002；`.env.example` 9 键；`server/preflight.py` 仅更新 `sandbox.kb_deps` 提示（仍 42 项）。
+- 质量与测试：`tools/bench_kb_rerank.py --offline --json`（baseline hit@3 0.75 / mrr@5 0.4375，精排后 1.0 / 0.5，两次输出逐字节一致）；`tests/test_kb_rerank.py` 52 例；3 个 KB 包重签（部署方须配同一 `PACK_SIGNING_KEY`）。容器级实测仅开发机数据（`docs/reviews/2026-12-22-plan-18.3-rerank-container-evidence.md`），**不作生产验收证据**。开发机实测发现原默认 20 候选 / 5.0s 超时在 1 CPU 下必然退化，已改为 5 候选 / 15.0s（spec v17 §8.16）。
 
 ### v0.86（P18.2 共享知识库协作流）
 
@@ -90,13 +100,15 @@
 ### 同批同步的规划与评审文档
 
 - `docs/reviews/production-readiness-*.md`（P11 六域报告 + 总评级）、`docs/reviews/kb-maturity-evaluation-2026-12-18.md`。
-- P17 调度失败告警三档立项与交付记录（17.1–17.3）；P18 知识库成熟度整改立项（18.1 已交付 v0.85、18.2 已交付 v0.86；18.3–18.4 未开工）。
+- P17 调度失败告警三档立项与交付记录（17.1–17.3）；P18 知识库成熟度整改立项（18.1 已交付 v0.85、18.2 已交付 v0.86、18.3 已交付 v0.87；18.4 未开工）。
 - `docs/specs/17.1-scheduler-failure-diagnostics.md`、`docs/specs/17.2-scheduler-admin-view.md`、`docs/specs/17.3-scheduler-alerts.md`、`docs/specs/18.1-kb-incremental-index.md`、`docs/specs/18.2-kb-sharing.md`；`.trae/skills/spec-first/SKILL.md` 通用治理补充。
 - 18.1 评审报告：`docs/reviews/2026-12-19-plan-18.1-spec-review.md`、`docs/reviews/2026-12-19-plan-18.1-spec-review-round2.md`、`docs/reviews/2026-12-20-plan-18.1-code-review.md`。
 - 18.2 评审报告：`docs/reviews/2026-12-20-plan-18.2-spec-review.md`、`-round2.md`、`-round3.md`、`-round4.md`、`docs/reviews/2026-12-20-plan-18.2-code-review.md`。
+- 18.3 评审报告：`docs/reviews/2026-12-20-plan-18.3-spec-review.md` 与 `-round2`…`-round12`、`docs/reviews/2026-12-22-plan-18.3-code-review.md`/`-round2`/`-round3`、`docs/reviews/2026-12-20-plan-18.3-rerank-quality.md`、`docs/reviews/2026-12-22-plan-18.3-rerank-container-evidence.md`。
 
 ## 3. 验证
 
+- v0.87 平台改动（公开基线工作树）：`tests/test_kb_rerank.py` 52 例全通过；定向回归 `test_kb_rerank` / `test_tool_import_guard` / `test_sandbox_server` / `test_pack_migration` / `test_kb_admin_v079` / `test_kb_citation` / `test_kb_ingestion` / `test_kb_permissions` / `test_deploy_config` 通过。全量基线仍以 v0.86 公开基线记录为准（v0.87 在开发分支全量 2606 passed / 33 skipped）。
 - 全量回归（公开基线工作树，`.venv\Scripts\python.exe -m pytest -q`，独立本地临时目录置于工作区所在盘）：整轮 `10 failed, 2143 passed, 34 skipped, 7 warnings in 655.10s (0:10:55)`；10 例失败均为已知 Windows 环境性抖动（9 例 SQLite `attempt to write a readonly database` 位于 `server/auth/users.py:47` 写入 `api_users`，1 例 `tests/test_scheduler_alert_v084.py::test_ac8_fast_thread_completion_no_leak` 断言 `11 == 12` 的 webhook 回调时序），逐例隔离复跑全部通过（其中 `test_session_acl.py::test_ac1_chat_race_window_admin_global_view_allowed`、`test_session_lifecycle.py::test_ac5_legacy_session_backfill` 首轮隔离仍偶发失败，随后同批复跑 `2 passed` 且各自连续 5/5 通过），合计有效 **2153 passed / 34 skipped**，0 failed，高于 v0.85 基线 2080 / 34。
 - `tests/test_kb_sharing_v086.py` 等 P18.2 专项：整轮 246 passed（另 1 例 `test_ac11_concurrent_decide_single_winner` 环境性抖动，隔离复跑 10/10 通过）；GUARD 套件（`test_kb_scope_v081.py`、`test_kb_citation.py`、`test_sso_identity_consistency.py`、`test_kb_incremental_v085.py`、`test_state_db_postgres.py`、`test_scheduler_alert_v084.py`、`test_workflow_drafting.py`）定向：249 passed / 9 skipped（105.33s）。
 - 表结构计数三处一致：`server/db.py` `PG_TABLES` 23（v0.86 增 `kb_members`）、`tools/migrate_db.py` `STATE_TABLES` 21 且 `OPTIONAL_TABLES` 追加 `kb_members`、`tests/test_state_db_postgres.py` 断言 23；`doc_fingerprints` 仍仅存 `kb.db`，未登记进 `PG_TABLES`/`STATE_TABLES`；`_assert_table_coverage()` 通过、`PG_DDL` 无 `?` 占位。
@@ -104,10 +116,10 @@
 
 ## 4. 待办
 
-- 本轮只做本地提交，**不推送**；由用户决定推送 master 的时机与网络条件（只用直连）。
+- v0.87 同步提交在 `master` 上完成后直连推送；若直连不可达则暂停，不用代理与 SSH。
 - P11 汇总的 **B 类证据**仍未完成：PG 两节点故障演练、滚动升级/回滚证据、备份恢复演练、全量离线回归 + 沙箱出网封锁重放。
 - P17 调度失败告警三档已全部交付并关闭；上线前置条件 2「调度失败告警通道验证并文档化」可在 B 类演练中一并留证关闭。
-- **P18 知识库成熟度整改**（2026-12-18 立项，PLAN 序号 70–73）：18.1 增量索引（v0.85）与 18.2 共享知识库协作流（v0.86）已交付；18.3 Rerank → 18.4 索引 PG 双后端与容量基线待开展。
+- **P18 知识库成熟度整改**（2026-12-18 立项，PLAN 序号 70–73）：18.1 增量索引（v0.85）、18.2 共享知识库协作流（v0.86）与 18.3 Rerank 精排（v0.87）已交付；18.4 索引 PG 双后端与容量基线待开展。
 - 依赖跟踪：`fastmcp 4.x`（等 mcp 2.x 生态）、`langfuse 5.x`、`orjson` 上游修复版；上游一有修复就重跑 `tools/lock_deps.py` + 全量回归。
 - 镜像侧：`python:3.12-slim` 仍有 49 条无修复 HIGH（util-linux / sqlite / ncurses / perl-base），等 Debian 补丁后重建基础镜像并重跑 `image_scan.py`。
 - `pgsty/minio` 为**长期采用**（2026-12-17 决定，不回切官方）；上游 tag 内容变化由 `pin_images.py --check` 的摘要比对暴露，升级须显式 `--write`。
@@ -115,6 +127,13 @@
 ## 5. 关键文件
 
 ```text
+server/kb_rerank.py                            v0.87 精排共享纯函数（9 键配置 + rerank）
+server/kb_rerank_client.py                     v0.87 宿主薄客户端（X-Sandbox-Token 代理）
+sandbox/rerank_server.py                       v0.87 沙箱常驻精排服务（127.0.0.1:9002）
+sandbox/rerank_probe.py                        v0.87 启动探针（退出码 0/1/2）
+tools/bench_kb_rerank.py                       v0.87 离线质量基准
+tests/test_kb_rerank.py                        v0.87 精排用例（52）
+docs/specs/18.3-rerank.md                      v0.87 spec（v17）
 server/kb_members.py                           v0.86 成员数据层（kb_members 表与 CAS 成员操作）
 server/kb_collab.py                            v0.86 协作流核心（建库/邀请/申请/决议/审批分流）
 server/tools_kb_collab.py                      v0.86 9 个 kb_* 对话工具
@@ -180,11 +199,12 @@ Get-NetTCPConnection -LocalPort 7100 -State Listen
 ## 7. 续接提示
 
 ```text
-先读 docs/HANDOFF.md。master 公开基线已同步到 v0.86：
-共享知识库协作流（kb_members 数据层、9 个 kb_* 对话工具、
-create_direct_approval 审批分流、kb_allowed 四态授权、审批列表合并，
-PLAN P18.2），以及知识库增量索引（v0.85）、调度失败外发告警（v0.84）、
-调度管理页签与失败审计、知识库管理/诊断/可见性授权模拟、
+先读 docs/HANDOFF.md。master 公开基线已同步到 v0.87：
+Rerank 精排接入（共享纯函数 kb_rerank、宿主薄客户端经 /rerank 代理、
+沙箱常驻 127.0.0.1:9002 服务与探针、AST 白名单扩容、离线质量基准，
+PLAN P18.3，默认 RERANK_CANDIDATES=5 / RERANK_TIMEOUT=15.0），
+以及共享知识库协作流（v0.86）、知识库增量索引（v0.85）、
+调度失败外发告警（v0.84）、知识库管理/诊断/可见性授权模拟、
 C 类裁决关闭、四本运维手册。
-本轮只做本地提交，尚未推送；由用户决定推送时机。
+下一步：18.4 知识库索引 PG 双后端与容量基线。
 ```

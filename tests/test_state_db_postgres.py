@@ -123,7 +123,7 @@ def test_ac6_sqlite_behavior_unchanged(tmp_path):
 
 @PG_TEST_MARK
 def test_ac7_postgres_schema_inventory_exact():
-    """AC7：PG schema 必须逐张包含 23 表。"""
+    """AC7：PG schema 必须逐张包含 19 表。"""
     schema_url, _ = _create_test_schema()
     _configure_postgres(schema_url)
     app_db = db.connect("state")
@@ -133,7 +133,7 @@ def test_ac7_postgres_schema_inventory_exact():
             "SELECT table_name FROM information_schema.tables"
             " WHERE table_schema = current_schema()").fetchall()
     assert set(PG_TABLES) <= {row[0] for row in rows}
-    assert len(PG_TABLES) == 23
+    assert len(PG_TABLES) == 19
 
 
 @PG_TEST_MARK

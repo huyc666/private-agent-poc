@@ -458,7 +458,8 @@ def _check_sandbox_kb_deps(network: bool) -> dict:
                      "、".join(missing),
                      "重建沙箱镜像（基础镜像已锁定 numpy/fastembed）")
     return _pass("sandbox.kb_deps", "沙箱", "fail",
-                 "沙箱知识库依赖齐备", "numpy、fastembed")
+                 "沙箱知识库依赖齐备",
+                 "numpy、fastembed；启用 rerank 需模型服务就绪（/rerank/health）")
 
 
 def _check_sandbox_deps(network: bool) -> dict:

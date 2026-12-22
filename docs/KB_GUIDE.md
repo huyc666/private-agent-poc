@@ -1,6 +1,6 @@
 # 知识库运维手册
 
-适用版本：v0.86（PLAN P14 / P15 / P16 / P18.1 / P18.2）。面向平台管理员与 FDE：如何建库、入库文档、
+适用版本：v0.87（PLAN P14 / P15 / P16 / P18.1 / P18.2 / P18.3）。面向平台管理员与 FDE：如何建库、入库文档、
 重建索引、配置领域包授权、诊断检索质量、批量导入、核对使用侧可见性、排障与日常维护。
 
 ## 1. 它是什么
@@ -414,6 +414,40 @@ prompt: prompt.md
 检索工具内的 `_KB_DIR` 可用环境变量 `KB_COMMON_DIR`/`KB_HR_DIR`/`KB_FINANCE_DIR`
 覆盖（容器部署时指向沙箱挂载的 `/kb/...`）。
 
+### 5.1 精排（rerank，v0.87 / PLAN 18.3）
+
+检索链路默认是 BM25 + 向量 → RRF 融合。v0.87 起可在 RRF 之后加一层精排
+（cross-encoder），把候选按「问题与条文的相关性」重排。**默认关闭**，关闭时
+输出与 v0.86 完全一致（只多两个字段 `reranked` / `rerank_error`）。
+
+| 项 | 口径 |
+|---|---|
+| 开关 | `RERANK_ENABLED`（`1/true/yes/on` 开启），宿主与容器读同一解析函数 |
+| 候选数 | `RERANK_CANDIDATES`（默认 **5**，夹 1..40；v0.87 开发机实测 1 CPU 下单条 500 字约 1.9–4.4s，故默认只精排 5 条）；`search_preview` 通道按 `max(20, CANDIDATES)` 扩池；3 个包工具沿用每通道 `_TOPN = 20`，再按 `candidate_n = min(len(ranked), max(top_k, CANDIDATES))` 从 RRF 列表取候选精排 |
+| 模型 | `RERANK_MODEL`（默认 `BAAI/bge-reranker-v2-m3-int8`），镜像内预置，运行期离线 |
+| 服务地址 | 容器内 `127.0.0.1:9002`（`RERANK_SERVICE_HOST/PORT`），**不发布宿主端口** |
+| 宿主访问 | 经既有 `SANDBOX_URL` + `X-Sandbox-Token` 代理：`GET /rerank/health`、`POST /rerank` |
+| 超时 | `RERANK_TIMEOUT`（默认 **15.0s**，夹 0.1..60；`top_k=10` 时 10 条 500 字约 20s 仍会计 `timeout` 并整批退化）、`RERANK_PROBE_TIMEOUT`（默认 1.0s） |
+| 失败语义 | 任何失败整批回退 RRF 原序，`reranked=false` + `rerank_error=<码>`，每进程每码一条 WARNING |
+| 输出 | 每条新增 `rrf_rank`（融合名次）与 `rerank_score`（成功时 6 位小数），`rank` 重算 |
+
+七个错误码：`service_unavailable`、`probe_failed`、`timeout`、`model_unavailable`、
+`inference_error`、`invalid_response`、`invalid_score`。排障顺序：
+
+1. `GET /rerank/health`（带令牌）看四态：`disabled` / `loading` / `model_unavailable` / `ready`；
+2. `loading` 说明模型还在加载（首次启动数十秒），稍等重试；
+3. `model_unavailable` 说明镜像内没有该模型缓存 → 重建镜像（见 `docs/SANDBOX_OPS.md` §6）；
+4. `ready` 但检索仍 `reranked=false` → 看 `rerank_error`：`timeout` 调大 `RERANK_TIMEOUT`，
+   `invalid_response` 多为代理/版本不匹配，`invalid_score` 多为模型输出异常。
+
+质量对比用 `python tools/bench_kb_rerank.py --offline --json`（离线确定性，两次输出一致）；
+部署侧验证用 `--real`（经代理，需服务就绪）。离线语料与指标留证见
+`docs/reviews/2026-12-20-plan-18.3-rerank-quality.md`。
+
+> 隔离说明（P6 已裁决）：启用精排后沙箱内存上限 256m → 2g、CPU 0.5 → 1.0，
+> 隔离强度实质下降。只读根文件系统、`cap_drop`、`no-new-privileges`、tmpfs、
+> 出网 DROP 五项不变。详见 `docs/SANDBOX_OPS.md`。
+
 ## 6. 排障
 
 ### 6.1 先跑三处检查
@@ -508,6 +542,8 @@ Get-ChildItem kb\hr | Select-Object Name, Length, LastWriteTime
 - [ ] 平台包（`core-knowledge`）保持仅读授权，未被误改
 - [ ] 强制签名模式下所有改动过的领域包 `trust=signed`
 - [ ] 沙箱镜像包含 `numpy`/`fastembed`（`sandbox.kb_deps` 为 `pass`）
+- [ ] 启用精排时：`GET /rerank/health` 返回 `ready`，`bench_kb_rerank.py --real` 指标不劣于基线
+- [ ] 未启用精排时：`rerank_error` 恒为 `null`、`reranked` 恒为 `false`，检索结果与 v0.86 一致
 - [ ] 试问三个真实业务问题，出处卡片能点开原文定位
 - [ ] 三个问题在「检索预览」里都能命中（`mode` 符合预期，首条就是目标章节）
 - [ ] 用 `tools/build_kb.py` 的同一批文档打一个 zip 走一次批量导入，确认层级与重名提示符合预期

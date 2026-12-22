@@ -16,9 +16,14 @@ import os
 import re
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
+import urllib.error
+import urllib.request
+
+import kb_rerank
 
 # 数据目录：环境变量优先，默认 <项目根>/kb/finance（本文件位于 packs/<包>/tools/ 下）
 _KB_DIR = Path(os.environ.get(
@@ -113,6 +118,142 @@ def _embed_texts(texts: list[str]) -> list[list[float]] | None:
             _WARNED = True
         return None
 
+# ---- 精排薄客户端（v0.87，PLAN P18.3）------------------------------------
+# 服务地址/超时/候选数/校验/排序/错误码全部来自共享纯函数 kb_rerank；
+# 本文件只负责 HTTP 与「失败即原序」的退化决策（不 partial order）。
+
+_KNOWN_ERRORS = ("service_unavailable", "timeout", "model_unavailable",
+                 "inference_error", "invalid_response", "invalid_score")
+_RERANK_MAX_BODY = 1024 * 1024
+_RERANK_WARNED = set()
+
+
+def _rerank_warn(code) -> None:
+    """每进程每错误码最多一条 WARNING（spec §3.5）；只含错误码，不含地址与堆栈。"""
+    if not code or code in _RERANK_WARNED:
+        return
+    _RERANK_WARNED.add(code)
+    print("WARNING：精排不可用，已退化为 RRF 顺序（错误码 %s）" % code,
+          file=sys.stderr)
+
+
+def _rerank_known(data):
+    """从响应体提取已知错误码；loading 归 probe_failed（spec §3.5）。"""
+    if isinstance(data, dict):
+        err = data.get("error")
+        if err == "loading":
+            return "probe_failed"
+        if isinstance(err, str) and err in _KNOWN_ERRORS:
+            return err
+    return None
+
+
+def _rerank_exc_code(exc) -> str:
+    """连接类异常归类：超时 → timeout，其余 → service_unavailable。"""
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    if isinstance(exc, urllib.error.URLError):
+        if isinstance(exc.reason, TimeoutError):
+            return "timeout"
+    return "service_unavailable"
+
+
+def _rerank_error_body(exc, default_code: str, deadline: float) -> str:
+    """HTTPError 响应体里命中已知码即采用，否则用 default_code；读完复查共享 deadline（超时优先）。"""
+    try:
+        raw = exc.read(_RERANK_MAX_BODY + 1)
+        if time.monotonic() >= deadline:
+            return "timeout"
+        if len(raw) > _RERANK_MAX_BODY:
+            return default_code
+        data = json.loads(raw.decode("utf-8"))
+    except Exception:
+        if time.monotonic() >= deadline:
+            return "timeout"
+        return default_code
+    return _rerank_known(data) or default_code
+
+
+def _rerank_transport(query: str, documents: list):
+    """直连 loopback 模型服务：先探活再推理，共享 deadline，不重试（spec §3.5/§3.6）。"""
+    base = kb_rerank.base_url().rstrip("/")
+    deadline = time.monotonic() + kb_rerank.timeout()
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None, "timeout"
+    probe_timeout = min(kb_rerank.probe_timeout(), remaining)
+
+    try:
+        with urllib.request.urlopen(base + "/health", timeout=probe_timeout) as resp:
+            raw = resp.read(_RERANK_MAX_BODY + 1)
+    except urllib.error.HTTPError as exc:
+        return None, _rerank_error_body(exc, "probe_failed", deadline)
+    except Exception as exc:
+        if time.monotonic() >= deadline:
+            return None, "timeout"
+        return None, _rerank_exc_code(exc)
+    if len(raw) > _RERANK_MAX_BODY:
+        return None, "probe_failed"
+    try:
+        health = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None, "probe_failed"
+    if (not isinstance(health, dict) or health.get("enabled") is not True
+            or health.get("ready") is not True):
+        return None, _rerank_known(health) or "probe_failed"
+    if time.monotonic() >= deadline:
+        return None, "timeout"
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None, "timeout"
+
+    body = json.dumps({"query": query, "documents": documents},
+                      ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(base + "/rerank", data=body, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=remaining) as resp:
+            raw = resp.read(_RERANK_MAX_BODY + 1)
+    except urllib.error.HTTPError as exc:
+        return None, _rerank_error_body(exc, "invalid_response", deadline)
+    except Exception as exc:
+        if time.monotonic() >= deadline:
+            return None, "timeout"
+        return None, _rerank_exc_code(exc)
+    if len(raw) > _RERANK_MAX_BODY:
+        return None, "invalid_response"
+    if time.monotonic() >= deadline:
+        return None, "timeout"
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None, "invalid_response"
+    if not isinstance(payload, dict):
+        return None, "invalid_response"
+    known = _rerank_known(payload)
+    if known:
+        return None, known
+    scores = payload.get("scores")
+    if not isinstance(scores, list):
+        return None, "invalid_response"
+    return scores, None
+
+
+def _rerank_hits(query: str, hits: list) -> list:
+    """对 RRF 结果精排；未启用、单候选或任何失败一律返回原序并告警（每码一次）。"""
+    if not kb_rerank.enabled() or len(hits) <= 1:
+        return hits
+    entries = [{"doc": doc, "heading": heading, "content": content,
+                "anchor": anchor, "rank": index}
+               for index, (doc, heading, content, anchor) in enumerate(hits, 1)]
+    ordered, _ok, err = kb_rerank.rerank(
+        query, entries, lambda entry: entry["content"],
+        _rerank_transport, top_k=_TOP_K)
+    if err:
+        _rerank_warn(err)
+    return [(entry["doc"], entry["heading"], entry["content"], entry["anchor"])
+            for entry in ordered]
+
 
 def search_finance_knowledge(query: str) -> str:
     """检索财务制度知识库（报销、差旅、备用金等财务制度）。
@@ -201,6 +342,8 @@ def search_finance_knowledge(query: str) -> str:
         hits = [(d, h, c, a) for _, _, d, h, c, a in vec_top]
     else:
         return "知识库中未找到相关规定，可换用更口语化的关键词重试"
+
+    hits = _rerank_hits(query, hits)
 
     # ---- 输出：人读条文（来源行在前，格式与 v0.17.0 一致）
     #      + 尾部机器可读出处块（v0.17.25：服务端解析后直推前端出处卡片，

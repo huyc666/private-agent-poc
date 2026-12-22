@@ -239,6 +239,20 @@ python tools/build_kb.py kb/finance
   部门的共享库须所有声明包都配白名单（任一不限部门的包会把库对全部门敞开）
 - **升级路径**：起步用内置 BM25（中文 bigram，制度类精确匹配够用、完全离线）；
   效果不够再换向量检索（embedding + faiss 等），工具接口不变、对 Agent 透明
+- **精排共享模块**（v0.87）：检索工具不再各自实现精排，统一 `import kb_rerank`
+  （仓库 `server/kb_rerank.py`，沙箱内只读挂载到 `/app/kb_rerank.py`）。该模块只用
+  绝对标准库导入，可同时以 `server.kb_rerank` 与顶层 `kb_rerank` 两种方式导入，
+  包工具与宿主 `search_preview` 因此共享同一套排序/校验/错误码契约
+- **导入白名单与别名**（v0.87）：`kb_rerank`、`numpy`、`sqlite3`、`sys`、`fastembed`
+  已进 `TOOL_ALLOWED_MODULES`。受控模块 `os`/`sys`/`fastembed`/`formula_eval`/`kb_rerank`
+  **禁止用 `as` 起别名、星号导入与 `X.sub` 子模块导入**（`import kb_rerank as kr`、
+  `from kb_rerank.sub import x`、`from kb_rerank import *` 会被拒）；
+  允许 `import kb_rerank` 与 `from kb_rerank import x`（`module` 必须精确为根名），`formula_eval` 同口径；
+  `fastembed` 只允许在**函数体内**写 `from fastembed import TextEmbedding`（模块级 `if`/`try`/
+  `with`/`class` 里都算模块级，会被拒）；`sys` 只能 `import sys` 且只读 `stderr`/`stdout`；
+  `os` 只能 `import os` 或 `from os import environ|getenv`。`vars()`/`globals()`/`locals()` 一律拒绝
+- **本地模式加载**：`make_local_tool` 会把仓库 `server/` 临时插进 `sys.path`，
+  包工具在 local 模式下也能 `import kb_rerank`；沙箱模式由只读挂载提供同一文件
 
 > 注意：分发包不含 `kb.db` 索引文件（*.db 不打包），解压后先跑 `tools/build_kb.py`
 > 重建索引；检索工具在索引缺失时会返回明确的引导文案。

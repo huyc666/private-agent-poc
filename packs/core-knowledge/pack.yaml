@@ -21,3 +21,4 @@ knowledge_bases:
 tools:
   - tools/search_common_knowledge.py
 prompt: prompt.md
+signature: "hmac-sha256:c5cafba54b48de9d5c4d7f98adfb6c53d7664afa855250e979e946ff66219445"

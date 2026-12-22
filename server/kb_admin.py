@@ -26,7 +26,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from . import config, custom_tools, file_assets, kb_access, packs, packsign
+from . import (config, custom_tools, file_assets, kb_access, kb_rerank,
+               kb_rerank_client, packs, packsign)
 from tools import build_kb
 
 logger = logging.getLogger(__name__)
@@ -441,6 +442,9 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
     as_role / as_department（v0.81）：按某个模拟身份跑一遍授权判定，
     结果放在 access 段——用来核对「这个角色/部门到底能不能检索到该库」，
     不改变检索结果本身（检索始终以索引为准）。
+
+    v0.87（P18.3）：RRF 融合后按 RERANK_CANDIDATES 取候选送精排服务重排；
+    未启用或任何失败整批退化为 RRF 原序，并回填 reranked / rerank_error。
     """
     lib_dir = _library_dir(name)
     if lib_dir is None:
@@ -462,11 +466,16 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
     access = (_access_report(name, as_role, as_department)
               if as_role is not None else None)
 
+    # 精排候选池可超过单通道默认 top20（spec AC4：CANDIDATES=40 时第 21–40 名进入精排）。
+    # 通道内多取的条目只影响精排池，不影响 top_k 内的 RRF 分数（RRF 只累加命中项）。
+    pool = max(_SEARCH_TOPN, kb_rerank.candidates()) if kb_rerank.enabled() else _SEARCH_TOPN
+
     started = time.time()
     bm25: list[dict] = []
     vec: list[dict] = []
     vec_error: str | None = None
     has_vec = False
+    content_by_rowid: dict[int, str] = {}
     try:
         conn = _open_index(db_path)
         try:
@@ -499,7 +508,8 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
                         scored.append((score, rowid, doc, heading, content, anchor))
                 scored.sort(key=lambda x: -x[0])
                 for rank, (score, rowid, doc, heading, content, anchor) in \
-                        enumerate(scored[:_SEARCH_TOPN], 1):
+                        enumerate(scored[:pool], 1):
+                    content_by_rowid[int(rowid)] = content
                     bm25.append({
                         "rank": rank, "score": round(score, 6), "rowid": int(rowid),
                         "doc": doc, "heading": heading or "",
@@ -518,8 +528,9 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
                         q = np.asarray(qv, dtype="<f4")
                         if mat.shape[1] == len(q):
                             dots = mat @ q
-                            order = np.argsort(-dots, kind="stable")[:_SEARCH_TOPN]
+                            order = np.argsort(-dots, kind="stable")[:pool]
                             for rank, i in enumerate(order, 1):
+                                content_by_rowid[int(vrows[i][0])] = vrows[i][3]
                                 vec.append({
                                     "rank": rank,
                                     "score": round(float(dots[i]), 6),
@@ -553,6 +564,19 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
     for i, item in enumerate(ranked, 1):
         item["rank"] = i
         item["rrf"] = round(item["rrf"], 6)
+
+    reranked = False
+    rerank_error: str | None = None
+    if ranked and kb_rerank.enabled():
+        def _content(item: dict) -> str:
+            return content_by_rowid.get(int(item["rowid"]), "")
+
+        ranked, reranked, rerank_error = kb_rerank.rerank(
+            query, ranked, _content, kb_rerank_client.transport, top_k=top_k)
+    else:
+        for item in ranked:
+            item["rrf_rank"] = item["rank"]
+            item["rerank_score"] = None
     mode = "hybrid" if bm25 and vec else ("bm25" if bm25 else
                                           ("vector" if vec else "empty"))
     return {
@@ -560,6 +584,7 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
         "top_k": top_k, "fused": ranked[:top_k], "bm25": bm25, "vector": vec,
         "has_vec": has_vec, "vector_error": vec_error,
         "access": access,
+        "reranked": reranked, "rerank_error": rerank_error,
         "elapsed_ms": int((time.time() - started) * 1000),
     }
 

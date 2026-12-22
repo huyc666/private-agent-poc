@@ -8,6 +8,9 @@ ARG SANDBOX_EMBED_MODEL=BAAI/bge-small-zh-v1.5
 ARG SANDBOX_HF_ENDPOINT=https://hf-mirror.com
 # 构建期 Debian 软件源（国内镜像实测比 deb.debian.org 快约 20 倍；内网可指向内部源）
 ARG SANDBOX_APT_MIRROR=https://mirrors.ustc.edu.cn
+# 构建期预置的精排模型（v0.87）。设为空串可跳过预下载（离线构建/镜像瘦身），
+# 此时运行期须保证 RERANK_MODEL 已在缓存中，否则 /health 报 model_unavailable。
+ARG SANDBOX_RERANK_MODEL=BAAI/bge-reranker-v2-m3-int8
 
 # 基础镜像自带的 OS 包补丁（v0.75，spec D6）：升级后「有修复版本」的 OS 高危从 11 条降到 0。
 # ForceIPv4 必需——容器内默认走 IPv6 时 apt-get update 会长时间挂死（实测 >18 分钟不完成）。
@@ -31,6 +34,12 @@ RUN mkdir -p /opt/fastembed-cache && \
     HF_ENDPOINT=${SANDBOX_HF_ENDPOINT} HF_HUB_OFFLINE=0 \
     python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='${SANDBOX_EMBED_MODEL}', cache_dir='/opt/fastembed-cache')" \
     || echo "WARNING: embedding model preload failed; BM25 remains available"
+# 精排模型预下载（约 +0.57 GB）；失败不阻断构建，运行期由 /health 报 model_unavailable
+RUN if [ -n "${SANDBOX_RERANK_MODEL}" ]; then \
+        HF_ENDPOINT=${SANDBOX_HF_ENDPOINT} HF_HUB_OFFLINE=0 \
+        python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder; TextCrossEncoder(model_name='${SANDBOX_RERANK_MODEL}', cache_dir='/opt/fastembed-cache', local_files_only=False, lazy_load=False)" \
+        || echo "WARNING: rerank model preload skipped"; \
+    fi
 ENV HF_HUB_OFFLINE=1
 
 WORKDIR /app
@@ -42,6 +51,8 @@ RUN pip install --no-cache-dir -r requirements.pack.txt \
     -i ${SANDBOX_PIP_INDEX_URL}
 
 COPY server.py .
+COPY rerank_server.py .
+COPY rerank_probe.py .
 COPY entrypoint.sh .
 
 # 非 root 运行（entrypoint.sh 配置完 iptables 后降权到该用户）

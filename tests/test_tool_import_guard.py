@@ -39,7 +39,7 @@ def test_strict_allows_whitelist():
 
 
 def test_strict_denies_unlisted():
-    for mod in ("numpy", "sqlite3", "fastembed", "sys", "requests"):
+    for mod in ("requests", "yaml", "pandas"):
         assert any("不在允许清单" in m for m in _v(f"import {mod}\n", strict=True))
 
 
@@ -72,7 +72,7 @@ def test_strict_extra_allowlist_from_config():
 def test_validate_tool_code_strict_integration():
     bad = ('import subprocess\ndef demo_tool() -> str:\n'
            '    """d"""\n    return "x"\n')
-    unlisted = ('import numpy\ndef demo_tool() -> str:\n'
+    unlisted = ('import requests\ndef demo_tool() -> str:\n'
                 '    """d"""\n    return "x"\n')
     good = ('import os\ndef demo_tool() -> str:\n'
             '    """d"""\n    return os.environ.get("T", "0")\n')

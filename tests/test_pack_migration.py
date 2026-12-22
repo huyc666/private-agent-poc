@@ -207,7 +207,7 @@ def test_postprocess_handles_provided_before_legacy():
 
 
 def test_legacy_gates_allow_pack_shape_and_denied_only_imports():
-    code = ("import numpy\n\n\ndef demo(text: str = '') -> str:\n"
+    code = ("import requests\n\n\ndef demo(text: str = '') -> str:\n"
             '    """演示工具。"""\n'
             "    return text\n")
     spec = {

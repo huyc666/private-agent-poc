@@ -106,7 +106,8 @@ def test_run_tool_code_direct(client):
 def test_run_tool_imports_shared_helper(client, tmp_path, monkeypatch):
     """G4 源码直传试跑可导入镜像内共享辅助模块（如 formula_eval）。"""
     (tmp_path / "demo_helper.py").write_text("VALUE = 41\n", encoding="utf-8")
-    monkeypatch.setenv("SANDBOX_HELPER_DIR", str(tmp_path))
+    # P18.3：可信 helper 目录改为模块常量，不再读请求 env（防 pack 阴影化）
+    monkeypatch.setattr(sbx, "TRUSTED_HELPER_DIR", str(tmp_path))
     code = ("from demo_helper import VALUE\n"
             "def add_one(a: int) -> str:\n"
             "    return str(a + VALUE)\n")

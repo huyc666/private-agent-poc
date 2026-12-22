@@ -26,3 +26,4 @@ allowed_departments:
 tools:
   - tools/search_hr_knowledge.py
 prompt: prompt.md
+signature: "hmac-sha256:61223e6ee9c631b4cab56250ac30231b2971f544a50dfab3931cbf5adeaecd36"

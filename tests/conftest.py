@@ -17,6 +17,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
+# P18.3：包工具在 local 模式 import 共享纯函数助手 kb_rerank / formula_eval
+sys.path.insert(0, str(PROJECT_ROOT / "server"))
 
 # ---- import 前的全局环境（会话级兜底；dotenv 不会覆盖已存在的环境变量）----
 _TMP = Path(tempfile.mkdtemp(prefix="pa_poc_tests_"))
@@ -48,6 +50,15 @@ _ENV_DEFAULTS = {
     "SCHEDULER_ALERT_WINDOW_SECONDS": "3600",
     "SCHEDULER_ALERT_TIMEOUT": "5.0",
     "SCHEDULER_ALERT_HEADERS": "",
+    "RERANK_ENABLED": "",
+    "RERANK_MODEL": "",
+    "RERANK_CACHE_DIR": "",
+    "RERANK_CANDIDATES": "",
+    "RERANK_TIMEOUT": "",
+    "RERANK_PROBE_TIMEOUT": "",
+    "RERANK_SERVICE_HOST": "",
+    "RERANK_SERVICE_PORT": "",
+    "RERANK_SERVICE_URL": "",
 }
 
 

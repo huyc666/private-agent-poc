@@ -25,3 +25,4 @@ allowed_departments:
 tools:
   - tools/search_finance_knowledge.py
 prompt: prompt.md
+signature: "hmac-sha256:4a8bc2d9720d13ba908e716fcc5427cef47a367672d91b7208d7f65536516f79"

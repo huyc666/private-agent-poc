@@ -46,7 +46,7 @@
 | 临时目录 | `tmpfs /tmp:size=64m` | 唯一可写位置，重启即清 |
 | 能力 | `cap_drop: [ALL]` + `NET_ADMIN/SETUID/SETGID` | `NET_ADMIN` 只给 entrypoint 建 iptables，`SETUID/SETGID` 用于降权到 `sandbox` 用户 |
 | 提权 | `no-new-privileges:true` | 子进程无法再提权 |
-| 资源 | `mem_limit 256m`、`cpus 0.5`、`pids_limit 64` | 单容器上限 |
+| 资源 | `mem_limit 2g`、`cpus 1.0`、`pids_limit 64` | 单容器上限（v0.87 起放宽，见 §2.1） |
 
 运行期环境：`SANDBOX_RUN_TIMEOUT=15`（单次执行超时）、`MAX_OUTPUT=8000`
 （输出截断）、`HF_HUB_OFFLINE=1`（禁止联网下载模型）。
@@ -63,6 +63,31 @@
 **不要把 `internal` 网络用在这里。** compose 注释已写明：`internal` 网络下
 docker-proxy 无法桥接，`127.0.0.1:9001` 不会监听。出网封锁靠 entrypoint
 里的 iptables，不靠网络模式。
+
+### 2.1 资源放宽与精排服务（v0.87，PLAN 18.3）
+
+启用知识库精排后，容器内多一个常驻的模型服务（`sandbox/rerank_server.py`）：
+
+| 项 | 值 | 说明 |
+|---|---|---|
+| 监听 | 容器内 `127.0.0.1:9002` | **不发布宿主端口**，宿主经 `/rerank` 代理访问 |
+| 进程 | 单线程 `HTTPServer` + 1 个启动期初始化线程 | 非 ThreadingHTTPServer，避免并发抢内存 |
+| 资源 | `mem_limit 2g`、`cpus 1.0` | 原 256m/0.5 放不下 cross-encoder（约 0.57 GB 权重） |
+| 线程数 | `OMP_NUM_THREADS=1`、`TOKENIZERS_PARALLELISM=false`、`RAYON_NUM_THREADS=1` | 防止隐式线程池把 `pids_limit 64` 顶穿 |
+| 探活 | `GET /rerank/health`（带 `X-Sandbox-Token`） | 四态：`disabled`/`loading`/`model_unavailable`/`ready` |
+| 模型 | 构建期 `SANDBOX_RERANK_MODEL` 预下载到 `/opt/fastembed-cache` | 运行期 `HF_HUB_OFFLINE=1`，不联网 |
+
+**隔离强度实质下降**（P6 已裁决并接受）：内存约 8 倍、CPU 翻倍。只读根文件系统、
+`cap_drop: ALL`、`no-new-privileges`、`tmpfs`、出网 DROP 五项不变；但同 UID 的
+工具子进程理论上可读 `/proc/<pid>/environ` 或直连 loopback 9002——本部署不声称
+容器内强隔离，跨租户隔离靠「一租户一容器」。
+
+不启用精排时（`RERANK_ENABLED=0`，默认）模型服务进程**仍会启动**（入口脚本不解析开关，
+一律拉起并跑探针），但服务不加载模型：`/rerank/health` 返回 200 `enabled:false, ready:false`，
+探针立即以 0 通过，不占模型内存（RSS 仅解释器本身）；compose 的 `mem_limit` 是上限而非预占。
+
+`pids_limit 64` 的核算：uvicorn 1 + 精排服务主线程 1（+ 初始化线程 1）+ 每次工具
+调用的 `python -I` 子进程 + AnyIO 线程池。实测触顶再评估调到 96。
 
 ## 3. 日常检查（30 秒）
 
@@ -177,6 +202,7 @@ curl -s -X POST http://127.0.0.1:7100/api/admin/sandbox/rebuild `
 |---|---|---|
 | pip 安装 + 构建 | `SANDBOX_BUILD_TIMEOUT`（默认 900 秒） | `镜像构建失败（退出码 N，详见 output）` |
 | 容器重启 | 120 秒 | `镜像已构建但容器重启失败（退出码 N）` |
+| 精排模型预热 | 构建期无独立超时 | 失败仅 `WARNING: rerank model preload skipped`，不阻断构建（精排届时不可用） |
 | 无 docker | — | `未找到 docker 命令，无法构建沙箱镜像` |
 
 构建期间 `poc-sandbox` 会短暂不可用，工具调用中断。**生产放在维护窗口**，
