@@ -571,6 +571,47 @@ WEATHER_API_URL=http://<内部代理>/v1/forecast
   共享库各包须用不同工具名——冲突时相关包拒绝加载并提示原因（fail-closed），
   修复后重启生效
 
+#### 知识库索引 PG 后端（v0.88，PLAN 18.4）
+
+默认仍是 SQLite 单文件（`kb/<库名>/kb.db`），单实例部署无需任何改动。文档规模大
+（经验阈值见下文容量基线）或多副本部署需要共用一份索引时，可把索引切到 PostgreSQL。
+
+前置：索引库须支持 pgvector。`docker/docker-compose.postgres.yml` 已改用
+`pgvector/pgvector:pg16`（带固定摘要），并在库内执行过：
+
+```
+docker exec poc-postgres psql -U postgres -d agent_poc -c "CREATE EXTENSION IF NOT EXISTS vector;"
+```
+
+切换只需三个环境变量（`.env`）：
+
+```
+# 留空 = 跟随 STATE_BACKEND；也可单独覆盖，便于灰度
+KB_INDEX_BACKEND=postgres
+# 留空复用 DATABASE_URL
+KB_INDEX_DATABASE_URL=
+# 与 EMBED_MODEL 输出维度一致（bge-small-zh-v1.5 为 512）
+KB_INDEX_VECTOR_DIM=512
+```
+
+改完重启服务，然后二选一完成索引落库：
+
+- **路径 A（默认，推荐）**：以磁盘文档为真源全量重建，`python tools/build_kb.py kb/common`。
+  语义最干净，但每个 chunk 都要重新 embedding，大库耗时较长、离线环境受模型限制。
+- **路径 B（加速通道）**：搬现有 SQLite 索引，零 embedding 成本：
+  `python tools/migrate_kb_pg.py --kb-home kb --dry-run` 先校验（`fingerprint_version`、
+  `embed_backend`/`embed_model`、维度、旧库可增量复用），通过后去掉 `--dry-run` 搬移。
+  校验不过会明确提示改走路径 A，不会硬搬脏库。搬完立刻再跑一次 `build_kb`：
+  返回 `reason=unchanged` / `no_effective_changes` 即说明 PG 与磁盘文档完全对齐。
+
+回滚：把 `KB_INDEX_BACKEND` 改回 `sqlite` 并重启即可，`kb.db` 一直保留；PG 侧数据不影响
+继续使用 SQLite，确认无回滚需求后再手工清理（`DELETE FROM kb_chunks WHERE kb = '<库名>'`
+等四表）。
+
+注意事项：PG 不可达时检索直接报错（fail-fast，不静默回退 SQLite），便于尽早暴露部署问题；
+`meta.dim` 与 `KB_INDEX_VECTOR_DIM` 不一致会提示重建索引；精排（RERANK）与后端无关，
+退化口径不变。
+
 ### 步骤 8（可选）：AD / LDAP 账号直连登录（v0.27.0）
 
 已有 AD / OpenLDAP 的企业可让员工用目录账号直接登录平台，无需先由管理员建号：

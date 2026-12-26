@@ -1,12 +1,14 @@
-# PostgreSQL：checkpointer 持久化（会话记忆与审批中断现场，重启不丢）
+# PostgreSQL：checkpointer 持久化 + 知识库索引（pgvector）
 # 用法（项目根目录执行）：docker compose -f docker/docker-compose.postgres.yml up -d
 # 然后在 .env 配置：
 #   CHECKPOINTER=postgres
 #   DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agent_poc
+#   KB_INDEX_BACKEND=postgres（可选；为空则跟随 STATE_BACKEND）
 # 首次启动时 Agent 会自动建表（PostgresSaver.setup()，幂等）。
 services:
   postgres:
-    image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+    # pgvector/pgvector:pg16 是 postgres:16 的超集，额外自带 vector 扩展
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     container_name: poc-postgres
     restart: unless-stopped
     ports:

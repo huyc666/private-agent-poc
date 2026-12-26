@@ -258,18 +258,15 @@ def _rerank_hits(query: str, hits: list) -> list:
             for entry in ordered]
 
 
-def search_common_knowledge(query: str) -> str:
-    """检索公司通用制度知识库（信息安全、行政流程等全员适用的规定）。
-    query 为自然语言问题或关键词，例如「长期离岗设备怎么处理」。
-    返回带来源标注（文档名/章节）的相关条文，未检索到时会明确说明。"""
-    db = _KB_DIR / "kb.db"
-    if not db.is_file():
-        return (f"通用知识库索引不存在：{db}。"
-                "请先用 tools/build_kb.py 建立索引（python tools/build_kb.py kb/common）")
-    terms = list(dict.fromkeys(_tokenize(query)))
-    if not terms:
-        return "查询词无法分词，请换用更具体的表述"
+def _index_backend() -> str:
+    """索引后端（P18.4）：KB_INDEX_BACKEND 空则跟随 STATE_BACKEND，默认 sqlite。"""
+    raw = (os.environ.get("KB_INDEX_BACKEND", "").strip().lower()
+           or os.environ.get("STATE_BACKEND", "").strip().lower() or "sqlite")
+    return "postgres" if raw in ("postgres", "postgresql") else "sqlite"
 
+
+def _channels_sqlite(db: Path, terms: list[str], query: str):
+    """SQLite 索引的 BM25 / 向量双通道候选（原检索逻辑，行为保持不变）。"""
     conn = sqlite3.connect(str(db))
     try:
         meta = dict(conn.execute("SELECT key, value FROM meta"))
@@ -324,6 +321,73 @@ def search_common_knowledge(query: str) -> str:
                                    for i in order]
     finally:
         conn.close()
+    return bm25_top, vec_top
+
+
+def _channels_pg(query: str, terms: list[str]):
+    """PG 索引（JSONB GIN + pgvector HNSW）双通道候选，打分口径与 SQLite 一致。"""
+    import kb_index_pg
+
+    bm25_top: list[tuple[float, int, str, str, str, str | None]] = []
+    vec_top: list[tuple[float, int, str, str, str, str | None]] = []
+    conn = kb_index_pg.connect()
+    try:
+        kb = _KB_NAME
+        meta = kb_index_pg.read_meta(conn, kb)
+        n_chunks = int(meta.get("n_chunks") or 0)
+        avgdl = float(meta.get("avgdl") or 0) or 1.0
+        df = kb_index_pg.read_df(conn, kb, terms)
+        if df:
+            k1, b = 1.5, 0.75
+            for row in kb_index_pg.bm25_candidates(conn, kb, terms):
+                tf = row["terms"]
+                score = 0.0
+                for t in terms:
+                    if t not in tf or t not in df:
+                        continue
+                    idf = math.log((n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
+                    score += idf * tf[t] * (k1 + 1) / (
+                        tf[t] + k1 * (1 - b + b * row["dl"] / avgdl))
+                if score > 0:
+                    bm25_top.append((score, row["id"], row["doc"],
+                                     row["heading"] or "", row["content"],
+                                     row["anchor"]))
+        bm25_top.sort(key=lambda x: -x[0])
+        bm25_top = bm25_top[:_TOPN]
+
+        if meta.get("has_vec") == "1":
+            qv = _embed_texts([query])
+            if qv:
+                for row in kb_index_pg.vector_candidates(conn, kb, qv[0], _TOPN):
+                    vec_top.append((-float(row["distance"]), row["id"], row["doc"],
+                                    row["heading"] or "", row["content"],
+                                    row["anchor"]))
+    finally:
+        conn.close()
+    return bm25_top, vec_top
+
+
+def search_common_knowledge(query: str) -> str:
+    """检索公司通用制度知识库（信息安全、行政流程等全员适用的规定）。
+    query 为自然语言问题或关键词，例如「长期离岗设备怎么处理」。
+    返回带来源标注（文档名/章节）的相关条文，未检索到时会明确说明。"""
+    backend = _index_backend()
+    db = _KB_DIR / "kb.db"
+    if backend == "sqlite" and not db.is_file():
+        return (f"通用知识库索引不存在：{db}。"
+                "请先用 tools/build_kb.py 建立索引（python tools/build_kb.py kb/common）")
+    terms = list(dict.fromkeys(_tokenize(query)))
+    if not terms:
+        return "查询词无法分词，请换用更具体的表述"
+
+    if backend == "postgres":
+        try:
+            bm25_top, vec_top = _channels_pg(query, terms)
+        except Exception as exc:  # noqa: BLE001 - PG 不可用即 fail-fast，不回退 SQLite
+            return (f"知识库索引数据库不可用（{type(exc).__name__}），"
+                    "请检查 PG 部署与 KB_INDEX_* 配置")
+    else:
+        bm25_top, vec_top = _channels_sqlite(db, terms, query)
 
     # ---- RRF 融合（k=60）：单通道空 → 退化另一通道 ----
     def _rrf(channels):

@@ -289,7 +289,7 @@ executor 并发口径、FencedCheckpointer TOCTOU 接受项、四本运维手册
 | 18.1 | **70** ✅ | 知识库增量索引（v0.85，spec `docs/specs/18.1-kb-incremental-index.md`） | 文档指纹比对，单文档新增/删除/更新只重建受影响部分，不再全库重建；原子替换语义保留；跨进程 `kb.lock` 与 `doc_fingerprints` 表 | 无 | M | 单文档变更后检索即时生效；指纹变化检测准确；回归含并发重建防线 |
 | 18.2 | **71** ✅ | 共享知识库协作流（v0.86，spec `docs/specs/18.2-kb-sharing.md`） | 建库 → 邀请/申请 → 审批（复用 approval 体系）→ 成员管理闭环，面向 FDE/业务用户对话流内完成；与产品定位「组织全员协同办公」对齐 | 无 | M | 成员申请-审批-授权全链路用例；越权访问 fail-closed 防线 |
 | 18.3 | **72** ✅ | Rerank 精排接入 | bge-reranker（fastembed 同栈）二次精排 Top-k，引擎不可用退化现有混合检索 + WARNING | 无 | S | 精排开关配置项；退化路径用例；Top-k 质量对比记录 |
-| 18.4 | **73** | 知识库索引 PG 后端与容量基线 | 知识库索引从 SQLite 单文件扩展为双后端（STATE_BACKEND 同口径）。PG 形态充分利用 PG 能力：BM25 换 PG 全文索引（tsvector/GIN 或 pg_search）、向量换 pgvector（HNSW 索引）、检索 SQL 化后与平台数据库栈统一，解除单文件规模上限并与多实例部署对齐；SQLite 保留为单实例默认（BM25+fastembed 现状不变）。附容量基线压测（文档数/chunk 数 → 索引耗时/问答延迟曲线） | 10.6 | M | PG/SQLite 双后端检索结果一致；pgvector 与全文索引基准对比现有栈有记录；压测报告含曲线与建议上限；切换配置项与迁移路径成文 |
+| 18.4 | **73** ✅ | 知识库索引 PG 后端与容量基线（v0.88，spec docs/specs/18.4-kb-pg-backend.md） | 知识库索引从 SQLite 单文件扩展为双后端（STATE_BACKEND 同口径）。PG 形态充分利用 PG 能力：BM25 换 PG 全文索引（tsvector/GIN 或 pg_search）、向量换 pgvector（HNSW 索引）、检索 SQL 化后与平台数据库栈统一，解除单文件规模上限并与多实例部署对齐；SQLite 保留为单实例默认（BM25+fastembed 现状不变）。附容量基线压测（文档数/chunk 数 → 索引耗时/问答延迟曲线） | 10.6 | M | PG/SQLite 双后端检索结果一致；pgvector 与全文索引基准对比现有栈有记录；压测报告含曲线与建议上限；切换配置项与迁移路径成文 |
 
 执行顺序：18.1 优先（落地第一短板）；18.2 与产品定位强相关紧随；18.3/18.4 可并行。
 ## 关键依赖链

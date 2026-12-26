@@ -53,6 +53,9 @@ TOOL_ALLOWED_MODULES = {
     # v0.87：KB 包工具需要直读只读索引（sqlite3）、读 numpy 向量、
     # 在函数体内惰性导入 fastembed，并复用共享精排模块 kb_rerank。
     "numpy", "fastembed", "formula_eval", "kb_rerank", "__future__",
+    # P18.4：KB 索引 PG 后端——包工具经共享模块 kb_index_pg 读 PG，
+    # 驱动 psycopg 仅在其函数体内惰性导入（无驱动环境不会触发）。
+    "psycopg", "kb_index_pg",
 }
 # 两种模式都拒绝：直接命中即违规（提权/逃逸/进程操纵面）
 TOOL_DENIED_MODULES = {
@@ -69,7 +72,9 @@ _TOOL_DENIED_CALLS = {
     "vars", "globals", "locals",
 }
 # 受控模块：只允许按根模块导入，且禁止 asname 别名（避免别名绕过属性检查）
-_TOOL_CONTROLLED_MODULES = {"os", "sys", "fastembed", "formula_eval", "kb_rerank"}
+# 受控模块：只允许按根模块导入，且禁止 asname 别名（避免别名绕过属性检查）
+_TOOL_CONTROLLED_MODULES = {"os", "sys", "fastembed", "formula_eval",
+                            "kb_rerank", "kb_index_pg"}
 # os 的 ImportFrom 只放行这两个名字（读取环境变量）
 _TOOL_OS_ALLOWED_NAMES = {"environ", "getenv"}
 # sys 只允许属性读取 stderr / stdout（sys.path 等一律拒绝）

@@ -26,8 +26,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from . import (config, custom_tools, file_assets, kb_access, kb_rerank,
-               kb_rerank_client, packs, packsign)
+from . import (config, custom_tools, file_assets, kb_access, kb_index_pg,
+               kb_rerank, kb_rerank_client, packs, packsign)
 from tools import build_kb
 
 logger = logging.getLogger(__name__)
@@ -117,6 +117,32 @@ def _doc_list(lib_dir: Path) -> list[dict]:
     return docs
 
 
+def _index_backend() -> str:
+    """索引后端：KB_INDEX_BACKEND → STATE_BACKEND → sqlite（与 build_kb 同口径）。"""
+    return kb_index_pg.resolve_backend()
+
+
+def _pg_connect():
+    """打开 PG 索引连接；不可用时转 KbAdminError（fail-fast，不回退 SQLite）。"""
+    try:
+        return kb_index_pg.connect()
+    except kb_index_pg.KbIndexUnavailable as exc:
+        raise KbAdminError("知识库索引数据库不可用，请稍后重试") from exc
+
+
+def _meta_view(meta: dict) -> dict:
+    """kb_meta 行 → 与 SQLite _read_meta 同字段口径。"""
+    return {
+        "n_chunks": _to_int(meta.get("n_chunks")),
+        "has_vec": meta.get("has_vec") == "1",
+        "dim": _to_int(meta.get("dim")) or 0,
+        "embed_backend": meta.get("embed_backend", ""),
+        "embed_model": meta.get("embed_model", ""),
+        "n_docs": _to_int(meta.get("n_docs")),
+        "built_at": _to_int(meta.get("built_at")),
+    }
+
+
 def _read_meta(db_path: Path) -> dict:
     """读 kb.db 的 meta 表；损坏/缺失返回 {'error': ...}。"""
     if not db_path.is_file():
@@ -151,6 +177,8 @@ def _to_int(value) -> int | None:
 
 def index_state(lib_dir: Path) -> dict:
     """索引状态：存在性、元数据、是否落后于文档（mtime 判定）。"""
+    if _index_backend() == "postgres":
+        return _index_state_pg(lib_dir)
     db = lib_dir / "kb.db"
     docs = _doc_list(lib_dir)
     exists = db.is_file()
@@ -165,6 +193,31 @@ def index_state(lib_dir: Path) -> dict:
     return {
         "exists": exists,
         "size": db.stat().st_size if exists else 0,
+        "mtime": mtime,
+        "stale": (not exists) or bool(newer),
+        "stale_docs": newer,
+        "meta": meta,
+    }
+
+
+def _index_state_pg(lib_dir: Path) -> dict:
+    """PG 索引状态：kb_meta 是否存在，built_at 是否落后于文档 mtime。"""
+    kb = lib_dir.name
+    docs = _doc_list(lib_dir)
+    conn = _pg_connect()
+    try:
+        raw = kb_index_pg.read_meta(conn, kb)
+        exists = bool(raw)
+        size = kb_index_pg.total_size(conn, kb) if exists else 0
+    finally:
+        conn.close()
+    mtime = (_to_int(raw.get("built_at")) or 0) if exists else 0
+    newer = ([d["name"] for d in sorted(docs, key=lambda x: x["name"])
+              if d["mtime"] > mtime] if exists else [])
+    meta = _meta_view(raw) if exists else {"error": "索引不存在"}
+    return {
+        "exists": exists,
+        "size": size,
         "mtime": mtime,
         "stale": (not exists) or bool(newer),
         "stale_docs": newer,
@@ -359,6 +412,12 @@ def doc_chunk_counts(name: str) -> dict[str, int]:
     lib_dir = _library_dir(name)
     if lib_dir is None:
         raise KbAdminError(f"知识库「{name}」不存在")
+    if _index_backend() == "postgres":
+        conn = _pg_connect()
+        try:
+            return kb_index_pg.doc_chunk_counts(conn, name)
+        finally:
+            conn.close()
     db_path = lib_dir / "kb.db"
     if not db_path.is_file():
         return {}
@@ -380,6 +439,8 @@ def doc_chunks(name: str, doc: str, *, offset: int = 0,
     lib_dir = _library_dir(name)
     if lib_dir is None:
         raise KbAdminError(f"知识库「{name}」不存在")
+    if _index_backend() == "postgres":
+        return _doc_chunks_pg(name, doc, offset=offset, limit=limit)
     db_path = lib_dir / "kb.db"
     if not db_path.is_file():
         raise KbAdminError("该知识库尚未建立索引，请先重建索引")
@@ -419,6 +480,40 @@ def doc_chunks(name: str, doc: str, *, offset: int = 0,
             "limit": limit, "chunks": chunks}
 
 
+def _doc_chunks_pg(name: str, doc: str, *, offset: int = 0,
+                   limit: int = 50) -> dict:
+    """PG 后端的分块明细（字段口径与 SQLite 分支一致）。"""
+    doc = (doc or "").strip()
+    if not doc:
+        raise KbAdminError("缺少文档名")
+    offset = max(0, int(offset or 0))
+    limit = min(200, max(1, int(limit or 50)))
+    conn = _pg_connect()
+    try:
+        total = kb_index_pg.doc_chunk_total(conn, name, doc)
+        rows = kb_index_pg.doc_chunks(conn, name, doc,
+                                      offset=offset, limit=limit)
+    finally:
+        conn.close()
+    if not total:
+        raise KbAdminError(f"索引中没有文档「{doc}」的分块，可能尚未重建")
+    chunks = []
+    for i, row in enumerate(rows):
+        content = row.get("content") or ""
+        chunks.append({
+            "i": offset + i,
+            "rowid": int(row["rowid"]),
+            "heading": row.get("heading") or "",
+            "dl": int(row.get("dl") or 0),
+            "chars": len(content),
+            "content": content,
+            "anchor": _parse_anchor(row.get("anchor")),
+            "has_vec": bool(row.get("has_vec")),
+        })
+    return {"kb": name, "doc": doc, "total": int(total), "offset": offset,
+            "limit": limit, "chunks": chunks}
+
+
 def _query_vector(query: str, embed_fn) -> tuple[list[float] | None, str | None]:
     """取查询向量；失败返回 (None, 原因)。向量通道不可用时检索退化 BM25。"""
     try:
@@ -433,44 +528,9 @@ def _query_vector(query: str, embed_fn) -> tuple[list[float] | None, str | None]
     return list(vecs[0]), None
 
 
-def search_preview(name: str, query: str, *, top_k: int = 5,
-                   embed_fn=_UNSET, as_role: str | None = None,
-                   as_department: str | None = None) -> dict:
-    """检索预览：复现包内检索工具的双通道打分与 RRF 融合，输出可解释明细。
-
-    只读，不写任何文件；仅用于控制台核对「为什么这条被检索到」。
-    as_role / as_department（v0.81）：按某个模拟身份跑一遍授权判定，
-    结果放在 access 段——用来核对「这个角色/部门到底能不能检索到该库」，
-    不改变检索结果本身（检索始终以索引为准）。
-
-    v0.87（P18.3）：RRF 融合后按 RERANK_CANDIDATES 取候选送精排服务重排；
-    未启用或任何失败整批退化为 RRF 原序，并回填 reranked / rerank_error。
-    """
-    lib_dir = _library_dir(name)
-    if lib_dir is None:
-        raise KbAdminError(f"知识库「{name}」不存在")
-    db_path = lib_dir / "kb.db"
-    if not db_path.is_file():
-        raise KbAdminError("该知识库尚未建立索引，请先重建索引")
-    query = (query or "").strip()
-    if not query:
-        raise KbAdminError("请输入检索词")
-    if len(query) > 500:
-        raise KbAdminError("检索词过长（上限 500 字）")
-    top_k = min(20, max(1, int(top_k or 5)))
-    terms = list(dict.fromkeys(build_kb.tokenize(query)))
-    if not terms:
-        raise KbAdminError("检索词无法分词（需包含汉字、字母或数字）")
-    if as_department is not None and as_role is None:
-        raise KbAdminError("模拟身份需同时指定角色")
-    access = (_access_report(name, as_role, as_department)
-              if as_role is not None else None)
-
-    # 精排候选池可超过单通道默认 top20（spec AC4：CANDIDATES=40 时第 21–40 名进入精排）。
-    # 通道内多取的条目只影响精排池，不影响 top_k 内的 RRF 分数（RRF 只累加命中项）。
-    pool = max(_SEARCH_TOPN, kb_rerank.candidates()) if kb_rerank.enabled() else _SEARCH_TOPN
-
-    started = time.time()
+def _preview_channels_sqlite(db_path: Path, query: str, terms: list[str],
+                             pool: int, embed_fn) -> tuple:
+    """SQLite 索引的双通道候选（bm25/向量/RRF 之前的原始通道结果）。"""
     bm25: list[dict] = []
     vec: list[dict] = []
     vec_error: str | None = None
@@ -547,6 +607,131 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
             conn.close()
     except sqlite3.Error as exc:
         raise KbAdminError("索引不可读或已损坏，请重建索引") from exc
+    return bm25, vec, vec_error, has_vec, content_by_rowid
+
+
+def _preview_channels_pg(name: str, query: str, terms: list[str],
+                         pool: int, embed_fn) -> tuple:
+    """PG 索引的双通道候选（GIN 词项候选 + 应用侧同式 BM25；pgvector 顺序）。"""
+    bm25: list[dict] = []
+    vec: list[dict] = []
+    vec_error: str | None = None
+    has_vec = False
+    content_by_rowid: dict[int, str] = {}
+    conn = _pg_connect()
+    try:
+        meta = kb_index_pg.read_meta(conn, name)
+        if not meta:
+            raise KbAdminError("该知识库尚未建立索引，请先重建索引")
+        has_vec = meta.get("has_vec") == "1"
+        n_chunks = int(meta.get("n_chunks") or 0)
+        avgdl = float(meta.get("avgdl") or 0) or 1.0
+        df = kb_index_pg.read_df(conn, name, terms)
+        if df:
+            k1, b = 1.5, 0.75
+            scored = []
+            for row in kb_index_pg.bm25_candidates(conn, name, terms):
+                tf = row.get("terms") or {}
+                dl = int(row.get("dl") or 0)
+                score = 0.0
+                for t in terms:
+                    if t not in tf or t not in df:
+                        continue
+                    idf = math.log(
+                        (n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
+                    score += idf * tf[t] * (k1 + 1) / (
+                        tf[t] + k1 * (1 - b + b * dl / avgdl))
+                if score > 0:
+                    scored.append((score, row))
+            scored.sort(key=lambda x: -x[0])
+            for rank, (score, row) in enumerate(scored[:pool], 1):
+                rowid = int(row["id"])
+                content = row.get("content") or ""
+                content_by_rowid[rowid] = content
+                bm25.append({
+                    "rank": rank, "score": round(score, 6), "rowid": rowid,
+                    "doc": row.get("doc"), "heading": row.get("heading") or "",
+                    "anchor": _parse_anchor(row.get("anchor")),
+                    "snippet": _snippet(content),
+                })
+        if has_vec:
+            qv, vec_error = _query_vector(query, embed_fn)
+            if qv:
+                dim = kb_index_pg.column_dim(conn)
+                if dim != len(qv):
+                    vec_error = (f"向量维度不一致（索引 {dim} / "
+                                 f"查询 {len(qv)}），请重建索引")
+                else:
+                    for rank, row in enumerate(
+                            kb_index_pg.vector_candidates(conn, name, qv, pool), 1):
+                        rowid = int(row["id"])
+                        content = row.get("content") or ""
+                        content_by_rowid[rowid] = content
+                        vec.append({
+                            "rank": rank,
+                            "score": round(-float(row["distance"]), 6),
+                            "rowid": rowid,
+                            "doc": row.get("doc"),
+                            "heading": row.get("heading") or "",
+                            "anchor": _parse_anchor(row.get("anchor")),
+                            "snippet": _snippet(content),
+                        })
+    except KbAdminError:
+        raise
+    except kb_index_pg.KbIndexUnavailable as exc:
+        raise KbAdminError("知识库索引数据库不可用，请稍后重试") from exc
+    except Exception as exc:  # noqa: BLE001 - PG 侧异常统一转管理面错误
+        raise KbAdminError("索引不可读或已损坏，请重建索引") from exc
+    finally:
+        conn.close()
+    return bm25, vec, vec_error, has_vec, content_by_rowid
+
+
+def search_preview(name: str, query: str, *, top_k: int = 5,
+                   embed_fn=_UNSET, as_role: str | None = None,
+                   as_department: str | None = None) -> dict:
+    """检索预览：复现包内检索工具的双通道打分与 RRF 融合，输出可解释明细。
+
+    只读，不写任何文件；仅用于控制台核对「为什么这条被检索到」。
+    as_role / as_department（v0.81）：按某个模拟身份跑一遍授权判定，
+    结果放在 access 段——用来核对「这个角色/部门到底能不能检索到该库」，
+    不改变检索结果本身（检索始终以索引为准）。
+
+    v0.87（P18.3）：RRF 融合后按 RERANK_CANDIDATES 取候选送精排服务重排；
+    未启用或任何失败整批退化为 RRF 原序，并回填 reranked / rerank_error。
+    """
+    lib_dir = _library_dir(name)
+    if lib_dir is None:
+        raise KbAdminError(f"知识库「{name}」不存在")
+    db_path = lib_dir / "kb.db"
+    backend = _index_backend()
+    if backend == "sqlite" and not db_path.is_file():
+        raise KbAdminError("该知识库尚未建立索引，请先重建索引")
+    query = (query or "").strip()
+    if not query:
+        raise KbAdminError("请输入检索词")
+    if len(query) > 500:
+        raise KbAdminError("检索词过长（上限 500 字）")
+    top_k = min(20, max(1, int(top_k or 5)))
+    terms = list(dict.fromkeys(build_kb.tokenize(query)))
+    if not terms:
+        raise KbAdminError("检索词无法分词（需包含汉字、字母或数字）")
+    if as_department is not None and as_role is None:
+        raise KbAdminError("模拟身份需同时指定角色")
+    access = (_access_report(name, as_role, as_department)
+              if as_role is not None else None)
+
+    # 精排候选池可超过单通道默认 top20（spec AC4：CANDIDATES=40 时第 21–40 名进入精排）。
+    # 通道内多取的条目只影响精排池，不影响 top_k 内的 RRF 分数（RRF 只累加命中项）。
+    pool = max(_SEARCH_TOPN, kb_rerank.candidates()) if kb_rerank.enabled() else _SEARCH_TOPN
+
+    started = time.time()
+    if backend == "postgres":
+        bm25, vec, vec_error, has_vec, content_by_rowid = _preview_channels_pg(
+            name, query, terms, pool, embed_fn)
+    else:
+        bm25, vec, vec_error, has_vec, content_by_rowid = _preview_channels_sqlite(
+            db_path, query, terms, pool, embed_fn)
 
     fused: dict[int, dict] = {}
     for channel, entries in (("bm25", bm25), ("vector", vec)):

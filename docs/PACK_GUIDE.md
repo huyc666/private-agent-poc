@@ -254,6 +254,18 @@ python tools/build_kb.py kb/finance
 - **本地模式加载**：`make_local_tool` 会把仓库 `server/` 临时插进 `sys.path`，
   包工具在 local 模式下也能 `import kb_rerank`；沙箱模式由只读挂载提供同一文件
 
+- **索引后端双栈**（v0.88）：检索工具不再假设索引一定是 SQLite 文件。默认仍是
+  `kb/<库名>/kb.db` 单文件直连 `sqlite3`；把 `KB_INDEX_BACKEND` 设为 `postgres`
+  （留空则跟随 `STATE_BACKEND`）后索引存在 PG 里，工具改为 `import kb_index_pg`
+  （仓库 `server/kb_index_pg.py`，沙箱只读挂载到 `/app/kb_index_pg.py`）读取：
+  BM25 候选走 GIN、向量走 pgvector HNSW，打分与融合口径与 SQLite 完全一致。
+  三包工具都已内置分派（`_index_backend()` + `_channels_sqlite` / `_channels_pg`），
+  新包工具照抄即可，不要自己写 `sqlite3.connect` 分支
+- **导入白名单与 PG 驱动**（v0.88）：`kb_index_pg` 与 `psycopg` 已进
+  `TOOL_ALLOWED_MODULES`，`kb_index_pg` 同时在受控模块集合里（禁 `as` 别名、星号与子模块导入）；
+  `psycopg` 只允许在**函数体内**惰性导入（模块级导入会被拒），由 `kb_index_pg` 统一封装
+  连接与错误码，包工具只需捕获异常并给出「索引数据库不可用」的引导文案
+
 > 注意：分发包不含 `kb.db` 索引文件（*.db 不打包），解压后先跑 `tools/build_kb.py`
 > 重建索引；检索工具在索引缺失时会返回明确的引导文案。
 

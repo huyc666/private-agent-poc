@@ -598,24 +598,8 @@ def _backup_and_replace(db_path: Path, tmp_path: Path, bak_path: Path) -> None:
             time.sleep(0.1)
 
 
-def _full_rebuild(kb_dir: Path, docs: list[Path], reason: str, embed_fn,
-                  *, write_fingerprints: bool = True,
-                  changed_stats: dict | None = None) -> dict:
-    if reason == "duplicate_doc_names":
-        print("WARNING：存在同名文档，回退全量重建（duplicate_doc_names），"
-              "请重命名后启用增量")
-    elif reason != "no_index":
-        print(f"WARNING：增量状态不可用，回退全量重建（{reason}）")
-
-    scanned_names = sorted({p.name for p in docs})
-    if reason == "embed_config_changed" and changed_stats is not None:
-        added = list(changed_stats.get("added", []))
-        updated = list(changed_stats.get("updated", []))
-        deleted = list(changed_stats.get("deleted", []))
-        unchanged = int(changed_stats.get("unchanged", 0))
-    else:
-        added, updated, deleted, unchanged = scanned_names, [], [], 0
-
+def _parse_and_embed(kb_dir: Path, docs: list[Path], embed_fn) -> dict:
+    """解析文档并（可选）生成向量；SQLite 与 PG 两种后端共用。"""
     parsed: list[dict] = []
     failed: list[tuple[str, str]] = []
     for p in docs:
@@ -644,6 +628,35 @@ def _full_rebuild(kb_dir: Path, docs: list[Path], reason: str, embed_fn,
             vecs = None
             dim = 0
             embedded_chunks = 0
+    return {"parsed": parsed, "failed": failed, "chunks": chunks_all,
+            "vecs": vecs, "dim": dim, "embedded_chunks": embedded_chunks}
+
+
+def _full_rebuild(kb_dir: Path, docs: list[Path], reason: str, embed_fn,
+                  *, write_fingerprints: bool = True,
+                  changed_stats: dict | None = None) -> dict:
+    if reason == "duplicate_doc_names":
+        print("WARNING：存在同名文档，回退全量重建（duplicate_doc_names），"
+              "请重命名后启用增量")
+    elif reason != "no_index":
+        print(f"WARNING：增量状态不可用，回退全量重建（{reason}）")
+
+    scanned_names = sorted({p.name for p in docs})
+    if reason == "embed_config_changed" and changed_stats is not None:
+        added = list(changed_stats.get("added", []))
+        updated = list(changed_stats.get("updated", []))
+        deleted = list(changed_stats.get("deleted", []))
+        unchanged = int(changed_stats.get("unchanged", 0))
+    else:
+        added, updated, deleted, unchanged = scanned_names, [], [], 0
+
+    built = _parse_and_embed(kb_dir, docs, embed_fn)
+    parsed = built["parsed"]
+    failed = built["failed"]
+    chunks_all = built["chunks"]
+    vecs = built["vecs"]
+    dim = built["dim"]
+    embedded_chunks = built["embedded_chunks"]
 
     db_path = kb_dir / "kb.db"
     tmp_path = kb_dir / "kb.db.tmp"
@@ -932,6 +945,332 @@ def _incremental_rebuild(kb_dir: Path, existing: dict, docs_by_name: dict,
     }
 
 
+# ---------------------------------------------------------------- PostgreSQL 后端（P18.4）
+
+
+def _pg_module():
+    """取出共享索引模块 kb_index_pg（仓库内走 server 包，沙箱内走顶层模块）。"""
+    try:
+        from server import kb_index_pg as pg
+        return pg
+    except ImportError:
+        pass
+    try:
+        import kb_index_pg as pg
+        return pg
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from server import kb_index_pg as pg
+        return pg
+
+
+def _index_backend() -> str:
+    """索引后端：KB_INDEX_BACKEND → STATE_BACKEND → sqlite（与 kb_index_pg 同口径）。"""
+    return _pg_module().resolve_backend()
+
+
+def _pg_full_rebuild(conn, kb_dir: Path, docs: list[Path], reason: str, embed_fn,
+                     *, write_fingerprints: bool = True,
+                     changed_stats: dict | None = None) -> dict:
+    """PG 全量重建：解析 + 向量 + 单事务写入（等价 SQLite 的临时库原子替换）。"""
+    if reason == "duplicate_doc_names":
+        print("WARNING：存在同名文档，回退全量重建（duplicate_doc_names），"
+              "请重命名后启用增量")
+    elif reason != "no_index":
+        print(f"WARNING：增量状态不可用，回退全量重建（{reason}）")
+
+    scanned_names = sorted({p.name for p in docs})
+    if reason == "embed_config_changed" and changed_stats is not None:
+        added = list(changed_stats.get("added", []))
+        updated = list(changed_stats.get("updated", []))
+        deleted = list(changed_stats.get("deleted", []))
+        unchanged = int(changed_stats.get("unchanged", 0))
+    else:
+        added, updated, deleted, unchanged = scanned_names, [], [], 0
+
+    built = _parse_and_embed(kb_dir, docs, embed_fn)
+    parsed = built["parsed"]
+    failed = built["failed"]
+    chunks_all = built["chunks"]
+    vecs = built["vecs"]
+    dim = built["dim"]
+    embedded_chunks = built["embedded_chunks"]
+
+    n_chunks = len(chunks_all)
+    df = _df_from_chunk_rows(chunks_all)
+    avgdl = _format_avgdl(sum(row[3] for row in chunks_all), n_chunks)
+    backend = os.environ.get("EMBED_BACKEND", "local").strip().lower()
+    model = _embed_model()
+    if n_chunks == 0 or vecs is None:
+        has_vec, dim_str, final_dim = "0", "0", 0
+    else:
+        has_vec, dim_str, final_dim = "1", str(dim), dim
+    chunk_rows = [(row[0], row[1], row[2], row[3], row[4],
+                   None if vecs is None else list(vecs[i]), row[5])
+                  for i, row in enumerate(chunks_all)]
+    now = int(time.time())
+    meta = {
+        "n_chunks": str(n_chunks), "avgdl": avgdl, "has_vec": has_vec,
+        "dim": dim_str, "embed_backend": backend, "embed_model": model,
+        "n_docs": str(len(parsed)), "built_at": str(now),
+    }
+    if write_fingerprints:
+        meta["fingerprint_version"] = FINGERPRINT_VERSION
+    fps = ([(entry["doc"], entry["sha"], entry["size"], now)
+            for entry in parsed] if write_fingerprints else [])
+    pg = _pg_module()
+    pg.ensure_schema(conn, dim=final_dim if has_vec == "1" else None)
+    pg.write_index(conn, kb_dir.name, chunks=chunk_rows, df=df, meta=meta,
+                   fingerprints=fps, full=True)
+
+    vec_info = (f"，向量 {final_dim} 维" if has_vec == "1"
+                else "（未启用向量，仅 BM25）")
+    print(f"已建索引（{kb_dir.name}，postgres）：{len(parsed)} 份文档入库 → "
+          f"{n_chunks} 块，{len(df)} 个词项{vec_info}")
+    _print_failed(failed)
+    return {
+        "skipped": False, "docs": len(parsed), "chunks": n_chunks,
+        "terms": len(df), "dim": final_dim, "has_vec": has_vec == "1",
+        "failed": [[name, reason_] for name, reason_ in failed],
+        "db": f"postgres:{kb_dir.name}",
+        "incremental": {
+            "mode": "full", "reason": reason,
+            "added": added, "updated": updated, "deleted": deleted,
+            "unchanged": unchanged, "reused_chunks": 0,
+            "rebuilt_chunks": n_chunks,
+            "embedded_chunks": embedded_chunks, "rewritten": True,
+        },
+    }
+
+
+def _pg_incremental_rebuild(conn, kb_dir: Path, existing: dict, docs_by_name: dict,
+                            added: list[str], updated: list[str],
+                            deleted: list[str], disk: dict[str, str],
+                            embed_fn, failed: list[tuple[str, str]]) -> dict:
+    """PG 增量重建：只解析变更文档，df/meta 全量重算后单事务写入。"""
+    pg = _pg_module()
+    kb = kb_dir.name
+    resolved_embed = _resolve_embed() if embed_fn is _UNSET else embed_fn
+    old_meta = existing["meta"]
+    old_has_vec = existing["has_vec"]
+    old_dim = existing["dim"]
+    backend = os.environ.get("EMBED_BACKEND", "local").strip().lower()
+    model = _embed_model()
+    old_fps = existing["fingerprints"] or {}
+    unchanged = sum(1 for n in disk if n in old_fps and disk[n] == old_fps[n])
+    changed_stats = {"added": added, "updated": updated,
+                     "deleted": deleted, "unchanged": unchanged}
+    all_docs = sorted(docs_by_name.values(),
+                      key=lambda p: str(p.relative_to(kb_dir)))
+
+    parsed: list[dict] = []
+    for name in sorted(set(added) | set(updated)):
+        p = docs_by_name.get(name)
+        if p is None:
+            continue
+        rows, sha, size, err = _load_document(
+            p, kb_dir, expected_sha=disk.get(name))
+        if err is not None:
+            failed.append((name, err))
+            continue
+        parsed.append({"doc": name, "rows": rows, "sha": sha, "size": size})
+    new_chunks = [row for entry in parsed for row in entry["rows"]]
+    effective = bool(deleted or updated or parsed)
+    if not effective:
+        _print_failed(failed)
+        return _noop_result(
+            kb_dir, existing, reason="no_effective_changes", skipped=False,
+            added=added, updated=updated, deleted=deleted,
+            unchanged=unchanged, failed=failed)
+
+    embed_new = False
+    degrade = False
+    if old_has_vec:
+        if new_chunks:
+            if resolved_embed is None:
+                degrade = True
+                print("WARNING：向量引擎不可用，本次仅建 BM25 索引（RuntimeError）")
+            elif (old_meta.get("embed_backend") != backend
+                  or old_meta.get("embed_model") != model):
+                return _pg_full_rebuild(
+                    conn, kb_dir, all_docs, "embed_config_changed",
+                    resolved_embed, changed_stats=changed_stats)
+            else:
+                embed_new = True
+    elif new_chunks and resolved_embed is not None:
+        probe_texts = [c[2] for c in new_chunks[:_EMBED_BATCH]]
+        try:
+            probe_vecs = resolved_embed(probe_texts)
+            if not probe_vecs or len(probe_vecs) != len(probe_texts):
+                raise ValueError("返回向量维度不一致")
+            pdim = len(probe_vecs[0])
+            if pdim <= 0 or any(len(v) != pdim for v in probe_vecs):
+                raise ValueError("返回向量维度不一致")
+        except Exception as e:
+            print(f"WARNING：向量引擎不可用，本次仅建 BM25 索引（{type(e).__name__}）")
+            degrade = True
+        else:
+            return _pg_full_rebuild(
+                conn, kb_dir, all_docs, "embed_config_changed",
+                resolved_embed, changed_stats=changed_stats)
+
+    embedded_chunks = 0
+    new_vecs: list[list[float]] | None = None
+    if embed_new and new_chunks:
+        collected: list[list[float]] = []
+        try:
+            for i in range(0, len(new_chunks), _EMBED_BATCH):
+                batch = new_chunks[i:i + _EMBED_BATCH]
+                vecs_batch = resolved_embed([c[2] for c in batch])
+                if not vecs_batch or len(vecs_batch) != len(batch):
+                    raise ValueError("返回向量维度不一致")
+                if any(len(v) != old_dim for v in vecs_batch):
+                    raise ValueError("返回向量维度不一致")
+                collected.extend(vecs_batch)
+            new_vecs = collected
+            embedded_chunks = len(collected)
+        except Exception as e:
+            print(f"WARNING：向量引擎不可用，本次仅建 BM25 索引（{type(e).__name__}）")
+            degrade = True
+            new_vecs = None
+            embedded_chunks = 0
+    if degrade:
+        new_vecs = None
+
+    remove_docs = sorted(set(updated) | set(deleted))
+    stats = pg.chunk_stats(conn, kb, exclude_docs=remove_docs)
+    n_chunks = len(stats) + len(new_chunks)
+    total_dl = sum(dl for dl, _ in stats) + sum(row[3] for row in new_chunks)
+    df: dict[str, int] = {}
+    for _dl, terms_dict in stats:
+        for term in terms_dict.keys():
+            df[term] = df.get(term, 0) + 1
+    for row in new_chunks:
+        for term in json.loads(row[4]).keys():
+            df[term] = df.get(term, 0) + 1
+    n_docs = max(0, int(existing["n_docs"]) - len(remove_docs) + len(parsed))
+    avgdl = _format_avgdl(total_dl, n_chunks)
+    chunk_rows = [(row[0], row[1], row[2], row[3], row[4],
+                   None if new_vecs is None else list(new_vecs[i]), row[5])
+                  for i, row in enumerate(new_chunks)]
+    if n_chunks == 0 or degrade:
+        final_has_vec, final_dim_str = "0", "0"
+        final_backend, final_model = backend, model
+    elif embedded_chunks > 0:
+        final_has_vec, final_dim_str = "1", str(old_dim)
+        final_backend, final_model = backend, model
+    else:
+        final_has_vec = old_meta.get("has_vec", "0")
+        final_dim_str = old_meta.get("dim", "0")
+        final_backend = old_meta.get("embed_backend", backend)
+        final_model = old_meta.get("embed_model", model)
+    now = int(time.time())
+    meta = {
+        "n_chunks": str(n_chunks), "avgdl": avgdl, "has_vec": final_has_vec,
+        "dim": final_dim_str, "embed_backend": final_backend,
+        "embed_model": final_model, "n_docs": str(n_docs),
+        "built_at": str(now), "fingerprint_version": FINGERPRINT_VERSION,
+    }
+    fps = [(entry["doc"], entry["sha"], entry["size"], now) for entry in parsed]
+    pg.write_index(conn, kb, chunks=chunk_rows, df=df, meta=meta,
+                   fingerprints=fps, full=False, removed_docs=remove_docs,
+                   clear_vec=degrade, reset_df=True)
+
+    final_dim = int(final_dim_str) if final_has_vec == "1" else 0
+    vec_info = (f"，向量 {final_dim} 维" if final_has_vec == "1"
+                else "（未启用向量，仅 BM25）")
+    print(f"已建索引（{kb_dir.name}，postgres）：{n_docs} 份文档入库 → "
+          f"{n_chunks} 块，{len(df)} 个词项{vec_info}")
+    _print_failed(failed)
+    return {
+        "skipped": False, "docs": n_docs, "chunks": n_chunks,
+        "terms": len(df), "dim": final_dim, "has_vec": final_has_vec == "1",
+        "failed": [[name, reason_] for name, reason_ in failed],
+        "db": f"postgres:{kb}",
+        "incremental": {
+            "mode": "incremental", "reason": "changes",
+            "added": added, "updated": updated, "deleted": deleted,
+            "unchanged": unchanged,
+            "reused_chunks": len(stats),
+            "rebuilt_chunks": len(new_chunks),
+            "embedded_chunks": embedded_chunks, "rewritten": True,
+        },
+    }
+
+
+def _build_pg(kb_dir: Path, embed_fn=_UNSET) -> dict:
+    """PG 后端的 build()：advisory 锁由 write_index 承担，不再使用 kb.lock。"""
+    exts = "/".join(PARSE_EXTS + _LEGACY_EXTS)
+    if not kb_dir.is_dir():
+        print(f"{kb_dir.name} 下没有可入库的文档（支持：{exts}）")
+        return _legacy_skipped_stats(kb_dir)
+    pg = _pg_module()
+    try:
+        conn = pg.connect()
+    except Exception as exc:
+        raise RuntimeError(f"知识库索引数据库不可用：{exc}") from exc
+    try:
+        docs = sorted(p for p in kb_dir.rglob("*")
+                      if p.is_file()
+                      and p.suffix.lower() in PARSE_EXTS + _LEGACY_EXTS)
+        dup: set[str] = set()
+        seen: set[str] = set()
+        for p in docs:
+            if p.name in seen:
+                dup.add(p.name)
+            else:
+                seen.add(p.name)
+        if dup:
+            return _pg_full_rebuild(conn, kb_dir, docs, "duplicate_doc_names",
+                                    embed_fn, write_fingerprints=False)
+        existing = pg.inspect(conn, kb_dir.name)
+        if not docs and not existing["reusable"]:
+            print(f"{kb_dir.name} 下没有可入库的文档（支持：{exts}）")
+            return _legacy_skipped_stats(kb_dir)
+        if existing["reusable"]:
+            old = existing["fingerprints"]
+            disk: dict[str, str] = {}
+            failed: list[tuple[str, str]] = []
+            hash_failed_new: set[str] = set()
+            for p in docs:
+                try:
+                    disk[p.name] = sha256_file(p)
+                except OSError as exc:
+                    msg = str(exc).replace(str(kb_dir), "") or type(exc).__name__
+                    failed.append((p.name, msg))
+                    if p.name not in old:
+                        hash_failed_new.add(p.name)
+            added = sorted(set(disk) - set(old))
+            deleted = sorted(set(old) - set(disk))
+            updated = sorted(n for n in set(disk) & set(old)
+                             if disk[n] != old[n])
+            unchanged = sum(1 for n in disk
+                            if n in old and disk[n] == old[n])
+            if not added and not updated and not deleted:
+                if hash_failed_new:
+                    _print_failed(failed)
+                    return _noop_result(
+                        kb_dir, existing, reason="no_effective_changes",
+                        skipped=False, added=[], updated=[], deleted=[],
+                        unchanged=unchanged, failed=failed)
+                if not docs and not old:
+                    return _noop_result(
+                        kb_dir, existing, reason="no_docs", skipped=True,
+                        unchanged=0)
+                return _noop_result(
+                    kb_dir, existing, reason="unchanged", skipped=False,
+                    unchanged=unchanged)
+            docs_by_name = {p.name: p for p in docs}
+            return _pg_incremental_rebuild(
+                conn, kb_dir, existing, docs_by_name, added, updated, deleted,
+                disk, embed_fn, failed)
+        reason = existing["reason"] or "index_corrupt"
+        return _pg_full_rebuild(conn, kb_dir, docs, reason, embed_fn,
+                                write_fingerprints=True)
+    finally:
+        conn.close()
+
+
 def build(kb_dir: Path, embed_fn=_UNSET) -> dict:
     """扫描 kb_dir 全部支持格式的文档，建 BM25 +（可选）向量索引（v0.85 增量）。"""
     kb_dir = Path(kb_dir)
@@ -939,6 +1278,8 @@ def build(kb_dir: Path, embed_fn=_UNSET) -> dict:
     if not kb_dir.is_dir():
         print(f"{kb_dir.name} 下没有可入库的文档（支持：{exts}）")
         return _legacy_skipped_stats(kb_dir)
+    if _index_backend() == "postgres":
+        return _build_pg(kb_dir, embed_fn)
     try:
         lock_handle = _acquire_file_lock(kb_dir / "kb.lock")
     except BuildBusyError:

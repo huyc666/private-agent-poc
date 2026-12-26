@@ -114,24 +114,18 @@
       "replaces": "minio/minio:latest"
     },
     {
-      "reference": "postgres:16",
-      "upstream": "postgres:16",
+      "reference": "pgvector/pgvector:pg16",
+      "upstream": "pgvector/pgvector:pg16",
       "registry": "docker.io",
-      "repository": "library/postgres",
-      "tag": "16",
-      "index_digest": "sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811",
+      "repository": "pgvector/pgvector",
+      "tag": "pg16",
+      "index_digest": "sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30",
       "media_type": "application/vnd.oci.image.index.v1+json",
       "platform_digests": {
-        "linux/amd64": "sha256:93ae0bbaa24901043cb60b584589bc6b899e162bce714b9a78b2d4db5bbce11a",
-        "linux/arm/v5": "sha256:301798d668cd68f43d7bc46d809e81a4d846969ac505e9e6d20752fa5fc92760",
-        "linux/arm/v7": "sha256:b5c004b76ac5301950b692400dd438cfd116185068b3fb79485732b6068eb621",
-        "linux/arm64/v8": "sha256:7229cf5d4a92515ec73652a78deff3f5de4ee54d2b7f304c38a8805fb9b7f579",
-        "linux/386": "sha256:dd4abc55d7f4c291c64e13255f335f54fd06178af92b93f74a84a6356b35dcf8",
-        "linux/ppc64le": "sha256:ec13c05cf4f1d1d07e387421595e44bbab10fd4181411a1194afd75e1c99e62c",
-        "linux/riscv64": "sha256:68ef190b9c3da79ed3b6c86555a526e492275dc520d8bb5fd13f045fbb6875e0",
-        "linux/s390x": "sha256:199e28ccfd86cd2153a222d85e400475baff661910dba2b84c80175c83d75ab9"
+        "linux/amd64": "sha256:e838cd233b5941791bc946b55c6bfc7daa2eaab344941e33345e734908a940d5",
+        "linux/arm64": "sha256:6652f651a160055038c3f7a393ec5550367a5cae6f032b2bc1a939da71fd479c"
       },
-      "resolved_at": "2026-12-16T13:56:50+00:00"
+      "resolved_at": "2026-12-25T17:36:42+00:00"
     },
     {
       "reference": "vllm/vllm-openai:latest",
