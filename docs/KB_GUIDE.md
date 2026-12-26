@@ -367,6 +367,37 @@ Invoke-WebRequest "http://127.0.0.1:7100/api/kb/source?kb=hr&doc=%E8%80%83%E5%8B
 | `POST /api/approve`（v0.86，`kb_*`） | 409 | 审批已过期或状态失配（`not_applicable`），审批已置 `rejected` |
 | `GET /api/approvals`（v0.86） | 200 | 合并本人发起与待我决议的非过期 pending `kb_*`（去重、倒序、limit ≤200） |
 
+### 3.3 检索质量评测（v0.89，PLAN 19.1）
+
+离线可复现的检索质量评测：`tools/eval_kb_retrieval.py`。评测语料 `tools/kb_eval/corpus/*.md`
+（14 篇合成制度文档）与金标集 `tools/kb_eval/gold_set.json`（102 条，覆盖原文命中 verbatim /
+同义改写 paraphrase / 跨部门术语 cross_term / 干扰文档 distractor / 无答案 unanswerable）。
+
+```powershell
+# 默认离线（fake 嵌入、rerank off、sqlite），秒级出结果
+.venv\Scripts\python.exe tools\eval_kb_retrieval.py
+# 全矩阵：SQLite + PG × rerank off/stub/real；PG 需可达的 pgvector 实例（PG_URL 或 KB_INDEX_*）
+$env:PG_URL = "postgresql://<user>:<password>@127.0.0.1:5432/agent_poc"
+.venv\Scripts\python.exe tools\eval_kb_retrieval.py --embed fake --rerank off,stub,real `
+  --backends sqlite,postgres `
+  --out docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.json `
+  --markdown docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.md
+# 不劣化门禁：与历史基线对比，任一指标下降超容差时退出码 2
+.venv\Scripts\python.exe tools\eval_kb_retrieval.py --baseline <baseline.json> --tolerance 0.01
+```
+
+- 指标：Recall@10、MRR、nDCG@10、端到端 Citation@3（Top-3 命中期望的文档/小节），
+  无答案题额外记 Refusal@3（Top-3 融合结果为空记 1）；按类别分组输出。
+- 评测全程在临时目录建库并临时改写 `config.KB_HOME`，不改动仓库 `kb/`；PG 使用独立 schema
+  并在结束后 `DROP SCHEMA ... CASCADE`。
+- 嵌入模式：`--embed fake`（默认，sha256 播种的确定性伪向量，离线确定性回归）或 `--embed real`
+  （真实 embedding 模型，需模型可用）；精排模式：`off` / `stub`（词面交叉打分桩）/ `real`（真实服务）。
+  不可用组合记为 `skipped` 并在报告写明原因，不影响其余组合产出。
+- 当前基线（v0.89，fake 嵌入）：SQLite 与 PG 指标逐项一致；`rerank=stub` 相对 `off` 显著提升
+  MRR/nDCG/Citation@3；`rerank=real` 与 `Refusal@3` 缺口见
+  `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.md`。
+- 约定：后续检索类改动须附 `--baseline` 对比结果，指标不得劣化超容差。
+
 ## 4. 审计动作
 
 以上操作全部落审计（`GET /api/audit` 可查，动作下拉已收录）：

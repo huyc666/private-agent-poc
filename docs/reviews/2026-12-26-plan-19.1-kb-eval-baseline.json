@@ -1,0 +1,452 @@
+{
+  "spec": "19.1",
+  "gold_version": "1",
+  "corpus_version": "1",
+  "embed_mode": "fake",
+  "embed_model": "fake-sha256",
+  "embed_dim": 512,
+  "top_k": 10,
+  "tolerance": 0.01,
+  "gold_queries": 102,
+  "corpus_docs": [
+    "供应商管理办法.md",
+    "信息安全管理制度.md",
+    "员工手册常见问题.md",
+    "培训管理制度.md",
+    "备用金管理制度.md",
+    "差旅费管理制度.md",
+    "年假管理制度.md",
+    "数据备份与恢复规范.md",
+    "新员工入职指引.md",
+    "考勤管理制度.md",
+    "行政办公流程.md",
+    "请假管理制度.md",
+    "费用报销管理制度.md",
+    "采购管理制度.md"
+  ],
+  "generated_at": "2026-12-26 09:30:02",
+  "runs": [
+    {
+      "backend": "sqlite",
+      "rerank": "off",
+      "skipped": false,
+      "skip_reason": null,
+      "n_queries": 102,
+      "elapsed_ms": 987,
+      "metrics": {
+        "n_answerable": 92,
+        "n_unanswerable": 10,
+        "recall@10": 0.9456521739130435,
+        "mrr": 0.3490726363008972,
+        "ndcg@10": 0.48674722159517597,
+        "citation@3": 0.358695652173913,
+        "refusal@3": 0.0
+      },
+      "by_category": {
+        "cross_term": {
+          "n": 20,
+          "n_answerable": 20,
+          "n_unanswerable": 0,
+          "recall@10": 0.85,
+          "mrr": 0.2430952380952381,
+          "ndcg@10": 0.3806496446822617,
+          "citation@3": 0.2,
+          "refusal@3": null
+        },
+        "distractor": {
+          "n": 12,
+          "n_answerable": 12,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.29325396825396827,
+          "ndcg@10": 0.45635437284496333,
+          "citation@3": 0.25,
+          "refusal@3": null
+        },
+        "paraphrase": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 0.9333333333333333,
+          "mrr": 0.34554232804232804,
+          "ndcg@10": 0.48242302538849485,
+          "citation@3": 0.36666666666666664,
+          "refusal@3": null
+        },
+        "unanswerable": {
+          "n": 10,
+          "n_answerable": 0,
+          "n_unanswerable": 10,
+          "recall@10": null,
+          "mrr": null,
+          "ndcg@10": null,
+          "citation@3": null,
+          "refusal@3": 0.0
+        },
+        "verbatim": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.4455820105820106,
+          "ndcg@10": 0.5739602752438852,
+          "citation@3": 0.5,
+          "refusal@3": null
+        }
+      }
+    },
+    {
+      "backend": "sqlite",
+      "rerank": "stub",
+      "skipped": false,
+      "skip_reason": null,
+      "n_queries": 102,
+      "elapsed_ms": 1092,
+      "metrics": {
+        "n_answerable": 92,
+        "n_unanswerable": 10,
+        "recall@10": 0.9456521739130435,
+        "mrr": 0.8614130434782609,
+        "ndcg@10": 0.8830431966716084,
+        "citation@3": 0.532608695652174,
+        "refusal@3": 0.0
+      },
+      "by_category": {
+        "cross_term": {
+          "n": 20,
+          "n_answerable": 20,
+          "n_unanswerable": 0,
+          "recall@10": 0.85,
+          "mrr": 0.85,
+          "ndcg@10": 0.85,
+          "citation@3": 0.35,
+          "refusal@3": null
+        },
+        "distractor": {
+          "n": 12,
+          "n_answerable": 12,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.7638888888888888,
+          "ndcg@10": 0.8243991050595311,
+          "citation@3": 0.5,
+          "refusal@3": null
+        },
+        "paraphrase": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 0.9333333333333333,
+          "mrr": 0.7694444444444444,
+          "ndcg@10": 0.8115728277691198,
+          "citation@3": 0.6,
+          "refusal@3": null
+        },
+        "unanswerable": {
+          "n": 10,
+          "n_answerable": 0,
+          "n_unanswerable": 10,
+          "recall@10": null,
+          "mrr": null,
+          "ndcg@10": null,
+          "citation@3": null,
+          "refusal@3": 0.0
+        },
+        "verbatim": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 1.0,
+          "ndcg@10": 1.0,
+          "citation@3": 0.6,
+          "refusal@3": null
+        }
+      }
+    },
+    {
+      "backend": "sqlite",
+      "rerank": "real",
+      "skipped": true,
+      "skip_reason": "精排不可用：probe_failed",
+      "n_queries": 102,
+      "elapsed_ms": 3774,
+      "metrics": {
+        "n_answerable": 92,
+        "n_unanswerable": 10,
+        "recall@10": 0.9456521739130435,
+        "mrr": 0.3490726363008972,
+        "ndcg@10": 0.48674722159517597,
+        "citation@3": 0.358695652173913,
+        "refusal@3": 0.0
+      },
+      "by_category": {
+        "cross_term": {
+          "n": 20,
+          "n_answerable": 20,
+          "n_unanswerable": 0,
+          "recall@10": 0.85,
+          "mrr": 0.2430952380952381,
+          "ndcg@10": 0.3806496446822617,
+          "citation@3": 0.2,
+          "refusal@3": null
+        },
+        "distractor": {
+          "n": 12,
+          "n_answerable": 12,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.29325396825396827,
+          "ndcg@10": 0.45635437284496333,
+          "citation@3": 0.25,
+          "refusal@3": null
+        },
+        "paraphrase": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 0.9333333333333333,
+          "mrr": 0.34554232804232804,
+          "ndcg@10": 0.48242302538849485,
+          "citation@3": 0.36666666666666664,
+          "refusal@3": null
+        },
+        "unanswerable": {
+          "n": 10,
+          "n_answerable": 0,
+          "n_unanswerable": 10,
+          "recall@10": null,
+          "mrr": null,
+          "ndcg@10": null,
+          "citation@3": null,
+          "refusal@3": 0.0
+        },
+        "verbatim": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.4455820105820106,
+          "ndcg@10": 0.5739602752438852,
+          "citation@3": 0.5,
+          "refusal@3": null
+        }
+      },
+      "rerank_available": false,
+      "rerank_error": [
+        "probe_failed"
+      ]
+    },
+    {
+      "backend": "postgres",
+      "rerank": "off",
+      "skipped": false,
+      "skip_reason": null,
+      "n_queries": 102,
+      "elapsed_ms": 6137,
+      "metrics": {
+        "n_answerable": 92,
+        "n_unanswerable": 10,
+        "recall@10": 0.9456521739130435,
+        "mrr": 0.3490726363008972,
+        "ndcg@10": 0.48674722159517597,
+        "citation@3": 0.358695652173913,
+        "refusal@3": 0.0
+      },
+      "by_category": {
+        "cross_term": {
+          "n": 20,
+          "n_answerable": 20,
+          "n_unanswerable": 0,
+          "recall@10": 0.85,
+          "mrr": 0.2430952380952381,
+          "ndcg@10": 0.3806496446822617,
+          "citation@3": 0.2,
+          "refusal@3": null
+        },
+        "distractor": {
+          "n": 12,
+          "n_answerable": 12,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.29325396825396827,
+          "ndcg@10": 0.45635437284496333,
+          "citation@3": 0.25,
+          "refusal@3": null
+        },
+        "paraphrase": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 0.9333333333333333,
+          "mrr": 0.34554232804232804,
+          "ndcg@10": 0.48242302538849485,
+          "citation@3": 0.36666666666666664,
+          "refusal@3": null
+        },
+        "unanswerable": {
+          "n": 10,
+          "n_answerable": 0,
+          "n_unanswerable": 10,
+          "recall@10": null,
+          "mrr": null,
+          "ndcg@10": null,
+          "citation@3": null,
+          "refusal@3": 0.0
+        },
+        "verbatim": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.4455820105820106,
+          "ndcg@10": 0.5739602752438852,
+          "citation@3": 0.5,
+          "refusal@3": null
+        }
+      }
+    },
+    {
+      "backend": "postgres",
+      "rerank": "stub",
+      "skipped": false,
+      "skip_reason": null,
+      "n_queries": 102,
+      "elapsed_ms": 6250,
+      "metrics": {
+        "n_answerable": 92,
+        "n_unanswerable": 10,
+        "recall@10": 0.9456521739130435,
+        "mrr": 0.8614130434782609,
+        "ndcg@10": 0.8830431966716084,
+        "citation@3": 0.532608695652174,
+        "refusal@3": 0.0
+      },
+      "by_category": {
+        "cross_term": {
+          "n": 20,
+          "n_answerable": 20,
+          "n_unanswerable": 0,
+          "recall@10": 0.85,
+          "mrr": 0.85,
+          "ndcg@10": 0.85,
+          "citation@3": 0.35,
+          "refusal@3": null
+        },
+        "distractor": {
+          "n": 12,
+          "n_answerable": 12,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.7638888888888888,
+          "ndcg@10": 0.8243991050595311,
+          "citation@3": 0.5,
+          "refusal@3": null
+        },
+        "paraphrase": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 0.9333333333333333,
+          "mrr": 0.7694444444444444,
+          "ndcg@10": 0.8115728277691198,
+          "citation@3": 0.6,
+          "refusal@3": null
+        },
+        "unanswerable": {
+          "n": 10,
+          "n_answerable": 0,
+          "n_unanswerable": 10,
+          "recall@10": null,
+          "mrr": null,
+          "ndcg@10": null,
+          "citation@3": null,
+          "refusal@3": 0.0
+        },
+        "verbatim": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 1.0,
+          "ndcg@10": 1.0,
+          "citation@3": 0.6,
+          "refusal@3": null
+        }
+      }
+    },
+    {
+      "backend": "postgres",
+      "rerank": "real",
+      "skipped": true,
+      "skip_reason": "精排不可用：probe_failed",
+      "n_queries": 102,
+      "elapsed_ms": 8693,
+      "metrics": {
+        "n_answerable": 92,
+        "n_unanswerable": 10,
+        "recall@10": 0.9456521739130435,
+        "mrr": 0.3490726363008972,
+        "ndcg@10": 0.48674722159517597,
+        "citation@3": 0.358695652173913,
+        "refusal@3": 0.0
+      },
+      "by_category": {
+        "cross_term": {
+          "n": 20,
+          "n_answerable": 20,
+          "n_unanswerable": 0,
+          "recall@10": 0.85,
+          "mrr": 0.2430952380952381,
+          "ndcg@10": 0.3806496446822617,
+          "citation@3": 0.2,
+          "refusal@3": null
+        },
+        "distractor": {
+          "n": 12,
+          "n_answerable": 12,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.29325396825396827,
+          "ndcg@10": 0.45635437284496333,
+          "citation@3": 0.25,
+          "refusal@3": null
+        },
+        "paraphrase": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 0.9333333333333333,
+          "mrr": 0.34554232804232804,
+          "ndcg@10": 0.48242302538849485,
+          "citation@3": 0.36666666666666664,
+          "refusal@3": null
+        },
+        "unanswerable": {
+          "n": 10,
+          "n_answerable": 0,
+          "n_unanswerable": 10,
+          "recall@10": null,
+          "mrr": null,
+          "ndcg@10": null,
+          "citation@3": null,
+          "refusal@3": 0.0
+        },
+        "verbatim": {
+          "n": 30,
+          "n_answerable": 30,
+          "n_unanswerable": 0,
+          "recall@10": 1.0,
+          "mrr": 0.4455820105820106,
+          "ndcg@10": 0.5739602752438852,
+          "citation@3": 0.5,
+          "refusal@3": null
+        }
+      },
+      "rerank_available": false,
+      "rerank_error": [
+        "probe_failed"
+      ]
+    }
+  ]
+}

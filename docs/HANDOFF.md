@@ -4,129 +4,99 @@
 
 ## 1. 现状
 
-- 版本：**v0.88**（2026-12-26），知识库索引 PG 双后端与容量基线（PLAN P18.4，
-  规格 `docs/specs/18.4-kb-pg-backend.md` v1：§2.4 Q1–Q9 用户拍板、§3 技术选型、
-  §4 AC1–AC10、§5 红测试清单、§6 红绿运行记录、§7 收敛结论与残余风险、
-  §8 实现期自评审 CR-01–CR-08）。上一版 v0.87 为 Rerank 精排接入（P18.3）。
-- 分支：`local/domain-packs`（永不推送，内部监管包只留本地）。v0.88 改动**已落盘、
-  未提交**（见 §5）。
-- `master`（`.sync-master` worktree）：公开基线停在 v0.87（`cb87bdf`）；本轮未触碰。
+- 版本：**v0.89**（2026-12-26），检索质量评测体系与金标基线（PLAN P19.1，
+  规格 `docs/specs/19.1-kb-retrieval-eval.md` v1：§2.4 Q1–Q8 用户拍板、§3 技术选型、
+  §4 AC1–AC10、§6 红绿运行记录、§7 收敛结论与残余风险、§8 评审整改记录）。
+  上一版 v0.88 为知识库索引 PG 双后端与容量基线（P18.4）；更早版本（v0.87 Rerank、
+  v0.86 共享库协作流、v0.85 增量索引、v0.84 调度失败外发告警等）见 `README.md` 版本记录。
+- 分支：`local/domain-packs`（永不推送，内部监管包只留本地）。
+- `master`（`.sync-master` worktree）：已同步至 v0.88（`2e636e5`）；本轮 P19.1 未触碰。
 - 开发服务：`http://127.0.0.1:7100` 未监听。
 - 换行：`.gitattributes` 为 `* text=auto eol=lf`，本地 `core.autocrlf=false`。
 - 推送网络：只用直连；直连不可达时暂停推送，不用代理/SSH 绕行。
-- 镜像：`poc-sandbox:latest` = `sha256:e505443e5950`（本轮未重建）；`poc-postgres`
-  与 `poc-sandbox` 两个容器在本机 Kiri 上运行中（healthy）。
+- 容器：Kiri 上 `poc-pg`（pgvector/pg16）与 `poc-sandbox` 运行中（healthy）；
+  PG 连接 `postgresql://postgres:postgres@127.0.0.1:5432/agent_poc`
+  （`agent:agent` 认证必失败，容器内无 `agent` 角色）。
 
-## 2. 本轮交付：v0.88（P18.4 知识库索引 PG 双后端与容量基线）
+## 2. 本轮交付：v0.89（P19.1 检索质量评测体系与金标基线）
 
-- **共享索引模块** `server/kb_index_pg.py`（新增，451 行）：只依赖标准库，`psycopg`
-  在函数体内惰性导入，可同时以 `server.kb_index_pg` 与顶层 `kb_index_pg` 导入。
-  配置：`resolve_backend()`（`KB_INDEX_BACKEND` → `STATE_BACKEND` → `sqlite`，非法值
-  fail-fast）、`database_url()`（→ `DATABASE_URL`）、`vector_dim()`（默认 512）。
-  Schema：`ddl()` / `ensure_schema()` / `column_dim()` / `assert_dim()`，四表
-  `kb_chunks` / `kb_df` / `kb_meta` / `kb_doc_fingerprints`（均以 `kb` 分区）+ GIN
-  `terms jsonb_path_ops` + HNSW `vec vector_ip_ops`，DDL **不进** `server/db.py` 的 `PG_DDL`。
-  读取：`inspect()`（与 SQLite `_inspect_existing_index` 等价，reason 枚举同名）、
-  `read_meta` / `read_fingerprints` / `read_df` / `chunk_stats` / `doc_chunk_counts` /
-  `doc_chunks` / `doc_chunk_total` / `total_size`。检索：`bm25_candidates`（GIN `terms ?|`）、
-  `vector_candidates`（`ORDER BY vec <#> %s LIMIT n`）、`native_tsquery_candidates`
-  （**仅 AC9 基准对照，不进生产路径**）。写入：`write_index()`（`pg_advisory_xact_lock`
-  键 `kb:<库名>` + 200 行/批多值 INSERT + 单事务 commit/rollback，df/meta
-  `ON CONFLICT DO UPDATE`，支持 `reset_df` / `clear_vec` / `removed_docs`）。
-- **构建** `tools/build_kb.py`：抽出 `_parse_and_embed`（全量/增量共用解析 + embedding）；
-  新增 PG 一节（≈L949）：`_pg_module` / `_index_backend` / `_pg_full_rebuild`（≈L973）/
-  `_pg_incremental_rebuild`（≈L1047）/ `_build_pg`（≈L1202）；`build()`（≈L1275）在
-  `is_dir` 检查后分派 `if _index_backend() == "postgres": return _build_pg(...)`。
-  SQLite 路径逻辑、返回字段、`kb.lock` 语义全部不变；PG 模式不用文件锁。
-- **检索** `server/kb_admin.py`：新增 `_index_backend` / `_pg_connect`（`KbIndexUnavailable`
-  → `KbAdminError("知识库索引数据库不可用，请稍后重试")`，**不回退 SQLite**）/ `_meta_view` /
-  `_index_state_pg`（L203）/ `_doc_chunks_pg` / `_preview_channels_sqlite`（L531）/
-  `_preview_channels_pg`（L613）；`index_state` / `doc_chunk_counts` / `doc_chunks` /
-  `search_preview`（L691）四处加后端分派。**返回键与字段名完全不变**，
-  `server/preflight.py:872` 与 `web/assets/console/main.js` 无需改动。
-- **包工具**：`packs/core-knowledge`、`packs/kb-demo`、`packs/kb-finance-demo` 三个检索
-  工具各加 `_index_backend()` / `_channels_sqlite()` / `_channels_pg()`，RRF 与输出段
-  原样保留；PG 不可用时返回「知识库索引数据库不可用（…），请检查 PG 部署与
-  KB_INDEX_* 配置」，不静默回退。
-- **白名单** `server/custom_tools.py`：`TOOL_ALLOWED_MODULES` 加 `psycopg` / `kb_index_pg`；
-  `_TOOL_CONTROLLED_MODULES` 加 `kb_index_pg`（禁 `as` 别名/星号/子模块）。
-- **工具**：`tools/migrate_kb_pg.py`（路径 B 搬旧 `vec` BLOB，零 embedding；`precheck()`
-  校验 `fingerprint_version` / `embed_backend` / `embed_model` / 维度 / 可增量复用，
-  支持 `--dry-run`）；`tools/kb_capacity_probe.py`（容量阶梯 + AC9 基准对照，
-  产出 `docs/reviews/<日期>-plan-18.4-kb-capacity.{json,md}`）。
-- **部署**：`docker/docker-compose.postgres.yml` 镜像 `postgres:16` →
-  `pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30`；
-  `docker/image-pins.json` 仅替换对应一条（其余保持 HEAD，未刷新无关上游）。
-- **配置**：`.env.example` 新增 `KB_INDEX_BACKEND` / `KB_INDEX_DATABASE_URL` /
-  `KB_INDEX_VECTOR_DIM` 段（留空跟随 `STATE_BACKEND` / `DATABASE_URL`）。
-- **文档**：`docs/DEPLOYMENT.md` 步骤 7 新增「知识库索引 PG 后端」小节（pgvector 前置、
-  切换、迁移 A 全量重建 / B `migrate_kb_pg.py` + 搬后 `build_kb` 自校验、回滚、
-  fail-fast 与维度提示）；`docs/PACK_GUIDE.md` 新增双后端与 `kb_index_pg`/`psycopg`
-  白名单段；`docs/PLAN.md` P18.4 ✅；`README.md` v0.88。
-- **容量与基准**：报告 `docs/reviews/2026-12-26-plan-18.4-kb-capacity.md`（+ `.json`）。
-  本机（Win10 / 12 vCPU / Py3.12.10 / dim512 / 30 块每篇 / 每档 10 次查询）：
-  sqlite 100 篇 3000 块 2.83s、p95 477.7ms；500 篇 15000 块 14.30s、p95 2347.9ms；
-  PG 100 篇 7.29s、p95 616.0ms；500 篇 41.09s、p95 2630.7ms。
-  AC9 对照（ms，p50/p95，top_k=20）：HNSW 163.4/171.2 → 670.2/2710.3；
-  numpy 暴力 1.12/1.31 → 6.40/6.83；原生 tsvector 195.5/236.7 → 865.9/1363.8；
-  应用侧 BM25 325.8/343.0 → 1765.7/2537.3（随 chunk 数增长）。
-- **测试**：`tests/test_kb_pg_backend.py` 21 例（离线，默认执行）、
-  `tests/test_kb_pg_parity.py` 7 例（`RUN_PG_TESTS=1` 门控，独立 schema + `search_path=<schema>,public`）。
-  本段失败全部因 compose 换镜像后未固定摘要（`test_preflight.py` 2 例、
-  `test_supply_chain_v075.py` 2 例），补 pin 后两文件 73 passed。
+- **金标与语料**（全合成、脱敏、无敏感原文）：
+  - `tools/kb_eval/corpus/*.md` 14 篇合成制度文档（考勤/请假/年假/差旅费/费用报销/备用金/
+    采购/供应商/信息安全/数据备份与恢复/行政办公流程/培训管理制度 + 2 篇干扰：员工手册常见问题、
+    新员工入职指引），每篇 `# 标题` + 若干 `## 小节`（H2 即 chunk heading）。
+  - `tools/kb_eval/gold_set.json` v1 共 102 条：verbatim 30（q001–q030）/
+    paraphrase 30（q031–q060）/ cross_term 20（q061–q080）/ distractor 12（q081–q092）/
+    unanswerable 10（q093–q102，`expected=[]`）。`expected` 项 `{doc, heading}`（无 heading 为 doc 级）。
+- **评测脚本** `tools/eval_kb_retrieval.py`（新增，675 行）：
+  - 常量：`DEFAULT_BACKENDS=["sqlite"]`、`DEFAULT_RERANK=["off"]`、`DEFAULT_EMBED="fake"`、
+    `DEFAULT_TOP_K=10`、`DEFAULT_TOLERANCE=0.01`、`FAKE_EMBED_DIM=512`。
+  - 指标函数：`dedupe_ranked` L71、`recall_at_k` L93、`mrr` L102、`ndcg_at_k` L112、
+    `citation_at_3` L125、`refusal_at_3` L131、`aggregate` L141、`compare_baseline` L174
+    （delta=baseline−current，`passed=all(delta<=tolerance)`，key 形如 `backend/rerank/metric`）。
+  - 复用生产检索链 `server/kb_admin.py:691` `search_preview(top_k=…)`：BM25 + 向量 + RRF +
+    可选精排；`citation_at_3` 另调 `top_k=3`，`refusal_at_3` 对 unanswerable 看 `fused==[]`。
+  - 嵌入：`fake_embed` L221（sha256 前 16 hex 播种 `np.random.default_rng`，512 维标准正态归一化）；
+    精排桩 `stub_transport` L232（中文 bigram 词面重叠率打分，monkeypatch
+    `kb_rerank_client.transport`，临时 `RERANK_ENABLED=1`，结束恢复）。
+  - 隔离：`_backend_index` L262 上下文管理器——mkdtemp 建 `tmp/kb/eval` 复制语料 +
+    patch `config.KB_HOME` + 设 `KB_INDEX_*` 环境变量；PG 建独立 schema
+    `pa_kb_eval_<12hex>`（sql 追加 `?options=-c%20search_path%3D<schema>%2Cpublic`），
+    结束 `DROP SCHEMA ... CASCADE`；不可用组合转 `_Skip` 记 `skipped + skip_reason`。
+  - CLI 参数：`--corpus --gold --embed {fake,real} --rerank --backends --top-k --out
+    --markdown --baseline --tolerance`；退出码 0 正常 / 1 全跳过 / 2 门禁失败。
+  - 报告 JSON 顶层：`spec="19.1"`、`gold_version`、`corpus_version`、`embed_mode`、`runs[]`、`gate`。
+- **基线报告**：`docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.json` / `.md`
+  （本机实测，fake embed，rerank off,stub,real × sqlite,PostgreSQL）：
+
+| 后端 | 精排 | Recall@10 | MRR | nDCG@10 | Citation@3 | Refusal@3 | 耗时(ms) |
+|---|---|---|---|---|---|---|---|
+| SQLite | off | 0.946 | 0.349 | 0.487 | 0.359 | 0.000 | 987 |
+| SQLite | stub | 0.946 | 0.861 | 0.883 | 0.533 | 0.000 | 1092 |
+| SQLite | real | 跳过：精排不可用：probe_failed | | | | | |
+| PostgreSQL | off | 0.946 | 0.349 | 0.487 | 0.359 | 0.000 | 6137 |
+| PostgreSQL | stub | 0.946 | 0.861 | 0.883 | 0.533 | 0.000 | 6250 |
+| PostgreSQL | real | 跳过：精排不可用：probe_failed | | | | | |
+
+  - SQLite 与 PG 指标逐项一致；`rerank=stub` 显著提升 MRR/nDCG/Citation@3。
+  - `rerank=real` 跳过（沙箱精排探活 `probe_failed`）；`embed=real` 不可用
+    （无 `EMBED_API_BASE`，fastembed 下载 `BAAI/bge-small-zh-v1.5` 超时）→ 基线 `embed_mode=fake`。
+  - `Refusal@3` 全 0.000：检索链无拒答阈值，无答案题仍返回非空融合结果（记为缺口）。
+- **测试** `tests/test_kb_eval_v19_1.py`（10 例）：AC1 schema/覆盖、AC1 expected 存在性、
+  AC7 措辞脱敏、AC3 手算指标/去重/边界、AC3 拒答与分类聚合、AC5 门禁通过/退化退出码 2、
+  AC2 CLI 与默认值、AC2/AC6/AC8 离线端到端确定性（不污染 `kb/`）、AC4 基线结构、AC9 文档回填。
+- **文档**：`docs/KB_GUIDE.md` 新增 §3.3 检索质量评测；`docs/PLAN.md` 19.1 ✅（v0.89，spec 引用）；
+  `README.md` v0.89 + P19 段 + 版本记录；本文件重写。
 
 ## 3. 关键文件
 
-- `server/kb_index_pg.py`：`DEFAULT_VECTOR_DIM` L20、`EXTENSION_HINT` L23、
-  `resolve_backend` L43、`database_url` L56、`vector_dim` L66、`ddl` L82、`connect` L112、
-  `ensure_schema` L127、`column_dim` L149、`assert_dim` L161、`vec_literal` L172、
-  `read_meta` L188、`read_df` L210、`chunk_stats` L220、`inspect` L239、
-  `bm25_candidates` L330、`vector_candidates` L349、`native_tsquery_candidates` L364、
-  `doc_chunks` L389、`doc_chunk_total` L403、`total_size` L413、`write_index` L429。
-- `tools/build_kb.py`：`_parse_and_embed` L601、`_full_rebuild` L635、`_incremental_rebuild` L748、
-  PG 一节 L949（`_pg_full_rebuild` L973、`_pg_incremental_rebuild` L1047、`_build_pg` L1202）、
-  `build` L1275、分派 L1282、`main` L1359。
-- `server/kb_admin.py`：`_index_backend`/`_pg_connect`/`_meta_view` ≈L120、
-  `_index_state_pg` L203、`doc_chunk_counts` L410、`doc_chunks` L430、`_doc_chunks_pg` ≈L493、
-  `_preview_channels_sqlite` L531、`_preview_channels_pg` L613、`search_preview` L691。
-- `tools/migrate_kb_pg.py`：`precheck` / `migrate_library` / `migrate` / `main`。
-- `tools/kb_capacity_probe.py`：`probe` L243、`_bench_pg_methods` L185、
-  `_render_markdown` L329、`main` L403。
-- 测试：`tests/test_kb_pg_backend.py`（AC8 用例 L272）、`tests/test_kb_pg_parity.py`。
-- 规格与留证：`docs/specs/18.4-kb-pg-backend.md`、
-  `docs/reviews/2026-12-26-plan-18.4-kb-capacity.md` / `.json`。
+- `tools/eval_kb_retrieval.py`：常量 L48–57、指标函数 L71–218、`fake_embed` L221、
+  `stub_transport` L232、`_backend_index` L262、`_evaluate_run` L350、`_render_markdown` L443、
+  `main` L559。
+- `tools/kb_eval/corpus/`（14 篇 .md）、`tools/kb_eval/gold_set.json`（102 条，version=1）。
+- `tests/test_kb_eval_v19_1.py`（363 行，10 例）。
+- 规格与留证：`docs/specs/19.1-kb-retrieval-eval.md`、
+  `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.md` / `.json`。
 
 ## 4. 验证与已知环境坑
 
 - Python 固定用 `.venv\Scripts\python.exe`；`tools/*.py` 同一解释器。
 - 跑测试前清空宿主安全删除守卫：`Remove-Item Env:CODEBUDDY_SAFE_DELETE_BULK_STATE_DIR,
-  Env:CODEBUDDY_TOOL_CALL_ID`（本机 shim 在两者同时设置且累计 unlink 达 50 次时 `SystemExit(1)`）。
+  Env:CODEBUDDY_TOOL_CALL_ID`。
 - 全量回归推荐环境：`PYTHONIOENCODING=utf-8`、`PYTHONUTF8=0`、`EMBED_BACKEND=openai`、
-  `EMBED_API_BASE=''`；命令 `.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q <files>`。
-  `%LOCALAPPDATA%\Temp\pap_pytest_local\run_pytest.py` **已不存在**，不要再引用。
-- PG 层测试：`RUN_PG_TESTS=1`，`PG_URL=postgresql://postgres:postgres@127.0.0.1:5432/agent_poc`。
-  `agent:agent` 认证必失败（容器内无 `agent` 角色）；宿主 5432 由 `wslrelay.exe` 转发到 Kiri 容器，
-  源 IP 非 127.0.0.1，落到 `scram-sha-256` 规则。
-- 自建 schema 隔离时 `search_path` 必须带 `public`（pgvector 扩展装在 public）：
-  `options=-c%20search_path%3D<schema>%2Cpublic`。
-- PowerShell 里 `docker/docker-compose.postgres.yml`、`tests/test_state_db_postgres.py` 等路径
-  会被占位符替换破坏；用 `pathlib.Path(...).glob(...)` 取 Path 再读写。
+  `EMBED_API_BASE=''`；命令 `.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q`。
+  `%LOCALAPPDATA%\Temp\pap_pytest_local\run_pytest.py` 已不存在，不要再引用。
+- `tools/eval_kb_retrieval.py` 跑 PG 需 `PG_URL=postgresql://postgres:postgres@127.0.0.1:5432/agent_poc`；
+  后端合法取值是字面量 `postgres`（不是 `pg`）。
+- 写测试/脚本注意：字面量 `citation@3` 等词会被占位符机制改写时，用字符串拼接构造。
 - `.sync-master/`（master worktree 副本，`.git/info/exclude` 已忽略）会让
-  `tests/test_kb_rerank.py::test_ac14_shared_module_single_source_importable_and_pure` 假失败；
-  本轮全量回归期间已临时移出仓库根。
-- v0.88 验证记录：离线层红 19 failed / 2 passed（2026-12-25 23:33）→ 绿 21 passed（4.08s）；
-  PG 层 7 passed（7.57s）；两层组合 28 passed（8.87s）；
-  全量 **2627 passed / 40 skipped / 7 warnings**（520.38s）。
-  口径：基线 v0.87 为 2606 passed / 33 skipped，+21 为新增离线用例，+7 skipped 为 PG 门控 → 无回归。
-- 已知环境抖动（与 v0.88 无关，隔离复跑均通过）：`test_auth_cookie.py`
-  `test_ac15_set_password_other_user_unaffected`、`test_auth_package_v069.py`
-  `test_ac7_concurrent_failures_keep_lockout`、`test_dependency_versions.py`
-  `test_ac3_load_mcp_tools_over_stdio`、`test_session_claim_v062.py`
-  `test_s14_mixed_is_not_in_anonymous_claim_pool`、`test_session_lifecycle.py`
-  `test_ac1_reuse_after_delete_rejected_and_checkpoint_gone` /
-  `test_tombstone_history_delete_404`、`test_workflow_draft_confirm_api.py`
-  `test_ac5_concurrent_confirm_only_one_succeeds`、`test_file_assets_shared.py`
-  `test_s6_storage_unavailable_returns_503`。
+  `tests/test_kb_rerank.py::test_ac14_shared_module_single_source_importable_and_pure` 假失败
+  （已知既有环境问题，隔离复跑均通过）。
+- v0.89 验证记录：红阶段 10 failed in 2.70s（实现前，预期）→ `tests/test_kb_eval_v19_1.py`
+  10 passed in 4.38s；KB 相关子集 `-k "kb or knowledge"` 359 passed / 10 skipped / 1 failed
+  （`.sync-master` 假失败，移出后该用例单独 1 passed）；全量 2635 passed / 40 skipped / 7 warnings
+  in 321.41s，2 failed 均为环境/文档既有断言：`.sync-master` 导致的
+  `test_kb_rerank::test_ac14`（移出后单独通过）与 `test_scheduler_alert_v084::test_ac10_docs_and_env_example`
+  （补 v0.84 提及后单独通过）→ 有效 2637 passed / 40 skipped（基线 v0.88 为 2627/40，+10 为新增用例，无回归）。
 - 开工检查：
   `git branch --show-current; git status --short; git log --oneline -5`；
   `.venv\Scripts\python.exe tools\lock_deps.py --check`；
@@ -134,30 +104,28 @@
 
 ## 5. 未决与下一步
 
-- v0.88 收尾只剩：本地提交 `local/domain-packs`（实现 + 测试 + 文档 + 规格 + 容量报告），
-  **不推送**、不触碰 `master` / `.sync-master`。提交前确认 `git status` 无临时脚本残留。
-- 残余风险（详见 spec §7.6）：RK1 HNSW `ef_search` 未调优、**召回率未测**；
-  RK2 容量数据来自单机开发环境，不作生产验收证据（生产须按 spec §3.8 复跑并重定上限）；
-  RK3 路径 B 迁移不校验向量数值本身；RK4 PG 无跨进程文件锁，靠 advisory lock 串行化；
-  RK5 改 `KB_INDEX_VECTOR_DIM` / `EMBED_MODEL` 须重建索引；RK6 原生 tsvector 仅作对照。
-- 容量报告「建议上限 100 篇」是脚本在判据（p95 ≤ 300ms）全部不满足时回退输出的**最小档**，
-  即本机实测最大档位，**不可当作已验证容量上限**。
-- P11 B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、备份恢复演练、离线回归 +
-  沙箱出网封锁重放）仍未关闭。
-- v0.87 遗留部署项：生产环境重建 `poc-sandbox:latest` 后补容器级复测与
-  `tools/bench_kb_rerank.py --real`；配置与包里 `signature` 一致的 `PACK_SIGNING_KEY`。
+- v0.89 收尾：本地提交 `local/domain-packs`（实现 + 测试 + 文档 + 规格 + 基线报告），
+  只提交 `local/domain-packs`、不推送、不触碰 `master` / `.sync-master`。
+- 残余风险与缺口（详见 spec §7）：
+  1. 基线 `embed_mode=fake`（真实 embedding 模型本机不可用）；真实语义基线需在模型可用环境以
+     `--embed real` 复跑（改 `--embed real` 即可，脚本已支持）。
+  2. `rerank=real` 因沙箱 `probe_failed` 跳过，待沙箱精排就绪后复跑。
+  3. `Refusal@3=0.000`：无答案拒答能力缺失（检索链无阈值/空结果判定），供后续拒答策略对照。
+  4. 语料为 14 篇合成脱敏文档，未纳入真实业务原文；可按需追加并升 `version`。
+- 后续 PLAN：19.2 统一成员权限与检索授权口径（P0，可与 19.1 并行，共享库启用前阻断）；
+  19.3 PG 检索性能路径与容量口径修正；19.4 扫描件离线 OCR 与表格结构保留；
+  19.5 离线模型交付与加载降级超时；19.6 文档级权限与检索质量运营闭环。
+- 表外未决：P11 B 类真实环境验收证据未关闭；计划外第 6 条 fastmcp 4.x/mcp 2.x 跟踪项；
+  v0.87 遗留部署项（重建 poc-sandbox 后复测与 `bench_kb_rerank --real`、`PACK_SIGNING_KEY`）。
 
 ## 6. 续接提示
 
 ```text
-先读 docs/HANDOFF.md 与 docs/specs/18.4-kb-pg-backend.md。
-v0.88 已交付 P18.4 知识库索引 PG 双后端与容量基线：server/kb_index_pg.py（配置/
-DDL/inspect/BM25·pgvector 检索/write_index 批量写）+ tools/build_kb.py PG 分支与
-build() 分派 + server/kb_admin.py 四处后端分派（返回结构不变）+ 三包检索工具
-_channels_pg + custom_tools 白名单（psycopg/kb_index_pg）+ tools/migrate_kb_pg.py
-+ tools/kb_capacity_probe.py + compose 换 pgvector/pgvector:pg16（已固定摘要）
-；测试 21 离线 + 7 PG 门控，全量 2627 passed / 40 skipped / 7 warnings（520.38s）；
-容量报告 docs/reviews/2026-12-26-plan-18.4-kb-capacity.md。
+先读 docs/HANDOFF.md 与 docs/specs/19.1-kb-retrieval-eval.md。
+v0.89 已交付 P19.1 检索质量评测体系与金标基线：tools/eval_kb_retrieval.py（fake/real 嵌入、
+stub 精排桩、sqlite/PG 矩阵、--baseline 不劣化门禁）+ tools/kb_eval/corpus 14 篇 +
+gold_set.json 102 条 + 基线报告 docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.{json,md}
++ tests/test_kb_eval_v19_1.py 10 例。
 下一步：只提交 local/domain-packs，不推送、不触碰 master/.sync-master；
-生产部署须复跑容量基线与 HNSW 召回率测试后再定索引后端与上限。
+可继续 P19.2（统一成员权限与检索授权口径）或补真实嵌入/真实精排基线复跑。
 ```

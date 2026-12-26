@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.88**（2026-12-26）
+**版本：v0.89**（2026-12-26）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -613,10 +613,15 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   `docs/specs/18.3-rerank.md`，质量留证
   `docs/reviews/2026-12-20-plan-18.3-rerank-quality.md`）已交付；18.4 索引 PG 双后端
   与容量基线（v0.88，spec `docs/specs/18.4-kb-pg-backend.md`，容量留证
-  `docs/reviews/2026-12-26-plan-18.4-kb-capacity.md`）已交付。
+   `docs/reviews/2026-12-26-plan-18.4-kb-capacity.md`）已交付。
+- **P19 知识库检索质量、授权一致性与离线交付整改**（2026-12-26 立项，PLAN 序号 74–79）：
+  19.1 检索质量评测体系与金标基线（v0.89，spec `docs/specs/19.1-kb-retrieval-eval.md`，
+  基线 `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.md`）已交付；19.2–19.6 待开工。
 执行优先级与依赖见 `docs/PLAN.md`。
 
 ## 版本记录
+
+- **v0.89**：检索质量评测体系与金标基线（PLAN P19.1，规格 `docs/specs/19.1-kb-retrieval-eval.md`，基线 `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.json` / `.md`，手册 `docs/KB_GUIDE.md` §3.3）——建立可重复执行的离线检索质量评测，不改生产检索算法：① **金标与合成语料**：`tools/kb_eval/gold_set.json` 共 102 条（原文命中 30 / 同义改写 30 / 跨部门术语 20 / 干扰文档 12 / 无答案 10）配 `tools/kb_eval/corpus/*.md` 14 篇合成脱敏制度文档，无敏感原文；② **评测脚本** `tools/eval_kb_retrieval.py` 复用 `kb_admin.search_preview` 生产检索链（含 SQLite/PG 双后端与精排开关），输出 Recall@10、MRR、nDCG@10、端到端 Citation@3 与无答案题 Refusal@3 及分类指标；默认 fake 嵌入 + rerank off + sqlite 离线秒级可跑且确定性，`--baseline` 做不劣化门禁（退化超 `--tolerance` 退出码 2）；临时目录建库 + 独立 PG schema 用完即删，不污染仓库 `kb/`；③ **基线结论**：SQLite 与 PG 指标逐项一致（Recall 0.946，rerank=off/stub 下 MRR 0.349→0.861、nDCG 0.487→0.883、Citation@3 0.359→0.533），`rerank=real`（沙箱探活失败）与真实嵌入（本机无模型）记 skipped 并写明原因，`Refusal@3=0.000` 如实记为当前拒答缺口；④ **测试** `tests/test_kb_eval_v19_1.py` 10 例（金标结构/覆盖/脱敏、手算指标、聚合、CLI 确定性、门禁退出码、基线结构、文档回填）。
 
 - **v0.88**：知识库索引 PG 双后端与容量基线（PLAN P18.4，规格 `docs/specs/18.4-kb-pg-backend.md`，容量留证 `docs/reviews/2026-12-26-plan-18.4-kb-capacity.md`，手册 `docs/DEPLOYMENT.md` 步骤 7 / `docs/PACK_GUIDE.md`）——知识库索引从 SQLite 单文件扩展为双后端，SQLite 仍是单实例默认、行为不变：① **共享模块** `server/kb_index_pg.py`（只依赖标准库，`psycopg` 函数体内惰性导入，不碰 `sqlite3`、不 import `server`）：`resolve_backend()`（`KB_INDEX_BACKEND` → `STATE_BACKEND` → `sqlite`，非法值 fail-fast）、`database_url()`（`KB_INDEX_DATABASE_URL` → `DATABASE_URL`）、`vector_dim()`（默认 512）、`ddl()`（`kb_chunks`/`kb_df`/`kb_meta`/`kb_doc_fingerprints` + GIN `terms jsonb_path_ops` + HNSW `vec vector_ip_ops`，全 `IF NOT EXISTS`，独立于 `db.PG_DDL`）、`connect`/`ensure_schema`/`column_dim`/`assert_dim`、`inspect`（与 SQLite `_inspect_existing_index` 同口径同 reason 枚举）、`bm25_candidates`（`terms ?| %s` 走 GIN）/`vector_candidates`（`ORDER BY vec <#> %s::vector`）/`native_tsquery_candidates`（仅基准对照）、`write_index`（`pg_advisory_xact_lock` 取代 `kb.lock`，200 行/批多值 INSERT，df/meta `ON CONFLICT DO UPDATE`）。② **构建侧** `tools/build_kb.py`：抽出 `_parse_and_embed` 复用，新增 `_pg_full_rebuild`/`_pg_incremental_rebuild`/`_build_pg`，`build()` 按后端分派；增量语义与 SQLite 同构（指纹比对、`embed_config_changed` 回退全量、引擎不可用降级 BM25-only）。③ **检索侧** `server/kb_admin.py`：`index_state`/`doc_chunk_counts`/`doc_chunks`/`search_preview` 四处分派，`_preview_channels_pg` 与 SQLite 同式 BM25（k1=1.5/b=0.75）与 RRF/精排复用；PG 不可达 fail-fast「知识库索引数据库不可用」，不回退 SQLite。④ **包工具** 三包检索工具加 `_channels_sqlite`/`_channels_pg` 分派（PG 走 `import kb_index_pg`），`custom_tools` 白名单加 `psycopg`/`kb_index_pg`。⑤ **迁移与容量** `tools/migrate_kb_pg.py`（路径 A 全量重建为默认兜底 / 路径 B 搬旧 `vec` BLOB 零 embed，带 `precheck` + `--dry-run`，搬后跑 `build_kb` 返回 `unchanged` 即对齐）、`tools/kb_capacity_probe.py`（文档数阶梯 → 建索引耗时/体积/查询 p50·p95 + AC9 四方法基准，落 `docs/reviews/<日期>-plan-18.4-kb-capacity.{md,json}`）。⑥ **配置与部署** `docker/docker-compose.pg.yml` 换 `pgvector/pgvector:pg16` 并固定摘要（`docker/image-pins.json` 同步）、`.env.example` 三键、`DEPLOYMENT.md` 步骤 7 补迁移与回滚、`PACK_GUIDE.md` 补双栈与白名单。⑦ **测试与数据**：`tests/test_kb_pg_backend.py` 21 例（离线）、`tests/test_kb_pg_parity.py` 7 例（`RUN_PG_TESTS=1` 门控、独立 schema 隔离），红 19 failed / 2 passed → 绿 **28 passed**；全量 **2627 passed / 40 skipped / 7 warnings**（基线 2606/33，+21 新增 +7 门控跳过 = 无回归）。容量实测（12 vCPU / dim512 / 30 块每篇）：sqlite 100/300/500 篇 p95 478/2684/2348 ms，pg 616/1926/2631 ms；AC9 基准 pgvector HNSW 与原生 tsvector 均慢于「应用侧打分 + numpy 点积」现路径，小库维持现有检索路径更优。
 
