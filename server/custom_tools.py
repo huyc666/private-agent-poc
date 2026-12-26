@@ -713,18 +713,53 @@ def pack_scope_denied(pack: str, allowed_roles: list | None,
     return (f"领域包「{pack}」仅限 {shown} 部门使用，当前身份无权限调用")
 
 
+def kb_pack_tool_denied(knowledge_bases: list | None) -> str | None:
+    """声明了 knowledge_bases 的包执行侧授权（v0.90 / PLAN 19.2）：全部声明库经
+    kb_access.kb_recall_allowed 放行才执行（ALL 语义，fail-closed）；拒绝文案固定，
+    不暴露库名/包内路径。每次调用实时解析身份（不缓存）。"""
+    kbs = [str(k).strip() for k in (knowledge_bases or []) if str(k).strip()]
+    if not kbs:
+        return None
+    from . import kb_access
+    try:
+        username, role, department = kb_access.current_kb_identity()
+    except Exception:
+        return kb_access.KB_TOOL_DENIED
+    for kb in kbs:
+        try:
+            if not kb_access.kb_recall_allowed(kb, role, department,
+                                               username=username):
+                return kb_access.KB_TOOL_DENIED
+        except Exception:
+            return kb_access.KB_TOOL_DENIED
+    return None
+
+
 def _guard_pack_tool(tool, pack: str, allowed_roles: list | None,
-                     allowed_departments: list | None = None):
+                     allowed_departments: list | None = None,
+                     knowledge_bases: list | None = None):
     """包级 RBAC 执行侧包装：替换 StructuredTool 的执行入口（func/coroutine），
-    调用前先做角色+部门校验（PLAN 2.3）。args_schema 与描述已按原函数构建，
-    仅替换执行函数不影响参数定义；同步/异步两条路径分别包装。"""
-    if tool is None or not (allowed_roles or allowed_departments):
+    调用前先做角色+部门校验（PLAN 2.3）。声明了 knowledge_bases 的包（v0.90 /
+    PLAN 19.2）改由 kb_pack_tool_denied 逐库判定成员/授权（含无 RBAC 配置的包）。
+    args_schema 与描述已按原函数构建，仅替换执行函数不影响参数定义；同步/异步
+    两条路径分别包装。"""
+    kbs = [str(k).strip() for k in (knowledge_bases or []) if str(k).strip()]
+    if tool is None or not (allowed_roles or allowed_departments or kbs):
         return tool
+
+    def _deny() -> str | None:
+        denied = pack_scope_denied(pack, allowed_roles, allowed_departments)
+        if denied:
+            return denied
+        if kbs:
+            return kb_pack_tool_denied(kbs)
+        return None
+
     if tool.func is not None:
         orig = tool.func
 
         def _guarded(*args, **kwargs):
-            denied = pack_scope_denied(pack, allowed_roles, allowed_departments)
+            denied = _deny()
             if denied:
                 return denied
             return orig(*args, **kwargs)
@@ -734,7 +769,7 @@ def _guard_pack_tool(tool, pack: str, allowed_roles: list | None,
         orig_coro = tool.coroutine
 
         async def _guarded_async(*args, **kwargs):
-            denied = pack_scope_denied(pack, allowed_roles, allowed_departments)
+            denied = _deny()
             if denied:
                 return denied
             return await orig_coro(*args, **kwargs)
@@ -745,7 +780,8 @@ def _guard_pack_tool(tool, pack: str, allowed_roles: list | None,
 
 def build_tool(path: Path, pack: str = "", env: dict | None = None,
                allowed_roles: list | None = None,
-               allowed_departments: list | None = None):
+               allowed_departments: list | None = None,
+               knowledge_bases: list | None = None):
     """按当前执行模式构建单个工具的 StructuredTool（领域包加载复用）。
     返回 None 表示构建失败（sandbox-down / 签名提取失败 / 本地导入失败）。
     env 为包级环境变量生效值，仅沙箱模式随请求透传（local 模式已注入进程环境）。
@@ -760,15 +796,17 @@ def build_tool(path: Path, pack: str = "", env: dict | None = None,
             # v0.48.0 P1 / v0.66：白名单仅保留给 Mock 开发模式；真实模型
             # 模式即使配置了包名也不得把工具代码放进主进程执行。
             return _guard_pack_tool(make_local_tool(path), pack,
-                                    allowed_roles, allowed_departments)
+                                    allowed_roles, allowed_departments,
+                                    knowledge_bases)
         meta = _extract_signature(path)
         if meta is None:
             logger.warning(f"[custom-tools] {path.name} 签名提取失败，跳过")
             return None
         return _guard_pack_tool(_make_sandbox_tool(meta, pack, env),
-                                pack, allowed_roles, allowed_departments)
+                                pack, allowed_roles, allowed_departments,
+                                knowledge_bases)
     return _guard_pack_tool(make_local_tool(path), pack, allowed_roles,
-                            allowed_departments)
+                            allowed_departments, knowledge_bases)
 
 
 def load_langchain_tools() -> list:

@@ -1,6 +1,6 @@
 # 知识库运维手册
 
-适用版本：v0.87（PLAN P14 / P15 / P16 / P18.1 / P18.2 / P18.3）。面向平台管理员与 FDE：如何建库、入库文档、
+适用版本：v0.90（PLAN P14 / P15 / P16 / P18.1 / P18.2 / P18.3 / P18.4 / P19.1 / P19.2）。面向平台管理员与 FDE：如何建库、入库文档、
 重建索引、配置领域包授权、诊断检索质量、批量导入、核对使用侧可见性、排障与日常维护。
 
 ## 1. 它是什么
@@ -251,6 +251,21 @@ v0.80 新增的三个只读/批量端点（控制台按钮的等价入口）：
 `/api/kb/source`、`/api/kb/mine`（`visible_libraries`）与维护端点守卫同口径。
 未声明库对非成员仍不可见、不可读（404 同文案「知识库不存在」）。
 
+**统一召回口径（v0.90 / PLAN 19.2：`kb_recall_allowed`）**
+
+对话包工具与检索预览在 `kb_allowed` 之外补上成员状态强制校验，堵住
+「包内检索工具绕过 `kb_members`」的旁路：
+
+| 入口 | 判定 | 规则 |
+|---|---|---|
+| 对话包工具（`custom_tools._guard_pack_tool`） | 先包级 `pack_scope_denied`，再逐库 `kb_access.kb_recall_allowed`（ALL 语义） | 库在 `kb_members` 有任意行（含 removed）即视为启用成员管理：`active` 放行；`removed`、无成员行的非成员（含 admin）、无身份、查询异常一律拒绝，返回固定文案「无权访问该知识库，请联系管理员或知识库所有者。」；无任何成员行则回退 `kb_allowed`（声明包 RBAC / 开放模式，兼容既有行为）。守卫每次调用实时解析身份，无按身份缓存 |
+| 检索预览（`GET /api/admin/kb/{name}/search`） | 管理端点守卫（仅 admin）→ `search_preview` 对 managed 库用 `kb_allowed` | `active` 放行；`removed` 即使 admin 也拒绝（404「知识库不存在或无权访问」）；普通非成员用户被管理端点守卫 403 拒绝；非成员 admin 对已被包声明的库保留 18.2 全局预览视图（与 `/api/kb/source` 同口径），对未声明库拒绝；库无成员行时保持既有行为 |
+| `/api/kb/source`、`/api/kb/mine`、维护端点 | `kb_allowed` + `_kb_maintain_guard` | 同 18.2，不变 |
+
+拒绝文案不包含库名、文档名或路径；包工具源码仍保持自包含（不 import server），
+成员状态在主进程守卫层判定（沙箱 / local 同口径）。领域包若声明了
+`knowledge_bases` 但自身未配置 `allowed_roles`/`allowed_departments`，也一律被守卫包装。
+
 **维护端点权限变化（Q5）**
 
 `POST /api/admin/kb/{name}/rebuild`、`POST /api/admin/kb/{name}/docs`、
@@ -282,9 +297,10 @@ v0.80 新增的三个只读/批量端点（控制台按钮的等价入口）：
   访问、可被申请/审批与由 admin 维护，但不能邀请/转让/移除。运维可在 STATE_DB
   认领 owner：
   `INSERT INTO kb_members (kb, username, role, status, invited_by, created, updated) VALUES ('<kb>', '<admin>', 'owner', 'active', '<admin>', <now>, <now>);`
-- 已知边界：领域包包内自包含检索工具不接入 `kb_members`（新共享库未在启用包声明时，
-  成员可读原文但不能被包内检索工具检索）；无「修改成员角色」工具（移除后重新邀请）；
-  无文档级权限；无主动通知。
+- 已知边界：新共享库未在启用包声明时，成员可读原文（`/api/kb/source`、`/api/kb/mine`）但
+  不能被任何包内检索工具检索（包工具只对其 `knowledge_bases` 声明库判定，v0.90 起这些
+  声明库的召回统一受 `kb_recall_allowed` 约束，已不再是旁路）；无「修改成员角色」工具
+  （移除后重新邀请）；无文档级权限；无主动通知。
 
 ## 3. 命令行与脚本化
 

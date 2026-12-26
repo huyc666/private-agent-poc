@@ -67,7 +67,7 @@ def load_pack_tools() -> list:
             if not custom_tools.NAME_PATTERN.match(name):
                 logger.warning(f"[packs] 非法工具名「{name}」（包 {pack['name']}），跳过")
                 continue
-            tool = custom_tools.build_tool(path, pack=pack['name'], env=eff_env, allowed_roles=pack.get('allowed_roles'), allowed_departments=pack.get('allowed_departments'))
+            tool = custom_tools.build_tool(path, pack=pack['name'], env=eff_env, allowed_roles=pack.get('allowed_roles'), allowed_departments=pack.get('allowed_departments'), knowledge_bases=pack.get('knowledge_bases'))
             if tool is None:
                 logger.warning(f"[packs] {pack['name']}/{name} 构建失败，跳过")
                 continue

@@ -689,7 +689,10 @@ def _preview_channels_pg(name: str, query: str, terms: list[str],
 
 def search_preview(name: str, query: str, *, top_k: int = 5,
                    embed_fn=_UNSET, as_role: str | None = None,
-                   as_department: str | None = None) -> dict:
+                   as_department: str | None = None,
+                   actor_username: str | None = None,
+                   actor_role: str | None = None,
+                   actor_department: str | None = None) -> dict:
     """检索预览：复现包内检索工具的双通道打分与 RRF 融合，输出可解释明细。
 
     只读，不写任何文件；仅用于控制台核对「为什么这条被检索到」。
@@ -699,7 +702,14 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
 
     v0.87（P18.3）：RRF 融合后按 RERANK_CANDIDATES 取候选送精排服务重排；
     未启用或任何失败整批退化为 RRF 原序，并回填 reranked / rerank_error。
+
+    v0.90（PLAN 19.2）：传入 actor_username/actor_role/actor_department 且目标库
+    启用成员管理（kb_members 有该库任意行）时校验成员状态（统一走
+    kb_access.kb_recall_allowed），非 active 成员 fail-closed 抛 KbAdminError；
+    不传 actor（内部脚本/评测）或未启用成员管理的库保持既有行为。
     """
+    if _actor_recall_denied(name, actor_username, actor_role, actor_department):
+        raise KbAdminError(_ACTOR_DENIED)
     lib_dir = _library_dir(name)
     if lib_dir is None:
         raise KbAdminError(f"知识库「{name}」不存在")
@@ -1077,7 +1087,35 @@ def visible_libraries(role: str | None, department: str | None = None,
 
 # ---------------------------------------------------------------- 按包视角模拟
 
-def _access_report(kb: str, role: str | None, department: str | None) -> dict:
+def _actor_recall_denied(kb: str, actor_username: str | None,
+                         actor_role: str | None,
+                         actor_department: str | None) -> bool:
+    """actor 召回校验（v0.90 / PLAN 19.2）：未传 actor 或库未启用成员管理 → 放行；
+    启用成员管理 → 以 kb_allowed 为准（成员行先行：active 放行 / removed 否决，
+    无成员行回退包 RBAC，保留全局 admin 对声明库的既有预览视图）；查询异常
+    fail-closed。对话包工具路径仍用更严格的 kb_recall_allowed（非成员一律拒绝）。"""
+    if actor_role is None and actor_username is None:
+        return False
+    try:
+        from . import kb_members
+        managed = kb_members.has_members(kb)
+    except Exception:
+        return True
+    if not managed:
+        return False
+    try:
+        return not kb_access.kb_allowed(
+            kb, actor_role, actor_department or "",
+            username=actor_username or None)
+    except Exception:
+        return True
+
+
+_ACTOR_DENIED = "知识库不存在或无权访问"
+
+
+def _access_report(kb: str, role: str | None, department: str | None,
+                   username: str | None = None) -> dict:
     """按包视角模拟 RBAC：逐声明包给出角色/部门两维判定与最终放行结果。
 
     与 kb_access.kb_allowed 同口径（多包 OR），但把中间结果摊开，
@@ -1113,4 +1151,12 @@ def _access_report(kb: str, role: str | None, department: str | None) -> dict:
         reason = "放行（" + "、".join(hits) + "）"
     else:
         reason = entries[0]["denied"] or "无权限"
-    return {"mode": "acl", "allowed": allowed, "packs": entries, "reason": reason}
+    report = {"mode": "acl", "allowed": allowed, "packs": entries,
+              "reason": reason}
+    if username is not None:
+        try:
+            from . import kb_members
+            report["member"] = kb_members.member_snapshot(kb, username)
+        except Exception:
+            report["member"] = {"managed": None, "state": "error", "role": None}
+    return report

@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.89**（2026-12-26）
+**版本：v0.90**（2026-12-26）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -616,10 +616,13 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
    `docs/reviews/2026-12-26-plan-18.4-kb-capacity.md`）已交付。
 - **P19 知识库检索质量、授权一致性与离线交付整改**（2026-12-26 立项，PLAN 序号 74–79）：
   19.1 检索质量评测体系与金标基线（v0.89，spec `docs/specs/19.1-kb-retrieval-eval.md`，
-  基线 `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.md`）已交付；19.2–19.6 待开工。
+  基线 `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.md`）已交付；19.2 统一成员权限与
+  检索授权口径（v0.90，spec `docs/specs/19.2-kb-authz-unification.md`）已交付；19.3–19.6 待开工。
 执行优先级与依赖见 `docs/PLAN.md`。
 
 ## 版本记录
+
+- **v0.90**：统一成员权限与检索授权口径（PLAN P19.2，规格 `docs/specs/19.2-kb-authz-unification.md`，手册 `docs/KB_GUIDE.md` §2.7）——堵住 18.2 遗留的「包内检索工具/检索预览绕过 `kb_members`」旁路，消除共享库上线前的授权缺口，不改未启用成员管理场景的既有兼容语义：① **成员管理查询**（`server/kb_members.py`）：新增 `has_members(kb)`（该库在 `kb_members` 有任意一行含 removed 即视为启用成员管理，避免移除后回退到包 RBAC）与 `member_snapshot(kb, username)`（`{"managed","state","role"}`）；② **统一召回判定**（`server/kb_access.py`）：新增 `kb_recall_allowed(kb, role, department, username, packs_list)`——启用成员管理的库仅 `active` 成员放行（removed/无行/无身份/查询异常一律 fail-closed 拒绝），未启用则回退既有 `kb_allowed`；新增 `current_kb_identity()` 与固定拒绝文案 `KB_TOOL_DENIED`；③ **对话包工具执行侧守卫**（`server/custom_tools.py` + `server/packs/loader.py`）：`build_tool`/`_guard_pack_tool` 新增 `knowledge_bases` 参数（`loader` 传入 `pack.get('knowledge_bases')`），含 `knowledge_bases` 的包即使无 `allowed_roles`/`allowed_departments` 也一律包装；每次调用先做既有 `pack_scope_denied`（保持多包共享库下各包工具按本包白名单隔离），再逐库 `kb_recall_allowed`（多库 ALL 语义，任一拒绝即返回统一文案，不泄露库名/路径）；主进程守卫覆盖 local 与 sandbox 两条执行路径，包工具源码仍自包含不 import server；④ **检索预览**（`server/kb_admin.py` + `server/routes/kb_admin.py`）：`search_preview` 新增 keyword-only `actor_username/actor_role/actor_department`，路由从 `request.state.user` 透传；启用成员管理的库用 `kb_allowed` 判定（active 放行、removed 即使 admin 也拒绝——404「知识库不存在或无权访问」；非成员普通用户被管理端点守卫 403 拒绝；非成员全局 admin 对已被包声明的库保留 18.2 预览全局视图，与 `/api/kb/source` 同口径）；不传 actor 的内部直调与未启用成员管理的库保持原行为；⑤ **诊断明细**：`_access_report(..., username=)` 在 ACL 分支追加 `member` 段（`managed/state/role`，异常记 `error`），开放模式返回体逐字段不变；⑥ **缓存隔离**：全链路无按身份的结果缓存，守卫闭包每次实时解析 ContextVar/`current_user` 身份；⑦ **测试**：新增离线 `tests/test_kb_authz_v19_2.py` 15 例（AC1–AC10：removed/非成员拦截、active 各角色放行、未启用兼容、跨用户跨库交错隔离、三包守卫全覆盖、fail-closed、多库 ALL、诊断段、文档同步；红 11 failed/4 passed → 绿 15 passed），既有 KB 回归与全量回归结果见 `docs/HANDOFF.md` §4。
 
 - **v0.89**：检索质量评测体系与金标基线（PLAN P19.1，规格 `docs/specs/19.1-kb-retrieval-eval.md`，基线 `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.json` / `.md`，手册 `docs/KB_GUIDE.md` §3.3）——建立可重复执行的离线检索质量评测，不改生产检索算法：① **金标与合成语料**：`tools/kb_eval/gold_set.json` 共 102 条（原文命中 30 / 同义改写 30 / 跨部门术语 20 / 干扰文档 12 / 无答案 10）配 `tools/kb_eval/corpus/*.md` 14 篇合成脱敏制度文档，无敏感原文；② **评测脚本** `tools/eval_kb_retrieval.py` 复用 `kb_admin.search_preview` 生产检索链（含 SQLite/PG 双后端与精排开关），输出 Recall@10、MRR、nDCG@10、端到端 Citation@3 与无答案题 Refusal@3 及分类指标；默认 fake 嵌入 + rerank off + sqlite 离线秒级可跑且确定性，`--baseline` 做不劣化门禁（退化超 `--tolerance` 退出码 2）；临时目录建库 + 独立 PG schema 用完即删，不污染仓库 `kb/`；③ **基线结论**：SQLite 与 PG 指标逐项一致（Recall 0.946，rerank=off/stub 下 MRR 0.349→0.861、nDCG 0.487→0.883、Citation@3 0.359→0.533），`rerank=real`（沙箱探活失败）与真实嵌入（本机无模型）记 skipped 并写明原因，`Refusal@3=0.000` 如实记为当前拒答缺口；④ **测试** `tests/test_kb_eval_v19_1.py` 10 例（金标结构/覆盖/脱敏、手算指标、聚合、CLI 确定性、门禁退出码、基线结构、文档回填）。
 

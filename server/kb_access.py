@@ -8,6 +8,8 @@ from pathlib import Path
 
 from . import config, custom_tools, packs
 
+KB_TOOL_DENIED = "无权访问该知识库，请联系管理员或知识库所有者。"
+
 
 def _kb_home() -> Path:
     """知识库根目录（kb/<库名>/<文档名>）。独立函数便于测试替身注入。"""
@@ -60,3 +62,44 @@ def kb_allowed(kb: str, role: str | None, department: str | None = None,
                     role=role, department=department or "") is None:
                 return True
     return False
+
+
+def kb_recall_allowed(kb: str, role: str | None, department: str | None = None,
+                      username: str | None = None,
+                      packs_list: list[dict] | None = None) -> bool:
+    """统一召回授权（v0.90 / PLAN 19.2）：所有检索入口的单一判定。
+
+    - 启用成员管理（kb_members 有该库任意一行，含 removed）：成员状态权威——
+      active 放行；removed 与无成员行（含 admin、开放模式匿名）一律拒绝；
+      无 username 拒绝。
+    - 未启用成员管理：回退 kb_allowed（声明包 RBAC；开放模式 role=None 仅声明库放行，
+      兼容 18.2 之前语义）。
+    任何查询异常 fail-closed 返回 False。"""
+    try:
+        from . import kb_members
+        managed = kb_members.has_members(kb)
+    except Exception:
+        return False
+    if managed:
+        if not username:
+            return False
+        try:
+            return kb_members.membership_state(kb, username) == "active"
+        except Exception:
+            return False
+    return kb_allowed(kb, role, department, packs_list=packs_list,
+                      username=username)
+
+
+def current_kb_identity() -> tuple[str | None, str | None, str | None]:
+    """当前调用身份 (username, role, department)，与路由层口径一致（返回副本，
+    不缓存；每次调用实时解析 ContextVar / current_user）。"""
+    from . import auth, usage
+    ident = usage.current_identity.get()
+    if ident is not None:
+        return (ident.username or None, ident.role, ident.department or "")
+    if not auth.enabled():
+        return (None, None, None)
+    username = usage.current_user.get() or ""
+    username = "" if username == "anonymous" else username
+    return (username or None, auth.current_role(), auth.current_department() or "")

@@ -178,11 +178,15 @@ async def admin_search_kb(request: Request, name: str, q: str = "",
     if err := _admin_guard(request):
         return err
     name = name.strip().lower()
+    user = getattr(request.state, "user", None) or {}
     try:
         data = await asyncio.to_thread(
             kb_admin.search_preview, name, q, top_k=top_k,
             as_role=(as_role.strip() or None),
-            as_department=(as_department.strip() or None))
+            as_department=(as_department.strip() or None),
+            actor_username=user.get("username", "") or "",
+            actor_role=user.get("role", "") or "",
+            actor_department=user.get("department", "") or "")
     except kb_admin.KbAdminError as exc:
         message = str(exc)
         code = 404 if "不存在" in message and "知识库" in message else 400

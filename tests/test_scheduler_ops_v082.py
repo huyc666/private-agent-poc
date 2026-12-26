@@ -174,6 +174,6 @@ def test_p171_docs_and_plan():
     plan = (ROOT / "docs" / "PLAN.md").read_text(encoding="utf-8")
     assert "| 17.1 | **67** ✅ |" in plan
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "**版本：v0.8" in readme
+    assert "**版本：v0." in readme
     assert "docs/SCHEDULER_OPS.md" in readme
     assert "**v0.82**" in readme

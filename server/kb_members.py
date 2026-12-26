@@ -144,6 +144,35 @@ def list_owner_kbs(username: str) -> list[str]:
             conn.close()
 
 
+def has_members(kb: str) -> bool:
+    """该库是否存在任何成员行（含 removed）——成员管理是否启用（v0.90 / PLAN 19.2）。"""
+    if not kb:
+        return False
+    conn = None
+    try:
+        conn = _connect()
+        _ensure_schema(conn)
+        row = _fetch_one(
+            conn, "SELECT 1 AS x FROM kb_members WHERE kb = ? LIMIT 1", (kb,))
+        return row is not None
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def member_snapshot(kb: str, username: str) -> dict:
+    """诊断快照：{"managed": bool, "state": "active"|"removed"|None, "role": str|None}。
+
+    查询异常向上抛出，由调用方按 fail-closed 处理。"""
+    managed = has_members(kb)
+    row = get_member(kb, username) if (managed and username) else None
+    return {
+        "managed": managed,
+        "state": row["status"] if row else None,
+        "role": row["role"] if row else None,
+    }
+
+
 def register_owner(kb: str, username: str) -> None:
     """建库后登记 owner（自开事务；幂等 upsert）。"""
     if not kb or not username:
