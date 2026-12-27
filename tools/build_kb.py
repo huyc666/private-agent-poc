@@ -47,6 +47,14 @@ try:
 except ImportError:                        # 脚本直跑：sys.path[0] = tools/
     import kb_parsers
 
+try:
+    from server import kb_embed
+except ImportError:                        # 脚本直跑：补 server/ 到导入路径
+    _SERVER_DIR = str(Path(__file__).resolve().parent.parent / "server")
+    if _SERVER_DIR not in sys.path:
+        sys.path.insert(0, _SERVER_DIR)
+    import kb_embed
+
 CHUNK_MAX = 500  # 每块目标最大字符数
 
 PARSE_EXTS = (".md", ".txt", ".docx", ".pdf", ".xlsx", ".pptx", ".html", ".htm")
@@ -139,6 +147,7 @@ def sha256_file(path: Path) -> str:
 
 
 _ENGINE = None
+_ENGINE_ERROR = None
 
 
 def _embed_model() -> str:
@@ -146,17 +155,24 @@ def _embed_model() -> str:
 
 
 def _get_engine():
-    """fastembed 引擎懒加载 + 进程内缓存（模型本地缓存目录，推理不联网）。"""
-    global _ENGINE
-    if _ENGINE is None:
-        from fastembed import TextEmbedding
-        _ENGINE = TextEmbedding(model_name=_embed_model(),
-                                cache_dir=os.environ.get("EMBED_CACHE_DIR") or None)
+    """fastembed 引擎懒加载 + 本地优先 + 短超时；失败缓存供后续快速返回。"""
+    global _ENGINE, _ENGINE_ERROR
+    if _ENGINE is not None:
+        return _ENGINE
+    if _ENGINE_ERROR is not None:
+        raise _ENGINE_ERROR
+    try:
+        _ENGINE = kb_embed.load_text_embedding(
+            _embed_model(), os.environ.get("EMBED_CACHE_DIR") or None)
+    except kb_embed.EmbedUnavailable as exc:
+        _ENGINE_ERROR = exc
+        raise
     return _ENGINE
 
 
 def _embed_local(texts: list[str]) -> list[list[float]]:
-    return [v.tolist() for v in _get_engine().embed(list(texts), batch_size=_EMBED_BATCH)]
+    return [v.tolist() if hasattr(v, "tolist") else list(v)
+            for v in _get_engine().embed(list(texts), batch_size=_EMBED_BATCH)]
 
 
 def _embed_openai(texts: list[str]) -> list[list[float]]:
@@ -645,7 +661,8 @@ def _parse_and_embed(kb_dir: Path, docs: list[Path], embed_fn) -> dict:
                 raise ValueError("返回向量维度不一致")
             embedded_chunks = len(chunks_all)
         except Exception as e:
-            print(f"WARNING：向量引擎不可用，本次仅建 BM25 索引（{type(e).__name__}）")
+            print("WARNING：向量通道不可用，索引/检索退化为 BM25"
+                  f"（{kb_embed.describe_error(e)}）")
             vecs = None
             dim = 0
             embedded_chunks = 0

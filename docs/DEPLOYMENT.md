@@ -551,9 +551,10 @@ WEATHER_API_URL=http://<内部代理>/v1/forecast
 
 - 检索为「关键词 + 语义」混合排序；语义引擎默认本地离线推理，未配置或引擎
   不可用时自动退化为关键词检索，不报错
-- **内网断网部署**：首次建索引需联网下载 embedding 模型到本地缓存（未设置
-  `EMBED_CACHE_DIR` 时用 fastembed 默认缓存位置）——先在联网机器跑一次建索引，
-  再把模型缓存目录整体拷贝到内网机器并用 `EMBED_CACHE_DIR` 指向它，即可断网全链路使用
+- **内网断网部署（v0.93）**：模型权重随离线包预置在 `models/fastembed-cache/`
+  （`MANIFEST.json` 逐文件 sha256 校验），运行期默认 `EMBED_LOCAL_FILES_ONLY=1`、
+  `HF_HUB_OFFLINE=1`，无需联网首次下载；把 `EMBED_CACHE_DIR` 指向该目录即可全程断网。
+  模型缺失或加载超过 `EMBED_LOAD_TIMEOUT`（默认 10 秒）时快速失败并告警，检索退化为 BM25
 - 损坏文档、扫描件 PDF、老格式（.doc/.xls/.ppt）自动跳过并打 WARNING，不阻塞整库
 - 知识更新：替换/新增文档后重跑该库的 build_kb 命令即可，不碰包签名、免重启
 - **部门专属库**（v0.17.26）：领域包用 `pack.yaml` 的 `allowed_departments` 声明可见
@@ -622,7 +623,8 @@ KB_INDEX_VECTOR_DIM=512
 PDF 解析改为逐页判定：有文本层的页直接取文本，无文本层的空页才走离线 OCR。OCR 由
 `rapidocr-onnxruntime`（内置 PP-OCRv4 检测/识别/方向模型，复用 `onnxruntime`）与
 `pypdfium2`（内置 PDFium 渲染）承担，模型随 wheel 交付，全程不访问网络、不依赖外部服务；
-离线部署按 `requirements.lock` 打入 wheelhouse 即可（`python tools/offline_bundle.py`）。
+离线部署按 `requirements.lock` 打入 wheelhouse 并预置模型缓存
+（`python tools/offline_bundle.py`，模型位于 `models/fastembed-cache/`）。
 依赖缺失或模型加载失败时自动降级：空页跳过并输出告警，不影响同文档文本页及其他文档；
 整份 PDF 无文本层且 OCR 不可用/无文字时该文档跳过（错误信息含「扫描件」）。
 
@@ -641,6 +643,15 @@ PDF 解析改为逐页判定：有文本层的页直接取文本，无文本层�
 不可用」「页数上限」三类告警并安排人工核对。xlsx 解析保留 Sheet 名、表头行、列字母/列名、
 实际 Excel 行号与合并单元格上下文（`第{r}行（表头）：A列=...` / `第{r}行：A列（列名）=...`），
 锚点仍为 `kind=sheet` + 实际行号，既有引用定位兼容。
+
+#### 离线模型交付与加载降级（v0.93，PLAN 19.5）
+
+宿主与领域包工具统一走 `server/kb_embed.py`：默认本地文件优先（`EMBED_LOCAL_FILES_ONLY=1`），
+加载受 `EMBED_LOAD_TIMEOUT`（默认 10 秒）保护，首次失败在进程内缓存，后续调用立即降级
+BM25 并告警，不再访问 HuggingFace 重试长阻塞。离线包用
+`python tools/offline_bundle.py --out dist/offline` 预置模型到 `models/fastembed-cache/`
+并纳入 `MANIFEST.json` 校验（`--verify` 可发现篡改/缺失；`--skip-models` 可跳过）。
+部署时设置 `EMBED_CACHE_DIR=<离线包>/models/fastembed-cache`、`HF_HUB_OFFLINE=1`。
 
 ### 步骤 8（可选）：AD / LDAP 账号直连登录（v0.27.0）
 

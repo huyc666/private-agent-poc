@@ -33,8 +33,10 @@ python3 -m venv .venv
 
 **知识库准备**（如启用知识库问答）：示例库各跑一次建索引
 `.venv/bin/python tools/build_kb.py kb/common` 与 `.venv/bin/python tools/build_kb.py kb/hr`；
-语义检索默认本地离线推理（fastembed 随 requirements 安装），首次运行需联网下载模型
-到 `EMBED_CACHE_DIR` 缓存目录——内网环境先在联网机器跑一次、把缓存目录整体拷入即可断网全链路使用。
+语义检索默认本地离线推理（fastembed 随 requirements 安装），离线包预置模型权重在
+`models/fastembed-cache/`：部署时用 `EMBED_CACHE_DIR` 指向该目录并保持 `HF_HUB_OFFLINE=1`
+即可全程断网；加载受 `EMBED_LOAD_TIMEOUT`（默认 10 秒）保护，模型缺失或超时会快速降级
+BM25 并告警。
 
 ---
 

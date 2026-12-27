@@ -85,3 +85,5 @@ services:
       - ../server/formula_eval.py:/app/formula_eval.py:ro
       # 精排共享纯函数：与 server/kb_rerank.py 是同一文件（禁止双份拷贝）
       - ../server/kb_rerank.py:/app/kb_rerank.py:ro
+      # 本地嵌入模型加载保护（v0.93 / PLAN P19.5，本地优先 + 超时降级）
+      - ../server/kb_embed.py:/app/kb_embed.py:ro

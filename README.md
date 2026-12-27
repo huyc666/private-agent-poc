@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.92**（2026-12-26）
+**版本：v0.93**（2026-12-26）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -620,10 +620,13 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   检索授权口径（v0.90，spec `docs/specs/19.2-kb-authz-unification.md`）已交付；19.3 PG 检索
   性能路径与容量口径修正（v0.91，spec `docs/specs/19.3-kb-pg-perf.md`，容量留证
   `docs/reviews/2026-12-26-plan-19.3-kb-capacity.md`）已交付；19.4 扫描件离线 OCR 与
-  表格结构保留（v0.92，spec `docs/specs/19.4-kb-ocr-xlsx.md`）已交付；19.5–19.6 待开工。
+  表格结构保留（v0.92，spec `docs/specs/19.4-kb-ocr-xlsx.md`）已交付；19.5 离线模型交付与
+  加载降级超时（v0.93，spec `docs/specs/19.5-kb-offline-models.md`）已交付；19.6 待开工。
 执行优先级与依赖见 `docs/PLAN.md`。
 
 ## 版本记录
+
+- **v0.93**：离线模型交付与加载降级超时（PLAN P19.5，规格 `docs/specs/19.5-kb-offline-models.md`）——本地嵌入统一改为「本地文件优先 + 短超时 + 失败快返回」，离线包预置并校验模型权重：① **共享加载保护** `server/kb_embed.py`（纯标准库，`fastembed` 函数体内经 `importlib` 惰性导入）：`EMBED_LOCAL_FILES_ONLY` 默认 1（始终 `local_files_only=True`，缺失即失败不联网）、`EMBED_LOAD_TIMEOUT` 默认 10 秒（非法/≤0 回退默认），daemon 线程加载超时抛 `EmbedLoadTimeout`，异常包装 `EmbedUnavailable` 含「本地嵌入模型不可用」；`describe_error` 截断 200 字；② **4 处加载统一**（`tools/build_kb.py` 与三领域包检索工具）：保留 `_get_engine()` 与 `_ENGINE` patch 兼容，新增 `_ENGINE_ERROR` 进程内失败缓存（后续调用立即失败），`build_kb` 告警「向量通道不可用，索引/检索退化为 BM25（原因）」，包工具 stderr 告警一次；`build_kb._embed_local` 兼容 numpy 数组与列表输出；③ **检索预览** `server/kb_admin.py`：`_query_vector` 返回 `describe_error` 原因、保留 `vector_error` 并新增同值 `vec_error` 别名，`search_preview` 每进程每原因 `logger.warning` 一次；`server/custom_tools.py` 白名单接纳 `kb_embed`；④ **离线包模型** `tools/offline_bundle.py`：新增 `--skip-models/--embed-model/--rerank-model/--hf-endpoint`（默认 `https://hf-mirror.com`），子进程预下载 embedding + 可选 reranker 到 `models/fastembed-cache/`，`MANIFEST.json` 增 `models:{cache_dir,embed,rerank}` 且文件逐项进入 `files` 校验；`--verify` 兼容无 `models` 旧包，含 `models` 时校验目录在包内、存在且非空；`install.sh` 提示模型缓存与 `EMBED_CACHE_DIR`；⑤ **沙箱镜像** `sandbox/Dockerfile` 预下载后增加 `local_files_only=True` 本地加载验证（embedding 必验、rerank 非空才验，失败阻断构建），`docker/docker-compose.sandbox.yml` 只读挂载 `server/kb_embed.py`；⑥ **环境与文档**：`.env.example` 增 `EMBED_LOCAL_FILES_ONLY=1`/`EMBED_LOAD_TIMEOUT=10`/`HF_HUB_OFFLINE=1`，`DEPLOYMENT.md`/`DEPLOY_RUNBOOK.md`/`KB_GUIDE.md` 改为离线包预置模型说明；⑦ **测试** `tests/test_kb_offline_models_v19_5.py` 12 例（红 11 failed / 1 passed → 绿 12 passed，含 fake fastembed 断网建索引/检索、加载超时与失败缓存、离线包 manifest/verify、沙箱资产白名单、19.1 评测基线不劣化）；全量回归结果见 `docs/HANDOFF.md` §4。
 
 - **v0.92**：扫描件离线 OCR 与表格结构保留（PLAN P19.4，规格 `docs/specs/19.4-kb-ocr-xlsx.md`，手册 `docs/KB_GUIDE.md` §3.5）——补齐无文本层扫描 PDF 的离线入库与 xlsx 表格语义，并把解析告警显式透出：① **页级离线 OCR**（`tools/kb_parsers.py`）：PDF 逐页判定，`extract_text().strip()` 非空直接用文本层，空页才调用 `rapidocr-onnxruntime`（内置 PP-OCRv4 det/rec/cls 模型，复用 onnxruntime）+ `pypdfium2`（内置 PDFium）渲染后识别；全程不访问网络、不依赖外部服务；文本页保持原行为，OCR 页仍输出 `## 第N页` 与 `{"kind":"page","a":N}` 锚点；新增 `ParseResult(text, anchors, warnings)` 与 `parse_document_report()`，`parse_document()` 二元组兼容包装。② **降级与告警**：依赖缺失/模型加载失败/关闭 OCR 时空页跳过并告警，文本页与其他文档不受影响；整份 PDF 无文本层且 OCR 不可用或无文字时跳过且错误含「扫描件」；页平均置信度（按字符数加权）低于 `KB_OCR_MIN_CONFIDENCE`（默认 0.60）仍入库但告警「请人工核对」；`KB_OCR_ENABLED` 默认 1、`KB_OCR_MAX_PAGES` 默认 50（0 不限，超出页汇总告警）、`KB_OCR_RENDER_SCALE` 默认 2.0、`KB_OCR_MODEL_DIR` 可选。③ **xlsx 表格结构保留**：`load_workbook(read_only=False, data_only=True)` 读取合并单元格并按左上角值填充；每 Sheet 输出 `## {sheet}` + `工作表：{sheet}`；首个「≥2 个非空有效单元格且其后仍有非空行」的行作表头，表头行输出 `第{r}行（表头）：A列=…｜B列=…`，数据行输出 `第{r}行：A列（列名）=值｜…`（只列有效单元格），标题行/无表头输出 `第{r}行：A列=值`；行号用实际 Excel 行号，锚点仍 `{"kind":"sheet","sheet":sheet,"a":r}`，既有引用预览与 `test_kb_citation` 兼容。④ **构建告警通道**（`tools/build_kb.py`）：`_load_document` 保持四元组返回并收集解析告警，`_parse_and_embed` 产出 `warnings`，SQLite/PG 的 full/incremental/noop 返回均带 `"warnings": [[doc,msg],...]`，CLI `_print_warnings()` 输出 `WARNING：N 条解析告警…` 汇总，HTTP 重建响应自然透出；告警不写入索引 meta。⑤ **离线依赖治理**：`requirements.txt` 增加 `rapidocr-onnxruntime>=1.4,<1.5` 与 `pypdfium2>=5,<6`，重锁 `requirements.lock`（153 包）/`requirements-dev.lock` 并重生成 `docs/sbom/pap-0.74.cdx.json`，`lock_deps.py --check` 一致；离线部署按 lock 打 wheelhouse。⑥ **测试**：新增 `tests/test_kb_ocr_xlsx_v19_4.py` 15 例（红 12 failed/2 passed/1 skipped → 绿 15 passed，含真实离线 OCR 冒烟与 19.1 评测基线复核）；全量回归 `2676 passed, 43 skipped, 7 warnings`（另 3 个 PG 门控用例专项 `12 passed`，有效 2679 passed / 40 skipped，基线 v0.91 有效 2664 / 40），见 `docs/HANDOFF.md` §4。
 

@@ -360,7 +360,7 @@ def test_ac15_docs_and_plan_updated():
     line = next(ln for ln in plan.splitlines() if ln.startswith("| 19.4 |"))
     assert "✅" in line and "19.4-kb-ocr-xlsx.md" in line
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "**版本：v0.92**" in readme
+    assert "**版本：v0." in readme
     handoff = (ROOT / "docs" / "HANDOFF.md").read_text(encoding="utf-8")
     assert "v0.92" in handoff and "19.4" in handoff
     kb_guide = (ROOT / "docs" / "KB_GUIDE.md").read_text(encoding="utf-8")

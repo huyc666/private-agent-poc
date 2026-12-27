@@ -2,13 +2,13 @@ FROM python:3.12-slim
 
 # 构建期 pip 源可覆盖（内网部署指向内部镜像源）
 ARG SANDBOX_PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
-# 构建期预置的向量模型；失败不阻断构建（工具保留 BM25 检索）
+# 构建期预置的向量模型；预下载失败记 WARNING，本地加载验证失败则阻断构建
 ARG SANDBOX_EMBED_MODEL=BAAI/bge-small-zh-v1.5
 # 构建期 HuggingFace 下载端点可覆盖（内网部署指向内部镜像）
 ARG SANDBOX_HF_ENDPOINT=https://hf-mirror.com
 # 构建期 Debian 软件源（国内镜像实测比 deb.debian.org 快约 20 倍；内网可指向内部源）
 ARG SANDBOX_APT_MIRROR=https://mirrors.ustc.edu.cn
-# 构建期预置的精排模型（v0.87）。设为空串可跳过预下载（离线构建/镜像瘦身），
+# 构建期预置的精排模型（v0.87）。设为空串可跳过预下载与本地验证（离线构建/镜像瘦身），
 # 此时运行期须保证 RERANK_MODEL 已在缓存中，否则 /health 报 model_unavailable。
 ARG SANDBOX_RERANK_MODEL=BAAI/bge-reranker-v2-m3-int8
 
@@ -34,11 +34,17 @@ RUN mkdir -p /opt/fastembed-cache && \
     HF_ENDPOINT=${SANDBOX_HF_ENDPOINT} HF_HUB_OFFLINE=0 \
     python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='${SANDBOX_EMBED_MODEL}', cache_dir='/opt/fastembed-cache')" \
     || echo "WARNING: embedding model preload failed; BM25 remains available"
+RUN HF_HUB_OFFLINE=1 \
+    python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='${SANDBOX_EMBED_MODEL}', cache_dir='/opt/fastembed-cache', local_files_only=True, lazy_load=False)"
 # 精排模型预下载（约 +0.57 GB）；失败不阻断构建，运行期由 /health 报 model_unavailable
 RUN if [ -n "${SANDBOX_RERANK_MODEL}" ]; then \
         HF_ENDPOINT=${SANDBOX_HF_ENDPOINT} HF_HUB_OFFLINE=0 \
         python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder; TextCrossEncoder(model_name='${SANDBOX_RERANK_MODEL}', cache_dir='/opt/fastembed-cache', local_files_only=False, lazy_load=False)" \
         || echo "WARNING: rerank model preload skipped"; \
+    fi
+RUN if [ -n "${SANDBOX_RERANK_MODEL}" ]; then \
+        HF_HUB_OFFLINE=1 \
+        python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder; TextCrossEncoder(model_name='${SANDBOX_RERANK_MODEL}', cache_dir='/opt/fastembed-cache', local_files_only=True, lazy_load=False)"; \
     fi
 ENV HF_HUB_OFFLINE=1
 

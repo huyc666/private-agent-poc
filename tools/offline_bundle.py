@@ -47,8 +47,14 @@ for tar in "$HERE"/images/*.tar; do
     [ -e "$tar" ] || continue
     docker load -i "$tar"
 done
+echo "模型缓存：$HERE/models/fastembed-cache（请将 EMBED_CACHE_DIR 指向该目录）"
 echo "完成。按 docs/DEPLOYMENT.md 的离线部署小节启动服务。"
 """
+
+MODELS_SUBDIR = "models/fastembed-cache"
+DEFAULT_EMBED_MODEL = "BAAI/bge-small-zh-v1.5"
+DEFAULT_RERANK_MODEL = "BAAI/bge-reranker-v2-m3-int8"
+DEFAULT_HF_ENDPOINT = "https://hf-mirror.com"
 
 
 def _sha256(path: Path) -> str:
@@ -90,8 +96,10 @@ def _image_file_name(ref: str) -> str:
     return body.replace("/", "_").replace(":", "_") + ".tar"
 
 
-def _run(command: list[str], timeout: int = 3600) -> subprocess.CompletedProcess:
-    return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+def _run(command: list[str], timeout: int = 3600,
+         env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(command, capture_output=True, text=True,
+                          timeout=timeout, env=env)
 
 
 def _download_wheels(out: Path, index_url: str, only_binary: bool) -> None:
@@ -139,6 +147,38 @@ def _save_images(out: Path, refs: list[str]) -> list[dict]:
     return saved
 
 
+def _preload_models(out: Path, embed_model: str, rerank_model: str,
+                    hf_endpoint: str) -> dict:
+    """子进程预下载嵌入/精排模型到离线包目录，并返回 manifest.models。"""
+    cache = out / MODELS_SUBDIR
+    cache.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env.update({"HF_ENDPOINT": hf_endpoint, "HF_HUB_OFFLINE": "0",
+                "EMBED_CACHE_DIR": str(cache)})
+    code = (
+        "import sys\n"
+        "from fastembed import TextEmbedding\n"
+        "embed_model, rerank_model, cache = sys.argv[1:4]\n"
+        "TextEmbedding(model_name=embed_model, cache_dir=cache,"
+        " local_files_only=False, lazy_load=False)\n"
+        "if rerank_model:\n"
+        "    from fastembed.rerank.cross_encoder import TextCrossEncoder\n"
+        "    TextCrossEncoder(model_name=rerank_model, cache_dir=cache,"
+        " local_files_only=False, lazy_load=False)\n"
+    )
+    command = [sys.executable, "-c", code, embed_model, rerank_model,
+               str(cache)]
+    print(f"预下载模型（{hf_endpoint}）：{embed_model}"
+          f"{' / ' + rerank_model if rerank_model else ''} …")
+    proc = _run(command, timeout=7200, env=env)
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        raise RuntimeError(
+            f"模型预下载失败：{tail[-1] if tail else proc.returncode}")
+    return {"cache_dir": MODELS_SUBDIR, "embed": embed_model,
+            "rerank": rerank_model or ""}
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -173,6 +213,15 @@ def cmd_build(args: argparse.Namespace) -> int:
     install = out / "install.sh"
     install.write_text(INSTALL_SH, encoding="utf-8", newline="\n")
 
+    models_info = None
+    if not args.skip_models:
+        try:
+            models_info = _preload_models(
+                out, args.embed_model, args.rerank_model, args.hf_endpoint)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            print(f"模型打包失败：{exc}", file=sys.stderr)
+            return 1
+
     files = []
     for path in sorted(p for p in out.rglob("*") if p.is_file()):
         if path.name == "MANIFEST.json":
@@ -192,6 +241,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         "images": saved,
         "files": files,
     }
+    if models_info is not None:
+        manifest["models"] = models_info
     (out / "MANIFEST.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8", newline="\n")
@@ -237,6 +288,22 @@ def cmd_verify(target: str) -> int:
         if head != b"\x1f\x8b" and not path.name.endswith(".tar"):
             problems.append(f"镜像包格式异常：{image['file']}")
 
+    models = manifest.get("models")
+    if models:
+        rel = str((models or {}).get("cache_dir") or "")
+        cache = (out / rel).resolve()
+        try:
+            cache.relative_to(out.resolve())
+            inside = bool(rel)
+        except ValueError:
+            inside = False
+        if not inside:
+            problems.append(f"模型缓存目录非法：{rel or '(空)'}")
+        elif not cache.is_dir():
+            problems.append(f"缺少模型缓存目录：{rel}")
+        elif not any(p.is_file() for p in cache.rglob("*")):
+            problems.append(f"模型缓存目录为空：{rel}")
+
     for problem in problems:
         print(f"  ✗ {problem}", file=sys.stderr)
     if problems:
@@ -258,6 +325,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only-binary", action="store_true",
                         help="pip download 只接受 wheel")
     parser.add_argument("--index-url", default=DEFAULT_INDEX)
+    parser.add_argument("--skip-models", action="store_true",
+                        help="跳过嵌入/精排模型预下载")
+    parser.add_argument("--embed-model", default=DEFAULT_EMBED_MODEL)
+    parser.add_argument("--rerank-model", default=DEFAULT_RERANK_MODEL)
+    parser.add_argument("--hf-endpoint", default=DEFAULT_HF_ENDPOINT)
     parser.add_argument("--verify", metavar="DIR", help="校验已有制品目录")
     args = parser.parse_args(argv)
 

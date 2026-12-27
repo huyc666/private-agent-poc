@@ -56,6 +56,8 @@ TOOL_ALLOWED_MODULES = {
     # P18.4：KB 索引 PG 后端——包工具经共享模块 kb_index_pg 读 PG，
     # 驱动 psycopg 仅在其函数体内惰性导入（无驱动环境不会触发）。
     "psycopg", "kb_index_pg",
+    # P19.5：本地嵌入模型加载保护（本地优先/超时/失败快返回）。
+    "kb_embed",
 }
 # 两种模式都拒绝：直接命中即违规（提权/逃逸/进程操纵面）
 TOOL_DENIED_MODULES = {
@@ -74,7 +76,7 @@ _TOOL_DENIED_CALLS = {
 # 受控模块：只允许按根模块导入，且禁止 asname 别名（避免别名绕过属性检查）
 # 受控模块：只允许按根模块导入，且禁止 asname 别名（避免别名绕过属性检查）
 _TOOL_CONTROLLED_MODULES = {"os", "sys", "fastembed", "formula_eval",
-                            "kb_rerank", "kb_index_pg"}
+                            "kb_rerank", "kb_index_pg", "kb_embed"}
 # os 的 ImportFrom 只放行这两个名字（读取环境变量）
 _TOOL_OS_ALLOWED_NAMES = {"environ", "getenv"}
 # sys 只允许属性读取 stderr / stdout（sys.path 等一律拒绝）
@@ -197,7 +199,7 @@ def check_tool_imports(code: str, strict: bool = False) -> list[str]:
                 if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     violations.append(
                         f"第 {node.lineno} 行：fastembed 只能在函数体内导入")
-            elif root in ("formula_eval", "kb_rerank"):
+            elif root in ("formula_eval", "kb_rerank", "kb_embed"):
                 # spec P4 ⑤：允许 `import X` 与 `from X import ...`，
                 # 但 module 必须精确等于根名（禁 X.sub），asname/星号已在上面拒绝。
                 if node.module != root:

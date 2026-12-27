@@ -24,6 +24,7 @@ import urllib.error
 import urllib.request
 
 import kb_rerank
+import kb_embed
 
 # 数据目录：环境变量优先，默认 <项目根>/kb/finance（本文件位于 packs/<包>/tools/ 下）
 _KB_DIR = Path(os.environ.get(
@@ -65,6 +66,7 @@ def _tokenize(text: str) -> list[str]:
 # ---- 向量引擎（与 tools/build_kb.py 同一套 EMBED_* 配置；进程内缓存）----
 
 _ENGINE = None
+_ENGINE_ERROR = None
 _WARNED = False
 
 
@@ -73,11 +75,17 @@ def _embed_model() -> str:
 
 
 def _get_engine():
-    global _ENGINE
-    if _ENGINE is None:
-        from fastembed import TextEmbedding
-        _ENGINE = TextEmbedding(model_name=_embed_model(),
-                                cache_dir=os.environ.get("EMBED_CACHE_DIR") or None)
+    global _ENGINE, _ENGINE_ERROR
+    if _ENGINE is not None:
+        return _ENGINE
+    if _ENGINE_ERROR is not None:
+        raise _ENGINE_ERROR
+    try:
+        _ENGINE = kb_embed.load_text_embedding(
+            _embed_model(), os.environ.get("EMBED_CACHE_DIR") or None)
+    except kb_embed.EmbedUnavailable as exc:
+        _ENGINE_ERROR = exc
+        raise
     return _ENGINE
 
 
@@ -110,10 +118,12 @@ def _embed_texts(texts: list[str]) -> list[list[float]] | None:
     try:
         if backend == "openai":
             return _embed_openai(texts)
-        return [v.tolist() for v in _get_engine().embed(list(texts), batch_size=32)]
+        return [v.tolist() if hasattr(v, "tolist") else list(v)
+                for v in _get_engine().embed(list(texts), batch_size=32)]
     except Exception as e:
         if not _WARNED:
-            print(f"WARNING：向量通道不可用，检索退化为 BM25（{type(e).__name__}）",
+            print("WARNING：向量通道不可用，检索退化为 BM25"
+                  f"（{kb_embed.describe_error(e)}）",
                   file=sys.stderr)
             _WARNED = True
         return None

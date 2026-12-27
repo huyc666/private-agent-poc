@@ -26,8 +26,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from . import (config, custom_tools, file_assets, kb_access, kb_index_pg,
-               kb_rerank, kb_rerank_client, packs, packsign)
+from . import (config, custom_tools, file_assets, kb_access, kb_embed,
+               kb_index_pg, kb_rerank, kb_rerank_client, packs, packsign)
 from tools import build_kb
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ _UNSET = object()      # search_preview 的 embed_fn 缺省哨兵
 
 _REBUILD_LOCKS: dict[str, threading.Lock] = {}
 _REBUILD_LOCKS_GUARD = threading.Lock()
+_VEC_WARNED: set[str] = set()
 
 
 class KbAdminError(ValueError):
@@ -522,10 +523,17 @@ def _query_vector(query: str, embed_fn) -> tuple[list[float] | None, str | None]
             return None, "未启用向量通道"
         vecs = fn([query])
     except Exception as exc:  # noqa: BLE001 - 任何后端异常都退化为 BM25
-        return None, f"{type(exc).__name__}: {exc}"[:200]
+        return None, kb_embed.describe_error(exc)
     if not vecs:
         return None, "向量服务返回空结果"
     return list(vecs[0]), None
+
+
+def _warn_vec_error(reason: str) -> None:
+    if reason in _VEC_WARNED:
+        return
+    _VEC_WARNED.add(reason)
+    logger.warning("向量通道不可用，检索退化为 BM25（%s）", reason)
 
 
 def _preview_channels_sqlite(db_path: Path, query: str, terms: list[str],
@@ -746,6 +754,8 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
     else:
         bm25, vec, vec_error, has_vec, content_by_rowid = _preview_channels_sqlite(
             db_path, query, terms, pool, embed_fn)
+    if vec_error:
+        _warn_vec_error(vec_error)
 
     fused: dict[int, dict] = {}
     for channel, entries in (("bm25", bm25), ("vector", vec)):
@@ -782,6 +792,7 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
         "kb": name, "query": query, "terms": terms, "mode": mode,
         "top_k": top_k, "fused": ranked[:top_k], "bm25": bm25, "vector": vec,
         "has_vec": has_vec, "vector_error": vec_error,
+        "vec_error": vec_error,
         "access": access,
         "reranked": reranked, "rerank_error": rerank_error,
         "elapsed_ms": int((time.time() - started) * 1000),
