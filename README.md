@@ -74,34 +74,19 @@ agent-poc/
 │   ├── core-knowledge/    # 平台包：公司通用知识库检索（RAG as a Tool，v0.17.0）
 │   ├── kb-demo/           # 领域包样例：HR 制度知识库检索（仅人事部门，v0.17.0/2.3）
 │   ├── kb-finance-demo/   # 领域包样例：财务制度知识库检索（仅财务部门，v0.17.26）
-│   ├── weather-ops/       # 领域包示例：气象领域
-│   ├── debt-oversight/    # 领域包：过度负债监管（显性负债 11 项 + 高负债三级预警 + 隐性负债 5 项 + 融资成本管控 5 项 + 债务债权预警 5 项，阈值全走 env，v0.42.0）
-│   │   ├── pack.yaml      #   清单（名称/版本/依赖/能力声明/env 阈值）
-│   │   ├── prompt.md      #   领域提示词片段（注入系统提示词，含取数钩子）
-│   │   ├── tools/         #   领域工具（5 个评估工具 + 阈值查询）
-│   │   └── skills/        #   领域技能（4 份评审流程）
-│   ├── group-arch/        # 领域包：多层架构监管（表 3-9 控股结构 3 项 + 表 3-10 问题性架构 8 判定/3 标签，两级聚合，v0.43.0）
-│   ├── procurement/       # 领域包：采购流程风险监管（表 3-90 ~ 3-95 六模型，单工具 model 分流，阈值全走 env，v0.44.0）
-│   ├── staff-integrity/   # 领域包：岗位廉洁风险监管（表 3-52 报销 11 项 / 3-53 支出 6 类 / 3-57 专家打分 / 3-58 供应商关联，一模型一工具，v0.45.0）
-│   └── expense-compliance/       # 领域包：费用与接待合规监管（表 3-68 差旅 8 项 / 3-69 虚假报销 3 项 / 3-70 违规招待 5 项，组合直判，v0.46.0）
+│   └── weather-ops/       # 领域包示例：气象领域
 ├── custom_tools/          # 对话式创建的自定义工具（.py 即工具，免重启生效；user 角色的专属工具落 custom_tools_personal/<域>/，v0.17.12）
 ├── kb/                    # 知识库源文档（common/ + hr/，tools/build_kb.py 建索引；支持 md/txt/Word/PDF/Excel/PPT/网页，v0.17.24）
 ├── data/                  # 运行时 SQLite（默认；生产可用 STATE_BACKEND/USAGE_BACKEND 切 PostgreSQL）
 ├── tools/
 │   ├── local_tools_server.py  # 示例 MCP Server（stdio）：MCP 天气
 │   ├── db_query_server.py # 示例 MCP Server（stdio）：只读库查询（单条 SELECT/WITH、mode=ro、行数上限）
-│   ├── debt_data_server.py    # 债务监管取数连接器（MCP stdio）：只读业务库 → assess_* 入参（v0.42.0）
-│   ├── group_arch_data_server.py # 架构监管取数连接器（MCP stdio）：集团统计表 + 法人清单双表映射（v0.43.0）
-│   ├── procurement_data_server.py # 采购监管取数连接器（MCP stdio）：单张项目宽表投影七个 dataset（v0.44.0）
-│   ├── staff_integrity_data_server.py # 廉洁监管取数连接器（MCP stdio）：报销/发票/评分/供应商四表（v0.45.0）
-│   ├── expense_compliance_data_server.py # 费用合规监管取数连接器（MCP stdio）：差旅/报销/招待三表（v0.46.0）
-│   ├── bounded_json.py    # 取数连接器共用的截断助手（区分真丢行与仅字符裁剪，v0.45.0）
 │   ├── build_kb.py        # 知识库建索引 CLI（BM25 + 向量混合，一条命令统一入库，v0.17.0/v0.17.24）
 │   ├── kb_parsers.py      # 文档解析器（Word/PDF/Excel/PPT/网页 → 伪 Markdown 复用中文分块，v0.17.24）
 │   ├── manage_users.py    # 用户管理 CLI（add/rotate/revoke/passwd/setdept/list，v0.14.0–v0.17.11）
 │   ├── load_test.py       # 并发压测（health/chat/session 场景，v0.16.1）
 │   └── sign_pack.py       # 管理员 CLI：包签名（v0.13.0）
-├── connectors/            # 企业连接器注册表（7.1）：im-notify.json（HTTP 双向）、db-query.json（MCP 只读）、debt-db.json / group-arch-db.json / procurement-db.json / staff-integrity-db.json / expense-compliance-db.json（领域包取数）
+├── connectors/            # 企业连接器注册表（7.1）：im-notify.json（HTTP 双向）、db-query.json（MCP 只读）
 ├── sandbox/               # 代码执行沙箱服务（server.py + Dockerfile + entrypoint.sh 出网封锁，v0.17.1）
 ├── tests/                 # 自动化用例（pytest 离线套件 450 个 + 真实链路集成测试门控启用，v0.17.14–v0.17.25）
 ├── gateway/               # LiteLLM 网关配置（litellm_config.yaml：模型路由/fallback/限流）
