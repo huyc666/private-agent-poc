@@ -1,6 +1,6 @@
 # 知识库运维手册
 
-适用版本：v0.90（PLAN P14 / P15 / P16 / P18.1 / P18.2 / P18.3 / P18.4 / P19.1 / P19.2）。面向平台管理员与 FDE：如何建库、入库文档、
+适用版本：v0.91（PLAN P14 / P15 / P16 / P18.1 / P18.2 / P18.3 / P18.4 / P19.1 / P19.2 / P19.3）。面向平台管理员与 FDE：如何建库、入库文档、
 重建索引、配置领域包授权、诊断检索质量、批量导入、核对使用侧可见性、排障与日常维护。
 
 ## 1. 它是什么
@@ -10,7 +10,7 @@ PAP 的知识库是「文档 → 索引 → 领域包内检索工具 → 带出�
 | 环节 | 实现 | 落盘位置 |
 |---|---|---|
 | 文档入库 | `tools/build_kb.py`（纯 Python 解析 md/txt/docx/pdf/xlsx/pptx/html） | `kb/<库名>/` 下的原始文档 |
-| 索引 | BM25（SQLite `chunks`/`df`/`meta` 表）+ 可选向量（`EMBED_BACKEND`） | `kb/<库名>/kb.db`，旧版自动留 `kb.db.bak` |
+| 索引 | BM25（SQLite `chunks`/`df`/`meta` 表；PG 为 `kb_chunks`/`kb_postings`/`kb_df`/`kb_meta`）+ 可选向量（`EMBED_BACKEND`） | 默认 `kb/<库名>/kb.db`；`KB_INDEX_BACKEND` 可切 PG |
 | 检索 | 每个领域包自带一个检索工具（`packs/*/tools/search_*_knowledge.py`），BM25 + 向量 RRF 融合 | 工具输出 `<kb-citations>` JSON，前端渲染出处卡片 |
 | 授权 | 领域包 `pack.yaml` 的 `knowledge_bases` + `allowed_roles` + `allowed_departments` | 提示层、工具执行层、`/api/kb/source` 三处同口径 |
 | 原文定位 | `GET /api/kb/source` | 点击出处卡片跳转原文片段/渲染页 |
@@ -414,6 +414,22 @@ $env:PG_URL = "postgresql://<user>:<password>@127.0.0.1:5432/agent_poc"
   `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.md`。
 - 约定：后续检索类改动须附 `--baseline` 对比结果，指标不得劣化超容差。
 
+### 3.4 PG 检索性能路径与容量口径（v0.91，PLAN 19.3）
+
+- **BM25 走库内打分**：`write_index` 写入 `kb_postings(kb, term, chunk_id, w)` 物化倒排
+  （`w` 为预计算的饱和 TF 分量，主键 `(kb, term, chunk_id)`），查询在 SQL 聚合 top-N 后仅回表
+  取命中的 `kb_chunks`；旧格式 PG 索引（无 `index_format=2`）由 `build_kb` 自动全量重建，
+  迁移工具也可重新搬移，检索侧对旧索引保留兼容回退路径。
+- **向量走 HNSW**：`vector_candidates` 只回传 id/距离，不再回传 `vec::text`；
+  `KB_INDEX_HNSW_EF_SEARCH`（默认 100，正整数，非法值启动 fail-fast）控制候选宽度。
+- **容量复测**：`python tools/kb_capacity_probe.py --label 19.3 --backends sqlite,pg` 输出
+  `docs/reviews/<日期>-plan-19.3-kb-capacity.{json,md}`，含 SQL BM25 / 应用 BM25 / HNSW Recall@k
+  对照、相对 18.4 基线变化与选型结论；全档不达标时明确写「无达标档位」，不再回退最小档或写
+  「改用 PG 后端」。19.3 基线见 `docs/reviews/2026-12-26-plan-19.3-kb-capacity.md`。
+- **质量门禁**：PG 检索结果与 SQLite 逐项一致；每次改动仍须通过
+  `tools/eval_kb_retrieval.py --baseline docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.json`
+  的不劣化门禁。
+
 ## 4. 审计动作
 
 以上操作全部落审计（`GET /api/audit` 可查，动作下拉已收录）：
@@ -574,10 +590,14 @@ Get-ChildItem kb\hr | Select-Object Name, Length, LastWriteTime
 ### 7.4 规模基线
 
 - 单文档上限 50MB；`build_kb` 顺序解析与分块，向量批大小 32。
-- 当前三库均为小体量（每库 2 份示例文档，单库 `kb.db` 约 40–53KB）。
-  生产规模（文档数/体积 → 索引耗时、检索延迟）的压测基线见
-  `docs/reviews/production-readiness-kb-orchestration.md` 第 2.3 节，
-  尚未完成——大库上线前请先跑一次 `tools/capacity_probe.py` 或记录实测耗时。
+- 容量基线（19.3，12 vCPU / dim512 / 30 块每篇；详见
+  `docs/reviews/2026-12-26-plan-19.3-kb-capacity.md`）：SQLite 100/300/500 篇 p95 为
+  231/757/4275 ms；PG（pgvector HNSW + `kb_postings` SQL BM25）为 149/81/72 ms，三档均
+  ≤300ms，建议单库文档数不超过 500 篇（超出扩容、拆分或升级硬件）；SQLite 达标上限 100 篇。
+  HNSW Recall@20（ef=100）在 3000/9000/15000 块为 0.985/0.868/0.600，ef=200 升至
+  0.985/0.995/0.858；本探针为伪随机向量，真实 embedding 需跑 19.1 评测命令复核。
+- 大库上线前请先跑一次 `tools/kb_capacity_probe.py` 记录本机实测耗时，并按需调整
+  `KB_INDEX_HNSW_EF_SEARCH`（召回与延迟的权衡）。
 - 重建期间旧 `kb.db` 仍可读（原子替换，零窗口）；但重建是进程内 CPU 任务，
   大量文档时建议在低峰期执行。
 

@@ -1,0 +1,250 @@
+{
+  "generated_at": 1798330522,
+  "machine": "Windows-10-10.0.19045-SP0 / 12 vCPU / Python 3.12.10",
+  "label": "19.3",
+  "docs_tiers": [
+    100,
+    300,
+    500
+  ],
+  "results": [
+    {
+      "backend": "sqlite",
+      "docs": 100,
+      "chunks_per_doc": 30,
+      "chunks": 3000,
+      "index_seconds": 1.61,
+      "index_bytes": 13135872,
+      "vector_dim": 512,
+      "queries": 20,
+      "query": {
+        "p50_ms": 212.1,
+        "p95_ms": 231.0,
+        "mean_ms": 216.1,
+        "error": null
+      }
+    },
+    {
+      "backend": "sqlite",
+      "docs": 300,
+      "chunks_per_doc": 30,
+      "chunks": 9000,
+      "index_seconds": 5.03,
+      "index_bytes": 39231488,
+      "vector_dim": 512,
+      "queries": 20,
+      "query": {
+        "p50_ms": 617.6,
+        "p95_ms": 757.4,
+        "mean_ms": 638.8,
+        "error": null
+      }
+    },
+    {
+      "backend": "sqlite",
+      "docs": 500,
+      "chunks_per_doc": 30,
+      "chunks": 15000,
+      "index_seconds": 9.84,
+      "index_bytes": 65490944,
+      "vector_dim": 512,
+      "queries": 20,
+      "query": {
+        "p50_ms": 1124.7,
+        "p95_ms": 4274.5,
+        "mean_ms": 1794.7,
+        "error": null
+      }
+    },
+    {
+      "backend": "postgres",
+      "docs": 100,
+      "chunks_per_doc": 30,
+      "chunks": 3000,
+      "index_seconds": 14.71,
+      "index_bytes": 179314688,
+      "vector_dim": 512,
+      "queries": 20,
+      "query": {
+        "p50_ms": 105.7,
+        "p95_ms": 148.7,
+        "mean_ms": 108.0,
+        "error": null
+      },
+      "bench": {
+        "kb": "probe",
+        "queries": 20,
+        "rows": 3000,
+        "top_k": 20,
+        "hnsw": {
+          "p50_ms": 72.25,
+          "p95_ms": 89.12
+        },
+        "numpy_bruteforce": {
+          "p50_ms": 0.63,
+          "p95_ms": 0.87
+        },
+        "native_tsvector": {
+          "p50_ms": 167.77,
+          "p95_ms": 255.23
+        },
+        "app_bm25": {
+          "p50_ms": 276.75,
+          "p95_ms": 391.46
+        },
+        "sql_bm25": {
+          "p50_ms": 11.66,
+          "p95_ms": 18.61
+        },
+        "hnsw_recall": [
+          {
+            "ef_search": 40,
+            "p50_ms": 74.26,
+            "p95_ms": 84.09,
+            "recall_at_20": 0.985
+          },
+          {
+            "ef_search": 100,
+            "p50_ms": 76.28,
+            "p95_ms": 88.93,
+            "recall_at_20": 0.985
+          },
+          {
+            "ef_search": 200,
+            "p50_ms": 76.56,
+            "p95_ms": 81.39,
+            "recall_at_20": 0.985
+          }
+        ]
+      }
+    },
+    {
+      "backend": "postgres",
+      "docs": 300,
+      "chunks_per_doc": 30,
+      "chunks": 9000,
+      "index_seconds": 41.15,
+      "index_bytes": 244834304,
+      "vector_dim": 512,
+      "queries": 20,
+      "query": {
+        "p50_ms": 68.4,
+        "p95_ms": 80.7,
+        "mean_ms": 71.1,
+        "error": null
+      },
+      "bench": {
+        "kb": "probe",
+        "queries": 20,
+        "rows": 9000,
+        "top_k": 20,
+        "hnsw": {
+          "p50_ms": 48.25,
+          "p95_ms": 51.96
+        },
+        "numpy_bruteforce": {
+          "p50_ms": 1.29,
+          "p95_ms": 1.55
+        },
+        "native_tsvector": {
+          "p50_ms": 404.54,
+          "p95_ms": 504.57
+        },
+        "app_bm25": {
+          "p50_ms": 678.1,
+          "p95_ms": 976.44
+        },
+        "sql_bm25": {
+          "p50_ms": 22.97,
+          "p95_ms": 32.25
+        },
+        "hnsw_recall": [
+          {
+            "ef_search": 40,
+            "p50_ms": 44.15,
+            "p95_ms": 47.7,
+            "recall_at_20": 0.6225
+          },
+          {
+            "ef_search": 100,
+            "p50_ms": 47.66,
+            "p95_ms": 48.9,
+            "recall_at_20": 0.8675
+          },
+          {
+            "ef_search": 200,
+            "p50_ms": 51.89,
+            "p95_ms": 61.85,
+            "recall_at_20": 0.995
+          }
+        ]
+      }
+    },
+    {
+      "backend": "postgres",
+      "docs": 500,
+      "chunks_per_doc": 30,
+      "chunks": 15000,
+      "index_seconds": 59.29,
+      "index_bytes": 308756480,
+      "vector_dim": 512,
+      "queries": 20,
+      "query": {
+        "p50_ms": 62.9,
+        "p95_ms": 71.7,
+        "mean_ms": 64.5,
+        "error": null
+      },
+      "bench": {
+        "kb": "probe",
+        "queries": 20,
+        "rows": 15000,
+        "top_k": 20,
+        "hnsw": {
+          "p50_ms": 46.87,
+          "p95_ms": 51.1
+        },
+        "numpy_bruteforce": {
+          "p50_ms": 2.34,
+          "p95_ms": 2.69
+        },
+        "native_tsvector": {
+          "p50_ms": 237.94,
+          "p95_ms": 271.67
+        },
+        "app_bm25": {
+          "p50_ms": 942.59,
+          "p95_ms": 1000.69
+        },
+        "sql_bm25": {
+          "p50_ms": 30.05,
+          "p95_ms": 41.82
+        },
+        "hnsw_recall": [
+          {
+            "ef_search": 40,
+            "p50_ms": 45.91,
+            "p95_ms": 49.38,
+            "recall_at_20": 0.34
+          },
+          {
+            "ef_search": 100,
+            "p50_ms": 47.82,
+            "p95_ms": 49.19,
+            "recall_at_20": 0.6
+          },
+          {
+            "ef_search": 200,
+            "p50_ms": 48.1,
+            "p95_ms": 49.45,
+            "recall_at_20": 0.8575
+          }
+        ]
+      }
+    }
+  ],
+  "suggest": {
+    "postgres": 500,
+    "sqlite": 100
+  }
+}

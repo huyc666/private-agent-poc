@@ -44,7 +44,7 @@ from tools import build_kb  # noqa: E402
 
 _VOCAB = ("采购", "合同", "审批", "预算", "接待", "费用", "报销", "供应商",
           "风险", "合规", "流程", "岗位", "培训", "档案", "资产")
-_PG_TABLES = ("kb_chunks", "kb_df", "kb_meta", "kb_doc_fingerprints")
+_PG_TABLES = ("kb_chunks", "kb_df", "kb_meta", "kb_doc_fingerprints", "kb_postings")
 _PROBE_KB = "probe"
 
 
@@ -82,7 +82,7 @@ def _synth_docs(root: Path, docs: int, chunks_per_doc: int,
             k = 0
             while sum(len(x) for x in body) < 400:
                 k += 1
-                body.append(f"第{k}条 关于{word}的{word}要求：各部门应在{word}事项发生时"
+                body.append(f"第{i + 1:05d}号制度第{k}条 关于{word}的{word}要求：各部门应在{word}事项发生时"
                             f"按流程登记，由责任人复核并留存记录，确保{word}过程可追溯、"
                             f"可审计，并与年度{word}计划保持一致。")
             lines.extend(body)
@@ -182,9 +182,20 @@ def _summarise(samples: list[float]) -> dict:
             "p95_ms": round(ordered[idx], 2)}
 
 
+def _recall_at_k(got, expected, k: int | None = None) -> float:
+    """Recall@k：命中真值数 / 真值数（未给 k 时按真值集合全量计）。"""
+    truth = set(expected)
+    if k is not None:
+        truth = set(list(truth)[:k])
+    if not truth:
+        return 1.0
+    return len(set(got) & truth) / len(truth)
+
+
 def _bench_pg_methods(kb: str, dim: int, conn, queries: int, *,
-                      top_k: int = 20, seed: int = 13) -> dict:
-    """AC9 基准对照：pgvector HNSW vs numpy 暴力、原生 tsvector vs 应用侧 BM25。"""
+                      top_k: int = 20, seed: int = 13,
+                      ef_values=(40, 100, 200)) -> dict:
+    """基准对照：HNSW vs numpy 暴力（含 Recall@k）、原生 tsvector vs SQL/应用 BM25。"""
     rng = random.Random(seed)
     qtexts = ["".join(rng.sample(_VOCAB, 2)) + "管理要求"
               for _ in range(max(1, queries))]
@@ -193,6 +204,10 @@ def _bench_pg_methods(kb: str, dim: int, conn, queries: int, *,
     brute: list[float] = []
     native: list[float] = []
     applied: list[float] = []
+    sql_bm25: list[float] = []
+    meta = kb_index_pg.read_meta(conn, kb)
+    n_chunks = int(meta.get("n_chunks") or 0)
+    avgdl = float(meta.get("avgdl") or 0) or 1.0
     for qv, qtext in zip(qvecs, qtexts):
         started = time.perf_counter()
         kb_index_pg.vector_candidates(conn, kb, qv, top_k)
@@ -202,11 +217,14 @@ def _bench_pg_methods(kb: str, dim: int, conn, queries: int, *,
         kb_index_pg.native_tsquery_candidates(conn, kb, terms, top_k)
         native.append((time.perf_counter() - started) * 1000.0)
         started = time.perf_counter()
-        rows = kb_index_pg.bm25_candidates(conn, kb, terms)
-        meta = kb_index_pg.read_meta(conn, kb)
         df = kb_index_pg.read_df(conn, kb, terms)
-        n_chunks = int(meta.get("n_chunks") or 0)
-        avgdl = float(meta.get("avgdl") or 0) or 1.0
+        idf = {t: math.log((n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
+               for t in terms if t in df}
+        kb_index_pg.bm25_scores(conn, kb, terms, idf, top_k)
+        sql_bm25.append((time.perf_counter() - started) * 1000.0)
+        started = time.perf_counter()
+        rows = kb_index_pg.bm25_candidates(conn, kb, terms)
+        df = kb_index_pg.read_df(conn, kb, terms)
         k1, b = 1.5, 0.75
         scored: list[float] = []
         for row in rows:
@@ -223,26 +241,54 @@ def _bench_pg_methods(kb: str, dim: int, conn, queries: int, *,
         scored.sort(reverse=True)
         applied.append((time.perf_counter() - started) * 1000.0)
     with conn.cursor() as cur:
-        cur.execute("SELECT vec::text FROM kb_chunks WHERE kb = %s AND vec IS NOT NULL",
-                    (kb,))
+        cur.execute(
+            "SELECT id, vec::text FROM kb_chunks WHERE kb = %s AND vec IS NOT NULL",
+            (kb,))
         vec_rows = cur.fetchall()
-    mat = np.asarray([kb_index_pg.parse_vec_text(r[0]) for r in vec_rows], dtype="<f4")
+    ids = [int(r[0]) for r in vec_rows]
+    mat = np.asarray([kb_index_pg.parse_vec_text(r[1]) for r in vec_rows], dtype="<f4")
+    truth: list[set[int]] = []
     for qv in qvecs:
         q = np.asarray(qv, dtype="<f4")
         started = time.perf_counter()
         dots = mat @ q
-        np.argsort(-dots, kind="stable")[:top_k]
+        order = np.argsort(-dots, kind="stable")[:top_k]
         brute.append((time.perf_counter() - started) * 1000.0)
+        truth.append({ids[i] for i in order})
+    hnsw_recall: list[dict] = []
+    default_ef = kb_index_pg.hnsw_ef_search()
+    try:
+        for ef in ef_values:
+            kb_index_pg.set_hnsw_ef_search(conn, int(ef))
+            samples: list[float] = []
+            recalls: list[float] = []
+            for qv, expected in zip(qvecs, truth):
+                started = time.perf_counter()
+                rows = kb_index_pg.vector_candidates(conn, kb, qv, top_k)
+                samples.append((time.perf_counter() - started) * 1000.0)
+                got = {int(r["id"]) for r in rows}
+                recalls.append(_recall_at_k(got, expected))
+            item = {"ef_search": int(ef)}
+            item.update(_summarise(samples))
+            item["recall_at_20"] = round(statistics.fmean(recalls), 4)
+            hnsw_recall.append(item)
+    finally:
+        try:
+            kb_index_pg.set_hnsw_ef_search(conn, default_ef)
+        except Exception:  # noqa: BLE001 - 恢复失败不影响基准结果
+            pass
     return {"kb": kb, "queries": len(qtexts), "rows": int(mat.shape[0]),
             "top_k": top_k, "hnsw": _summarise(hnsw),
             "numpy_bruteforce": _summarise(brute),
             "native_tsvector": _summarise(native),
-            "app_bm25": _summarise(applied)}
+            "app_bm25": _summarise(applied),
+            "sql_bm25": _summarise(sql_bm25),
+            "hnsw_recall": hnsw_recall}
 
 
 def probe(docs: int, *, backend: str = "sqlite", chunks_per_doc: int = 30,
           queries: int = 20, dim: int | None = None, url: str | None = None,
-          seed: int = 7) -> dict:
+          seed: int = 7, ef_values=None) -> dict:
     """跑一档文档量的容量测量，返回该档指标（失败时带 error 键）。"""
     backend = _normalize_backend(backend)
     dim = kb_index_pg.vector_dim() if dim is None else int(dim)
@@ -264,7 +310,9 @@ def probe(docs: int, *, backend: str = "sqlite", chunks_per_doc: int = 30,
         latency = _measure_queries(root, embed_fn, queries)
         bench = None
         if backend != "sqlite" and conn is not None:
-            bench = _bench_pg_methods(_PROBE_KB, dim, conn, queries, seed=seed)
+            bench = _bench_pg_methods(
+                _PROBE_KB, dim, conn, queries, seed=seed,
+                ef_values=ef_values or (40, 100, 200))
         payload = {
             "backend": backend, "docs": docs,
             "chunks_per_doc": chunks_per_doc, "chunks": index["chunks"],
@@ -306,19 +354,19 @@ def _fmt_bytes(value: int) -> str:
 
 
 def _suggest(results: list[dict]) -> dict:
-    """建议上限：取「查询 p95 ≤ 300ms 且 建索引 ≤ 600s」的最大档（Minimum 取最小档）。"""
-    out: dict[str, int] = {}
+    """建议上限：取「查询 p95 ≤ 300ms 且 建索引 ≤ 600s」的最大达标档；无达标档为 None。"""
+    out: dict[str, int | None] = {}
     for backend in sorted({r.get("backend", "") for r in results}):
         rows = sorted((r for r in results
                        if r.get("backend") == backend and "error" not in r),
                       key=lambda r: r["docs"])
         if not rows:
-            out[backend] = 0
+            out[backend] = None
             continue
         ok = [r["docs"] for r in rows
               if (r["query"].get("p95_ms") or float("inf")) <= 300
               and float(r["index_seconds"]) <= 600]
-        out[backend] = max(ok) if ok else rows[0]["docs"]
+        out[backend] = max(ok) if ok else None
     return out
 
 
@@ -326,14 +374,16 @@ def _machine_text() -> str:
     return f"{platform.platform()} / {os.cpu_count() or 0} vCPU / Python {platform.python_version()}"
 
 
-def _render_markdown(results: list[dict], suggest: dict) -> str:
+def _render_markdown(results: list[dict], suggest: dict, *,
+                     label: str = "19.3", baseline: dict | None = None) -> str:
     lines = [
-        "# 知识库索引容量基线（PLAN P18.4）",
+        f"# 知识库索引容量基线（PLAN {label}）",
         "",
         f"- 生成时间：{time.strftime('%Y-%m-%d %H:%M:%S')}",
         f"- 运行机器：{_machine_text()}",
         "- 语料：合成制度类文档（约 500 字/块），向量为 sha256 播种的确定性伪随机向量",
         "- 查询：走生产检索路径（BM25 + 向量 + RRF 融合），精排未配置时跳过",
+        "- 判据：查询 p95 ≤ 300ms 且全量建索引 ≤ 600s（单库单实例口径）",
         "",
         "## 测量结果",
         "",
@@ -369,11 +419,11 @@ def _render_markdown(results: list[dict], suggest: dict) -> str:
         lines.append("")
     bench_rows = [r for r in results if r.get("bench")]
     if bench_rows:
-        lines.extend(["## 基准对照（AC9）", "",
+        lines.extend(["## 基准对照", "",
                       "同一语料下对比 pgvector HNSW 与 numpy 暴力点积、"
-                      "PostgreSQL 原生 tsvector 与应用侧 BM25 的单次查询耗时（ms）：", ""])
-        lines.append("| 文档数 | chunk 数 | HNSW p50/p95 | numpy 暴力 p50/p95 | 原生 tsvector p50/p95 | 应用 BM25 p50/p95 |")
-        lines.append("|---|---|---|---|---|---|")
+                      "PostgreSQL 原生 tsvector、SQL BM25 下推与应用侧 BM25 的单次查询耗时（ms）：", ""])
+        lines.append("| 文档数 | chunk 数 | HNSW p50/p95 | SQL BM25 p50/p95 | 应用 BM25 p50/p95 | numpy 暴力 p50/p95 | 原生 tsvector p50/p95 |")
+        lines.append("|---|---|---|---|---|---|---|")
         for row in sorted(bench_rows, key=lambda r: r["docs"]):
             bench = row["bench"]
             def cell(key):
@@ -381,19 +431,84 @@ def _render_markdown(results: list[dict], suggest: dict) -> str:
                 return f"{item.get('p50_ms')} / {item.get('p95_ms')}"
             lines.append(
                 f"| {row['docs']} | {row['chunks']} | {cell('hnsw')} | "
-                f"{cell('numpy_bruteforce')} | {cell('native_tsvector')} | "
-                f"{cell('app_bm25')} |")
+                f"{cell('sql_bm25')} | {cell('app_bm25')} | "
+                f"{cell('numpy_bruteforce')} | {cell('native_tsvector')} |")
+        lines.extend(["", "### HNSW Recall@20（ef_search 扫描）", "",
+                      "| 文档数 | chunk 数 | ef_search | p50(ms) | p95(ms) | Recall@20 |",
+                      "|---|---|---|---|---|---|"])
+        for row in sorted(bench_rows, key=lambda r: r["docs"]):
+            for item in row["bench"].get("hnsw_recall") or []:
+                lines.append(
+                    f"| {row['docs']} | {row['chunks']} | {item.get('ef_search')} | "
+                    f"{item.get('p50_ms')} | {item.get('p95_ms')} | "
+                    f"{item.get('recall_at_20')} |")
         lines.extend(["",
-                      "结论口径：HNSW 走 SQL 下推、只回传 top-N；numpy 暴力需把全部向量"
-                      "取回应用侧再算点积，耗时随 chunk 数线性增长且含网络传输。"
-                      "原生 tsvector 只做候选召回对照，生产 BM25 打分仍在应用侧复算以保证"
-                      "与 SQLite 双后端一致。", ""])
-    lines.extend(["## 建议上限", ""])
+                      "口径说明：HNSW 走 pgvector 索引只回传 top-N 与距离；SQL BM25 走"
+                      "kb_postings 物化倒排并在库内聚合取 top-N；应用 BM25 为旧路径对照，"
+                      "需回传全部候选。Recall@20 以同库 numpy 暴力点积 top-20 为真值；"
+                      "本探针向量为 sha256 播种的确定性伪随机向量，数值仅用于索引路径对比，"
+                      "不代表真实 embedding 分布下的绝对召回。原生 tsvector 仅为对照，"
+                      "不进入生产检索路径。", ""])
+    lines.extend(["## 相对 18.4 基线对照", ""])
+    old_map: dict[tuple[str, int], dict] = {}
+    if baseline:
+        for item in baseline.get("results") or []:
+            if "error" not in item:
+                old_map[(item.get("backend"), int(item.get("docs") or 0))] = item
+    if old_map:
+        lines.append("| 后端 | 文档数 | 18.4 chunk | 18.4 p50/p95(ms) | "
+                     f"{label} chunk | {label} p50/p95(ms) | p95 变化 |")
+        lines.append("|---|---|---|---|---|---|---|")
+        for row in results:
+            if "error" in row:
+                continue
+            key = (row.get("backend"), int(row.get("docs") or 0))
+            old = old_map.get(key)
+            if not old:
+                continue
+            old_q = old.get("query") or {}
+            new_q = row.get("query") or {}
+            old_p95 = old_q.get("p95_ms")
+            new_p95 = new_q.get("p95_ms")
+            delta = ("-" if old_p95 is None or new_p95 is None
+                     else f"{new_p95 - old_p95:+.1f}")
+            lines.append(
+                f"| {row['backend']} | {row['docs']} | {old.get('chunks')} | "
+                f"{old_q.get('p50_ms')} / {old_p95} | {row.get('chunks')} | "
+                f"{new_q.get('p50_ms')} / {new_p95} | {delta} |")
+        lines.append("")
+    else:
+        lines.extend(["- 未找到可对照的 18.4 基线报告。", ""])
+    lines.extend(["## 选型结论", ""])
+    for backend, docs in sorted(suggest.items()):
+        if docs is None:
+            if backend == "sqlite":
+                lines.append(
+                    f"- {backend}：无达标档位。单实例单文件检索在本轮最小档即未满足判据；"
+                    "如需更大规模，应扩容实例或评估切换 PG 后端。")
+            else:
+                lines.append(
+                    f"- {backend}：无达标档位。请优化检索路径、扩容实例、拆分知识库或升级硬件。")
+        else:
+            hint = ("超出后应扩容实例或评估切换 PG 后端"
+                    if backend == "sqlite"
+                    else "超出后应扩容实例、拆分知识库或升级硬件")
+            lines.append(
+                f"- {backend}：达标档位上限 **{docs}** 篇；{hint}。")
+    lines.extend(["", "## 建议上限", ""])
     if suggest:
         for backend, docs in sorted(suggest.items()):
-            lines.append(f"- {backend}：建议单库文档数不超过 **{docs}** 篇"
-                         "（判据：查询 p95 ≤ 300ms 且全量建索引 ≤ 600s；"
-                         "超出后应扩容实例或改用 PG 后端）")
+            if docs is None:
+                lines.append(
+                    f"- {backend}：无达标档位（判据：查询 p95 ≤ 300ms 且全量建索引 ≤ 600s；"
+                    "最小档亦未达标，请优化检索路径、扩容实例、拆分知识库或升级硬件）")
+            else:
+                hint = ("超出后应扩容实例或评估切换 PG 后端"
+                        if backend == "sqlite"
+                        else "超出后应扩容实例、拆分知识库或升级硬件")
+                lines.append(
+                    f"- {backend}：建议单库文档数不超过 **{docs}** 篇"
+                    f"（判据：查询 p95 ≤ 300ms 且全量建索引 ≤ 600s；{hint}）")
     else:
         lines.append("- 未取得有效样本，无法给出建议上限")
     lines.append("")
@@ -414,11 +529,16 @@ def main(argv=None) -> int:
                         help="后端列表（逗号分隔，默认 sqlite,postgres）")
     parser.add_argument("--url", default=None,
                         help="索引库连接串，默认读取 KB_INDEX_DATABASE_URL")
+    parser.add_argument("--label", default="18.4",
+                        help="报告编号标签（默认 18.4；19.3 复测用 19.3）")
+    parser.add_argument("--ef-search", default="40,100,200",
+                        help="HNSW Recall@k 扫描的 ef_search 列表（逗号分隔，默认 40,100,200）")
     parser.add_argument("--outdir", default=str(ROOT / "docs" / "reviews"))
     args = parser.parse_args(argv)
 
     tiers = [int(x) for x in args.docs.split(",") if x.strip()]
     backends = [_normalize_backend(x) for x in args.backends.split(",") if x.strip()]
+    ef_values = tuple(int(x) for x in args.ef_search.split(",") if x.strip())
     results: list[dict] = []
     for backend in backends:
         for docs in tiers:
@@ -426,7 +546,8 @@ def main(argv=None) -> int:
             try:
                 item = probe(docs, backend=backend,
                              chunks_per_doc=args.chunks_per_doc,
-                             queries=args.queries, dim=args.dim, url=args.url)
+                             queries=args.queries, dim=args.dim, url=args.url,
+                             ef_values=ef_values)
             except Exception as exc:  # noqa: BLE001 - 单档失败不阻塞其余阶梯
                 item = {"backend": backend, "docs": docs,
                         "error": f"{type(exc).__name__}: {exc}"[:300]}
@@ -437,13 +558,27 @@ def main(argv=None) -> int:
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     payload = {"generated_at": int(time.time()), "machine": _machine_text(),
-               "docs_tiers": tiers, "results": results, "suggest": suggest}
-    stem = f"{time.strftime('%Y-%m-%d')}-plan-18.4-kb-capacity"
+               "label": args.label, "docs_tiers": tiers,
+               "results": results, "suggest": suggest}
+    if args.label == "18.4":
+        stem = f"{time.strftime('%Y-%m-%d')}-plan-18.4-kb-capacity"
+    else:
+        stem = f"{time.strftime('%Y-%m-%d')}-plan-{args.label}-kb-capacity"
     report_json = outdir / f"{stem}.json"
     report_md = outdir / f"{stem}.md"
+    baseline = None
+    if args.label != "18.4":
+        candidates = sorted(outdir.glob("*-plan-18.4-kb-capacity.json"))
+        if candidates:
+            try:
+                baseline = json.loads(candidates[-1].read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 - 基线损坏不阻塞本次报告
+                baseline = None
     report_json.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    report_md.write_text(_render_markdown(results, suggest), encoding="utf-8")
+    report_md.write_text(
+        _render_markdown(results, suggest, label=args.label, baseline=baseline),
+        encoding="utf-8")
     print(f"已生成 {report_json} 与 {report_md}")
     return 0
 

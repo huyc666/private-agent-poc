@@ -583,7 +583,7 @@ WEATHER_API_URL=http://<内部代理>/v1/forecast
 docker exec poc-postgres psql -U postgres -d agent_poc -c "CREATE EXTENSION IF NOT EXISTS vector;"
 ```
 
-切换只需三个环境变量（`.env`）：
+切换只需四个环境变量（`.env`）：
 
 ```
 # 留空 = 跟随 STATE_BACKEND；也可单独覆盖，便于灰度
@@ -592,6 +592,8 @@ KB_INDEX_BACKEND=postgres
 KB_INDEX_DATABASE_URL=
 # 与 EMBED_MODEL 输出维度一致（bge-small-zh-v1.5 为 512）
 KB_INDEX_VECTOR_DIM=512
+# 可选：pgvector 检索候选宽度（正整数，默认 100；越大召回越高、延迟越高）
+# KB_INDEX_HNSW_EF_SEARCH=100
 ```
 
 改完重启服务，然后二选一完成索引落库：
@@ -606,11 +608,14 @@ KB_INDEX_VECTOR_DIM=512
 
 回滚：把 `KB_INDEX_BACKEND` 改回 `sqlite` 并重启即可，`kb.db` 一直保留；PG 侧数据不影响
 继续使用 SQLite，确认无回滚需求后再手工清理（`DELETE FROM kb_chunks WHERE kb = '<库名>'`
-等四表）。
+等五表，含 `kb_postings`）。
 
 注意事项：PG 不可达时检索直接报错（fail-fast，不静默回退 SQLite），便于尽早暴露部署问题；
 `meta.dim` 与 `KB_INDEX_VECTOR_DIM` 不一致会提示重建索引；精排（RERANK）与后端无关，
-退化口径不变。
+退化口径不变。v0.91（PLAN 19.3）起 BM25 打分走 `kb_postings` 物化倒排，`meta.index_format=2`；
+旧格式 PG 索引在 `build_kb` 时自动全量重建，也可用 `tools/migrate_kb_pg.py` 重新搬移。
+`KB_INDEX_HNSW_EF_SEARCH` 只影响 pgvector HNSW 候选宽度（默认 100，非法值启动即报错），
+大规模扩容或拆分知识库前请先跑 `tools/kb_capacity_probe.py` 复测容量基线。
 
 ### 步骤 8（可选）：AD / LDAP 账号直连登录（v0.27.0）
 

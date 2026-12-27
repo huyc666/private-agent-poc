@@ -338,20 +338,28 @@ def _channels_pg(query: str, terms: list[str]):
         avgdl = float(meta.get("avgdl") or 0) or 1.0
         df = kb_index_pg.read_df(conn, kb, terms)
         if df:
-            k1, b = 1.5, 0.75
-            for row in kb_index_pg.bm25_candidates(conn, kb, terms):
-                tf = row["terms"]
-                score = 0.0
-                for t in terms:
-                    if t not in tf or t not in df:
-                        continue
-                    idf = math.log((n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
-                    score += idf * tf[t] * (k1 + 1) / (
-                        tf[t] + k1 * (1 - b + b * row["dl"] / avgdl))
-                if score > 0:
-                    bm25_top.append((score, row["id"], row["doc"],
+            if meta.get("index_format") == kb_index_pg.INDEX_FORMAT:
+                idf = {t: math.log((n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
+                       for t in terms if t in df}
+                for row in kb_index_pg.bm25_scores(conn, kb, terms, idf, _TOPN):
+                    bm25_top.append((float(row["score"]), row["id"], row["doc"],
                                      row["heading"] or "", row["content"],
                                      row["anchor"]))
+            else:
+                k1, b = 1.5, 0.75
+                for row in kb_index_pg.bm25_candidates(conn, kb, terms):
+                    tf = row["terms"]
+                    score = 0.0
+                    for t in terms:
+                        if t not in tf or t not in df:
+                            continue
+                        idf = math.log((n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
+                        score += idf * tf[t] * (k1 + 1) / (
+                            tf[t] + k1 * (1 - b + b * row["dl"] / avgdl))
+                    if score > 0:
+                        bm25_top.append((score, row["id"], row["doc"],
+                                         row["heading"] or "", row["content"],
+                                         row["anchor"]))
         bm25_top.sort(key=lambda x: -x[0])
         bm25_top = bm25_top[:_TOPN]
 

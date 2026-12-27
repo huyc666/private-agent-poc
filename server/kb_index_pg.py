@@ -18,6 +18,9 @@ import json
 import os
 
 DEFAULT_VECTOR_DIM = 512
+DEFAULT_HNSW_EF_SEARCH = 100
+HNSW_EF_SEARCH_DEFAULT = DEFAULT_HNSW_EF_SEARCH
+INDEX_FORMAT = "2"
 # 多值 INSERT 的单批行数：逐行 execute 是每条一次网络往返（实测 ~45ms/条），
 # 按批拼多值语句可把写索引耗时压到索引维护本身的开销量级。
 _INSERT_BATCH = 200
@@ -82,6 +85,37 @@ def vector_dim() -> int:
     return dim
 
 
+def hnsw_ef_search() -> int:
+    """pgvector 检索候选宽度 ``hnsw.ef_search``：默认 100，非法值 fail-fast。"""
+    raw = os.environ.get("KB_INDEX_HNSW_EF_SEARCH", "").strip()
+    if not raw:
+        return DEFAULT_HNSW_EF_SEARCH
+    try:
+        value = int(raw)
+    except ValueError:
+        raise KbIndexConfigError(
+            f"KB_INDEX_HNSW_EF_SEARCH 取值非法：{raw}（须为正整数）") from None
+    if value <= 0:
+        raise KbIndexConfigError(
+            f"KB_INDEX_HNSW_EF_SEARCH 取值非法：{raw}（须为正整数）")
+    return value
+
+
+def set_hnsw_ef_search(conn, value: int) -> None:
+    """在当前连接会话设置 hnsw.ef_search（正整数校验 fail-fast）。"""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise KbIndexConfigError(
+            f"hnsw.ef_search 取值非法：{value}（须为正整数）") from None
+    if isinstance(value, bool) or n <= 0:
+        raise KbIndexConfigError(
+            f"hnsw.ef_search 取值非法：{value}（须为正整数）")
+    with conn.cursor() as cur:
+        cur.execute("SELECT set_config('hnsw.ef_search', %s, false)", (str(n),))
+    conn.commit()
+
+
 def ddl(dim: int | None = None) -> str:
     """索引库 DDL：pgvector 扩展 + 四张表 + GIN/HNSW 索引（幂等）。"""
     n = vector_dim() if dim is None else int(dim)
@@ -106,6 +140,13 @@ CREATE TABLE IF NOT EXISTS kb_meta (kb TEXT, key TEXT, value TEXT, PRIMARY KEY (
 CREATE TABLE IF NOT EXISTS kb_doc_fingerprints (
     kb TEXT, doc TEXT, sha256 TEXT NOT NULL, size BIGINT NOT NULL,
     indexed_at BIGINT NOT NULL, PRIMARY KEY (kb, doc));
+CREATE TABLE IF NOT EXISTS kb_postings (
+    kb TEXT NOT NULL,
+    term TEXT NOT NULL,
+    chunk_id BIGINT NOT NULL,
+    w DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (kb, term, chunk_id)
+);
 """
 
 
@@ -121,10 +162,26 @@ def connect(url: str | None = None, *, timeout: float = 5.0):
             f"知识库索引数据库驱动不可用：{type(e).__name__}") from e
     target = url or database_url()
     try:
-        return psycopg.connect(target, connect_timeout=max(1, int(timeout)))
+        conn = psycopg.connect(target, connect_timeout=max(1, int(timeout)))
     except Exception as e:
         raise KbIndexUnavailable(
             f"知识库索引数据库不可用：{type(e).__name__}: {e}") from e
+    try:
+        set_hnsw_ef_search(conn, hnsw_ef_search())
+    except KbIndexConfigError:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise
+    except Exception as e:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise KbIndexUnavailable(
+            f"知识库索引数据库不可用：{type(e).__name__}: {e}") from e
+    return conn
 
 
 def ensure_schema(conn, dim: int | None = None) -> None:
@@ -258,6 +315,11 @@ def inspect(conn, kb: str) -> dict:
         if any(key not in meta for key in _INSPECT_REQUIRED):
             info["reason"] = "index_corrupt"
             return info
+        cur.execute("SELECT to_regclass('kb_postings')")
+        has_postings = cur.fetchone()[0] is not None
+        if not has_postings or meta.get("index_format") != INDEX_FORMAT:
+            info["reason"] = "index_format_mismatch"
+            return info
         try:
             n_chunks = int(meta["n_chunks"])
             n_docs = int(meta["n_docs"])
@@ -349,19 +411,53 @@ def bm25_candidates(conn, kb: str, terms, limit: int | None = None) -> list[dict
              "anchor": r[6]} for r in rows]
 
 
+def bm25_scores(conn, kb: str, terms, idf: dict[str, float],
+                limit: int) -> list[dict]:
+    """SQL 侧 BM25 打分：基于 kb_postings 聚合 top-N 后回表取内容。"""
+    active = [t for t in dict.fromkeys(terms) if t in idf]
+    if not active:
+        return []
+    idf_json = json.dumps({t: float(idf[t]) for t in active}, ensure_ascii=False)
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT p.chunk_id, "
+            "SUM((%s::jsonb ->> p.term)::float8 * p.w) AS score "
+            "FROM kb_postings p "
+            "WHERE p.kb = %s AND p.term = ANY(%s::text[]) "
+            "GROUP BY p.chunk_id "
+            "ORDER BY score DESC, p.chunk_id "
+            "LIMIT %s",
+            (idf_json, kb, active, max(1, int(limit))))
+        scored = [(int(r[0]), float(r[1])) for r in cur.fetchall()]
+        if not scored:
+            return []
+        cur.execute(
+            "SELECT id, doc, heading, content, anchor FROM kb_chunks "
+            "WHERE id = ANY(%s::bigint[])",
+            ([cid for cid, _ in scored],))
+        by_id = {int(r[0]): r for r in cur.fetchall()}
+    out: list[dict] = []
+    for cid, score in scored:
+        row = by_id.get(cid)
+        if row is None:
+            continue
+        out.append({"id": cid, "doc": row[1], "heading": row[2],
+                    "content": row[3], "anchor": row[4], "score": score})
+    return out
+
+
 def vector_candidates(conn, kb: str, qv, limit: int) -> list[dict]:
-    """向量候选：``ORDER BY vec <#> q``（内积降序）+ 返回向量供调用方复算。"""
+    """向量候选：``ORDER BY vec <#> q``（内积降序）走 HNSW，只回传距离。"""
     qtext = vec_literal(qv)
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT id, doc, heading, content, anchor, vec::text, (vec <#> %s::vector) "
+            "SELECT id, doc, heading, content, anchor, (vec <#> %s::vector) AS distance "
             "FROM kb_chunks WHERE kb = %s AND vec IS NOT NULL "
-            "ORDER BY vec <#> %s::vector, id LIMIT %s",
+            "ORDER BY vec <#> %s::vector LIMIT %s",
             (qtext, kb, qtext, int(limit)))
         rows = cur.fetchall()
     return [{"id": r[0], "doc": r[1], "heading": r[2], "content": r[3],
-             "anchor": r[4], "vec": parse_vec_text(r[5]),
-             "distance": float(r[6])} for r in rows]
+             "anchor": r[4], "distance": float(r[5])} for r in rows]
 
 
 def native_tsquery_candidates(conn, kb: str, terms, limit: int) -> list[dict]:
@@ -414,10 +510,11 @@ def doc_chunk_total(conn, kb: str, doc: str) -> int:
 
 
 def total_size(conn, kb: str) -> int:
-    """某库索引占用的近似字节数（四表按 kb 过滤的行尺寸之和）。"""
+    """某库索引占用的近似字节数（五表按 kb 过滤的行尺寸之和）。"""
     total = 0
     with conn.cursor() as cur:
-        for table in ("kb_chunks", "kb_df", "kb_meta", "kb_doc_fingerprints"):
+        for table in ("kb_chunks", "kb_df", "kb_meta", "kb_doc_fingerprints",
+                      "kb_postings"):
             cur.execute(
                 f"SELECT COALESCE(SUM(pg_column_size(t)), 0) FROM {table} t "
                 "WHERE kb = %s", (kb,))
@@ -438,33 +535,67 @@ def write_index(conn, kb: str, *, chunks, df: dict, meta: dict,
     fingerprints: [(doc, sha256, size, indexed_at)]
     reset_df: 增量写入时 df 已由调用方全量重算，需先清掉该库旧词项。
     """
+    chunk_list = list(chunks)
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s)::bigint)",
                         (f"kb:{kb}",))
             if full:
+                cur.execute("DELETE FROM kb_postings WHERE kb = %s", (kb,))
                 cur.execute("DELETE FROM kb_chunks WHERE kb = %s", (kb,))
                 cur.execute("DELETE FROM kb_df WHERE kb = %s", (kb,))
                 cur.execute("DELETE FROM kb_meta WHERE kb = %s", (kb,))
                 cur.execute("DELETE FROM kb_doc_fingerprints WHERE kb = %s", (kb,))
-            elif removed_docs:
-                cur.execute("DELETE FROM kb_chunks WHERE kb = %s AND doc = ANY(%s)",
-                            (kb, list(removed_docs)))
-                cur.execute(
-                    "DELETE FROM kb_doc_fingerprints WHERE kb = %s AND doc = ANY(%s)",
-                    (kb, list(removed_docs)))
+            else:
+                removed = list(removed_docs)
+                touched = set(removed) | {row[0] for row in chunk_list}
+                if touched:
+                    cur.execute(
+                        "DELETE FROM kb_postings p USING kb_chunks c "
+                        "WHERE p.kb = %s AND p.chunk_id = c.id "
+                        "AND c.doc = ANY(%s::text[])",
+                        (kb, sorted(touched)))
+                if removed:
+                    cur.execute("DELETE FROM kb_chunks WHERE kb = %s AND doc = ANY(%s)",
+                                (kb, removed))
+                    cur.execute(
+                        "DELETE FROM kb_doc_fingerprints WHERE kb = %s AND doc = ANY(%s)",
+                        (kb, removed))
             # 多值批量插入：逐行 execute 时每条都是一次网络往返（实测 45ms/条），
             # 3000 块需 137s；按 _INSERT_BATCH 行一批可降到 HNSW 维护本身的开销量级。
             rows = [(kb, doc, heading, content, int(dl), tf_json,
                      None if vec is None else vec_literal(vec), anchor)
-                    for doc, heading, content, dl, tf_json, vec, anchor in chunks]
+                    for doc, heading, content, dl, tf_json, vec, anchor in chunk_list]
             group = "(%s,%s,%s,%s,%s,%s::jsonb,%s::vector,%s)"
+            chunk_ids: list[int] = []
             for start in range(0, len(rows), _INSERT_BATCH):
                 part = rows[start:start + _INSERT_BATCH]
-                cur.execute(
+                returned = cur.execute(
                     "INSERT INTO kb_chunks (kb, doc, heading, content, dl, terms, "
-                    "vec, anchor) VALUES " + ",".join([group] * len(part)),
+                    "vec, anchor) VALUES " + ",".join([group] * len(part)) + " RETURNING id",
                     [value for row in part for value in row])
+                chunk_ids.extend(int(r[0]) for r in returned.fetchall())
+            avgdl = float(meta.get("avgdl") or 0) or 1.0
+            k1, b = 1.5, 0.75
+            p_terms: list[str] = []
+            p_ids: list[int] = []
+            p_ws: list[float] = []
+            for (doc, heading, content, dl, tf_json, vec, anchor), cid in zip(
+                    chunk_list, chunk_ids):
+                tf = tf_json if isinstance(tf_json, dict) else json.loads(tf_json or "{}")
+                dl_val = int(dl or 0)
+                for term, freq in tf.items():
+                    freq_val = float(freq)
+                    p_terms.append(term)
+                    p_ids.append(cid)
+                    p_ws.append(freq_val * (k1 + 1) / (
+                        freq_val + k1 * (1 - b + b * dl_val / avgdl)))
+            if p_terms:
+                cur.execute(
+                    "INSERT INTO kb_postings (kb, term, chunk_id, w) "
+                    "SELECT %s, * FROM unnest(%s::text[], %s::bigint[], %s::float8[]) "
+                    "ON CONFLICT (kb, term, chunk_id) DO UPDATE SET w = EXCLUDED.w",
+                    (kb, p_terms, p_ids, p_ws))
             if clear_vec:
                 cur.execute("UPDATE kb_chunks SET vec = NULL WHERE kb = %s", (kb,))
             if reset_df:
@@ -474,10 +605,12 @@ def write_index(conn, kb: str, *, chunks, df: dict, meta: dict,
                     "INSERT INTO kb_df (kb, term, n) VALUES (%s,%s,%s) "
                     "ON CONFLICT (kb, term) DO UPDATE SET n = EXCLUDED.n",
                     [(kb, t, int(n)) for t, n in df.items()])
+            all_meta = {k: str(v) for k, v in meta.items()}
+            all_meta["index_format"] = INDEX_FORMAT
             cur.executemany(
                 "INSERT INTO kb_meta (kb, key, value) VALUES (%s,%s,%s) "
                 "ON CONFLICT (kb, key) DO UPDATE SET value = EXCLUDED.value",
-                [(kb, k, str(v)) for k, v in meta.items()])
+                [(kb, k, v) for k, v in all_meta.items()])
             fps = list(fingerprints)
             if fps:
                 cur.executemany(
@@ -490,3 +623,13 @@ def write_index(conn, kb: str, *, chunks, df: dict, meta: dict,
     except Exception:
         conn.rollback()
         raise
+    try:
+        with conn.cursor() as cur:
+            cur.execute("ANALYZE kb_chunks")
+            cur.execute("ANALYZE kb_postings")
+        conn.commit()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass

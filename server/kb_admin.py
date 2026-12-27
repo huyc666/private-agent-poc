@@ -628,21 +628,25 @@ def _preview_channels_pg(name: str, query: str, terms: list[str],
         avgdl = float(meta.get("avgdl") or 0) or 1.0
         df = kb_index_pg.read_df(conn, name, terms)
         if df:
-            k1, b = 1.5, 0.75
-            scored = []
-            for row in kb_index_pg.bm25_candidates(conn, name, terms):
-                tf = row.get("terms") or {}
-                dl = int(row.get("dl") or 0)
-                score = 0.0
-                for t in terms:
-                    if t not in tf or t not in df:
-                        continue
-                    idf = math.log(
-                        (n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
-                    score += idf * tf[t] * (k1 + 1) / (
-                        tf[t] + k1 * (1 - b + b * dl / avgdl))
-                if score > 0:
-                    scored.append((score, row))
+            idf = {t: math.log((n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
+                   for t in terms if t in df}
+            if meta.get("index_format") == kb_index_pg.INDEX_FORMAT:
+                scored = [(float(row["score"]), row) for row in
+                          kb_index_pg.bm25_scores(conn, name, terms, idf, pool)]
+            else:
+                k1, b = 1.5, 0.75
+                scored = []
+                for row in kb_index_pg.bm25_candidates(conn, name, terms):
+                    tf = row.get("terms") or {}
+                    dl = int(row.get("dl") or 0)
+                    score = 0.0
+                    for t in terms:
+                        if t not in tf or t not in df:
+                            continue
+                        score += idf[t] * tf[t] * (k1 + 1) / (
+                            tf[t] + k1 * (1 - b + b * dl / avgdl))
+                    if score > 0:
+                        scored.append((score, row))
             scored.sort(key=lambda x: -x[0])
             for rank, (score, row) in enumerate(scored[:pool], 1):
                 rowid = int(row["id"])

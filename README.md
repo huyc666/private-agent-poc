@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.90**（2026-12-26）
+**版本：v0.91**（2026-12-26）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -617,10 +617,14 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 - **P19 知识库检索质量、授权一致性与离线交付整改**（2026-12-26 立项，PLAN 序号 74–79）：
   19.1 检索质量评测体系与金标基线（v0.89，spec `docs/specs/19.1-kb-retrieval-eval.md`，
   基线 `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.md`）已交付；19.2 统一成员权限与
-  检索授权口径（v0.90，spec `docs/specs/19.2-kb-authz-unification.md`）已交付；19.3–19.6 待开工。
+  检索授权口径（v0.90，spec `docs/specs/19.2-kb-authz-unification.md`）已交付；19.3 PG 检索
+  性能路径与容量口径修正（v0.91，spec `docs/specs/19.3-kb-pg-perf.md`，容量留证
+  `docs/reviews/2026-12-26-plan-19.3-kb-capacity.md`）已交付；19.4–19.6 待开工。
 执行优先级与依赖见 `docs/PLAN.md`。
 
 ## 版本记录
+
+- **v0.91**：PG 检索性能路径与容量口径修正（PLAN P19.3，规格 `docs/specs/19.3-kb-pg-perf.md`，容量留证 `docs/reviews/2026-12-26-plan-19.3-kb-capacity.{json,md}`，手册 `docs/KB_GUIDE.md` §3.4）——把 PG 检索从「全候选回传应用侧打分」改为数据库侧执行，并修正容量建议上限：① **BM25 物化倒排**（`server/kb_index_pg.py`）：新增 `kb_postings(kb, term, chunk_id, w)`（主键 `(kb, term, chunk_id)`，`w` 为预计算饱和 TF 分量），`write_index` 用 `RETURNING id` + `unnest` 批量写 postings、增量按 removed∪新块文档清理旧 postings、提交后 `ANALYZE kb_chunks`/`kb_postings`，并写入 `meta.index_format=2`；新增 `bm25_scores(conn, kb, terms, idf, limit)` 在 SQL 侧聚合 top-N 后回表，保留旧 `bm25_candidates` 兼容旧索引；`inspect` 对缺 `kb_postings` 或无 `index_format=2` 的旧库判 `index_format_mismatch`，`build_kb` 自动全量重建。② **向量 HNSW 路径**：`vector_candidates` 去掉 `vec::text` 回传与 `ORDER BY ..., id`，只返回 id/距离；新增 `KB_INDEX_HNSW_EF_SEARCH`（默认 100、正整数、非法值 fail-fast）与 `hnsw_ef_search()`/`set_hnsw_ef_search()`，`connect()` 建连即设置会话级 `hnsw.ef_search`。③ **检索侧与包工具**：`server/kb_admin.py::_preview_channels_pg` 与三包检索工具按 `meta.index_format` 分派新 SQL 打分 / 旧兼容路径，包工具仍自包含不 import server。④ **容量探针**（`tools/kb_capacity_probe.py`）：新增 `sql_bm25` 与 `hnsw_recall`（ef=40/100/200 对同库 numpy 暴力 top-20 真值测 Recall@20）、`--label`/`--ef-search`，全档不达标返回 `None` 并写「无达标档位」，文案按后端区分且不再出现「改用 PG 后端」，报告加 18.4 基线对照与选型结论。⑤ **实测**（12 vCPU/dim512/30 块每篇）：PG 3000/9000/15000 块查询 p95 = 148.7/80.7/71.7 ms（18.4 为 616.0/1925.9/2630.7 ms），三档均 ≤300ms，建议单库不超过 500 篇；SQL BM25 在 15000 块 p50 30.05ms（旧应用路径 942.59ms）；HNSW Recall@20（ef=100）0.985/0.8675/0.600，ef=200 升至 0.985/0.995/0.8575（伪随机向量口径，已在报告注明）；19.1 质量门禁 SQLite 与 PG 指标逐项一致、通过不劣化门禁。⑥ **测试**：新增 `tests/test_kb_pg_perf_v19_3.py` 12 例（红 12 failed → 绿 12 passed），既有 PG 后端/一致性/19.1 评测测试 49 passed；全量回归结果见 `docs/HANDOFF.md` §4。
 
 - **v0.90**：统一成员权限与检索授权口径（PLAN P19.2，规格 `docs/specs/19.2-kb-authz-unification.md`，手册 `docs/KB_GUIDE.md` §2.7）——堵住 18.2 遗留的「包内检索工具/检索预览绕过 `kb_members`」旁路，消除共享库上线前的授权缺口，不改未启用成员管理场景的既有兼容语义：① **成员管理查询**（`server/kb_members.py`）：新增 `has_members(kb)`（该库在 `kb_members` 有任意一行含 removed 即视为启用成员管理，避免移除后回退到包 RBAC）与 `member_snapshot(kb, username)`（`{"managed","state","role"}`）；② **统一召回判定**（`server/kb_access.py`）：新增 `kb_recall_allowed(kb, role, department, username, packs_list)`——启用成员管理的库仅 `active` 成员放行（removed/无行/无身份/查询异常一律 fail-closed 拒绝），未启用则回退既有 `kb_allowed`；新增 `current_kb_identity()` 与固定拒绝文案 `KB_TOOL_DENIED`；③ **对话包工具执行侧守卫**（`server/custom_tools.py` + `server/packs/loader.py`）：`build_tool`/`_guard_pack_tool` 新增 `knowledge_bases` 参数（`loader` 传入 `pack.get('knowledge_bases')`），含 `knowledge_bases` 的包即使无 `allowed_roles`/`allowed_departments` 也一律包装；每次调用先做既有 `pack_scope_denied`（保持多包共享库下各包工具按本包白名单隔离），再逐库 `kb_recall_allowed`（多库 ALL 语义，任一拒绝即返回统一文案，不泄露库名/路径）；主进程守卫覆盖 local 与 sandbox 两条执行路径，包工具源码仍自包含不 import server；④ **检索预览**（`server/kb_admin.py` + `server/routes/kb_admin.py`）：`search_preview` 新增 keyword-only `actor_username/actor_role/actor_department`，路由从 `request.state.user` 透传；启用成员管理的库用 `kb_allowed` 判定（active 放行、removed 即使 admin 也拒绝——404「知识库不存在或无权访问」；非成员普通用户被管理端点守卫 403 拒绝；非成员全局 admin 对已被包声明的库保留 18.2 预览全局视图，与 `/api/kb/source` 同口径）；不传 actor 的内部直调与未启用成员管理的库保持原行为；⑤ **诊断明细**：`_access_report(..., username=)` 在 ACL 分支追加 `member` 段（`managed/state/role`，异常记 `error`），开放模式返回体逐字段不变；⑥ **缓存隔离**：全链路无按身份的结果缓存，守卫闭包每次实时解析 ContextVar/`current_user` 身份；⑦ **测试**：新增离线 `tests/test_kb_authz_v19_2.py` 15 例（AC1–AC10：removed/非成员拦截、active 各角色放行、未启用兼容、跨用户跨库交错隔离、三包守卫全覆盖、fail-closed、多库 ALL、诊断段、文档同步；红 11 failed/4 passed → 绿 15 passed），既有 KB 回归与全量回归结果见 `docs/HANDOFF.md` §4。
 
