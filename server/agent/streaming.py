@@ -16,7 +16,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from .. import (approval, config, connectors, context_summary, custom_tools,
                 db, limits, packs, sessions, skills, telemetry, usage,
-                tools_admin)
+                tools_admin, ui_cards)
 from ..state import STATE
 
 logger = logging.getLogger(__name__)
@@ -237,6 +237,10 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                         clean, cites = parse_citations(str(text))
                         if cites:
                             yield {"type": "citations", "citations": cites}
+                        if event.get("name") == "render_ui_card":
+                            clean, cards = ui_cards.parse_ui_cards(clean)
+                            for card in cards:
+                                yield {"type": "ui_card", "card": card}
                         yield {"type": "tool", "status": "end",
                                "name": event.get("name", "?"),
                                "result": clean[:2000]}

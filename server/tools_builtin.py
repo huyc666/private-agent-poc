@@ -13,6 +13,7 @@ import urllib.request
 from pathlib import Path
 
 from . import approval, auth, config, file_assets, usage
+from .ui_cards import build_tool_output
 
 logger = logging.getLogger(__name__)
 
@@ -448,3 +449,23 @@ def merge_memory(keep_id: int, merge_from_ids: list[int]) -> str:
     except Exception as e:
         logger.warning(f"[merge_memory] 合并失败（{type(e).__name__}）")
         return "合并失败，请稍后重试"
+
+
+def render_ui_card(card: dict) -> str:
+    """在对话内生成一张受白名单约束的结构化展示卡片（指标/表格/柱状图/参数表单）。
+
+    当需要直观展示关键指标对比、结构化明细、分类柱状对比，或让用户补齐少量查询参数时调用。
+    数字必须来自工具或检索结果，不得编造。本工具每次只生成 1 张卡片；卡片标签由系统
+    自动解析展示，不要在你的正文里复述标签或重复罗列同样的大段表格。
+
+    card 为 JSON 对象，公共字段：type（必填，4 选 1）、title（必填，≤80字）、note（可选说明，≤200字）。
+    四类结构（严格拒绝其他多余字段）：
+    1) stat_group：{"type":"stat_group","title":"...","items":[{"label":"指标名","value":数值或短串,"delta":"可选同比","unit":"可选单位"}]}（items 1-12 项）
+    2) table：{"type":"table","title":"...","columns":["列1","列2"],"rows":[["a",123]],"sortable":true}（≤30列、≤200行，列名不重复，单元格为字符串/数值/布尔/空）
+    3) bar_chart：{"type":"bar_chart","title":"...","unit":"可选单位","items":[{"label":"分类名","value":非负数}]}（1-30 项，value 不可为负）
+    4) form：{"type":"form","title":"...","submit_label":"发送","fields":[{"name":"dept","label":"部门","type":"select","required":true,"options":["研发","市场"]}]}（fields 1-20 项；name 以字母开头、字母数字下划线；type 限 text/number/select/textarea；select 必填 options，其他类型不要 options；可填 placeholder/default）
+    校验失败时本工具返回失败原因且不生成卡片，请按提示修正字段后重试。"""
+    try:
+        return build_tool_output(card)
+    except ValueError as e:
+        return f"卡片生成失败（未生成卡片）：{e}"

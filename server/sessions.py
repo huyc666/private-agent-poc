@@ -111,9 +111,14 @@ def history(session_id: str, limit: int = 0) -> list[dict]:
             for m in out:  # citations 仅 assistant 消息可能携带；坏 JSON 视为无
                 raw = m.pop("extra", None)
                 try:
-                    m["citations"] = json.loads(raw) if raw else []
-                    if not isinstance(m["citations"], list):
-                        m["citations"] = []
+                    data = json.loads(raw) if raw else []
+                    if isinstance(data, dict):
+                        cites = data.get("citations")
+                        cards = data.get("ui_cards")
+                        m["citations"] = cites if isinstance(cites, list) else []
+                        m["ui_cards"] = cards if isinstance(cards, list) else []
+                    else:
+                        m["citations"] = data if isinstance(data, list) else []
                 except (ValueError, TypeError):
                     m["citations"] = []
             return out

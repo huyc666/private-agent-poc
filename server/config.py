@@ -568,6 +568,23 @@ KB_QA_PROMPT = (
     "不要自行构造链接或路径。"
 )
 
+UI_CARD_PROMPT = (
+    "\n\n## 对话内结构化卡片规范\n"
+    "- 当查询/汇总结果适合用关键指标、明细表、分类柱状对比呈现，或需要用户"
+    "补齐少量查询参数时，调用内置工具 render_ui_card 生成卡片，不要把大段"
+    "Markdown 表格直接铺在正文里。已有审批卡或知识库出处卡时，不要重复造卡。\n"
+    "- 卡片中的数字与事实必须来自工具或检索结果，不得编造。\n"
+    "- 每次调用生成 1 张卡片（type/title 必填，可选 note），四类示例：\n"
+    '  1) {"type":"stat_group","title":"费用概览","items":[{"label":"总额","value":1200,"unit":"元"}]}\n'
+    '  2) {"type":"table","title":"部门明细","columns":["部门","金额"],"rows":[["研发",800]]}\n'
+    '  3) {"type":"bar_chart","title":"月度对比","unit":"万元","items":[{"label":"1月","value":12}]}\n'
+    '  4) {"type":"form","title":"补充条件","fields":[{"name":"dept","label":"部门","type":"select","required":true,"options":["研发","市场"]}]}\n'
+    "- 表单字段 type 限 text/number/select/textarea；form 用户提交后会作为一条"
+    "普通用户消息发回对话，按新的用户指令继续处理即可。\n"
+    "- 工具返回的 <pap-ui-card> 标签由系统自动渲染卡片，严禁你在回复正文中"
+    "自行输出 <pap-ui-card> 标签或其中的 JSON，只需用一两句话简要总结即可。"
+)
+
 # ============ PLAN 8.5：记忆 LLM 判重 ============
 # 判重模型：默认复用主模型，可配更便宜的小模型
 MEMORY_DEDUP_MODEL = os.environ.get("MEMORY_DEDUP_MODEL", MODEL_NAME)

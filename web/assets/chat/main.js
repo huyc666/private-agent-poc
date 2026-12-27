@@ -4,6 +4,7 @@ import { sseEvents } from './sse.js';
 import { normalizeSessionId, fmtTime } from './sessions.js';
 import { draftErrorText } from './approvals.js';
 import { setPanelOpen, panelEmpty } from './panels.js';
+import { renderUiCards } from './ui-cards.js';
 
 const chat = document.getElementById('chat');
 const input = document.getElementById('input');
@@ -314,11 +315,12 @@ function renderFileLinks(div, text) {
   }
 }
 
-function addMsg(role, text, citations) {
+function addMsg(role, text, citations, uiCards) {
   const div = document.createElement('div');
   div.className = 'msg ' + role;
   renderFileLinks(div, text);
   if (citations && citations.length) renderCitations(div, citations);
+  if (uiCards && uiCards.length) renderUiCards(div, uiCards, submitCardForm);
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
   return div;
@@ -822,6 +824,14 @@ async function draftAction(card, draft, action, statusEl) {
   }
 }
 
+// 表单提交作为普通用户消息回流对话；当前正忙时填回输入框并交由用户手动发送
+function submitCardForm(text) {
+  if (sendBtn.disabled) { input.value = text; return false; }
+  input.value = text;
+  send();
+  return true;
+}
+
 async function send() {
   const text = input.value.trim();
   if (!text) return;
@@ -875,6 +885,7 @@ async function send() {
     toolTraceClosed = true;
   };
   let streamCites = [];  // 本轮出处（citations 事件累积，流结束挂到回答气泡下）
+  let streamCards = [];  // 本轮生成式卡片（ui_card 事件累积，流结束统一挂载）
   let progressEl = null;  // 本轮工作流进度状态行（v0.17.46，PLAN 4.1，原地更新）
   let thinkEl = null;   // 💭 思考过程折叠块（推理模型返回 reasoning_content 时出现）
   let thinkBody = null;
@@ -954,6 +965,7 @@ async function send() {
           chat.scrollTop = chat.scrollHeight;
         }
         else if (ev.type === 'citations') { streamCites.push(...(ev.citations || [])); }
+        else if (ev.type === 'ui_card') { if (ev.card) streamCards.push(ev.card); }
         else if (ev.type === 'approval_required') addApprovalCard(ev);
         else if (ev.type === 'approval_pending') {
           // v0.35.0 审批异步化：本轮挂起即结束，不再占着连接等审批人。
@@ -990,6 +1002,7 @@ async function send() {
     }
   });
   if (streamCites.length) { renderCitations(getBubble(), streamCites); streamCites = []; }
+  if (streamCards.length) { renderUiCards(getBubble(), streamCards, submitCardForm); streamCards = []; }
   sendBtn.disabled = !serverOnline;
   input.disabled = !serverOnline;      // 流式期间锁输入，防止并发消息插队
   attachBtn.disabled = !serverOnline;
@@ -1172,7 +1185,7 @@ async function loadHistory() {
     const msgs = d.messages || [];
     if (!msgs.length) { renderWelcome(); return; }
     addDivider(`已恢复 ${msgs.length} 条历史消息（会话 ${sessionId}）`);
-    for (const m of msgs) addMsg(m.role === 'user' ? 'user' : 'assistant', m.content, m.citations);
+    for (const m of msgs) addMsg(m.role === 'user' ? 'user' : 'assistant', m.content, m.citations, m.ui_cards);
   } catch (e) { renderWelcome(); /* 历史恢复失败不影响正常使用 */ }
 }
 loadHistory().then(() => loadSessionNotifications());

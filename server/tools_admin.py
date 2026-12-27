@@ -18,7 +18,8 @@ from . import (approval, config, custom_tools, pack_market, packs,
 from .state import STATE
 from .tools_builtin import (calculate_formula, delete_workspace_file,
                             list_uploaded_docs, merge_memory, read_text_file,
-                            run_python_code, save_memory, save_output_file)
+                            render_ui_card, run_python_code, save_memory,
+                            save_output_file)
 from .tools_kb_collab import (kb_apply_join, kb_create_library,
                               kb_decide_request, kb_invite_member,
                               kb_list_libraries, kb_list_members,
@@ -625,7 +626,8 @@ BUILTIN_TOOLS = [read_text_file, list_uploaded_docs, save_output_file,
                  edit_pack_draft, confirm_pack_draft, discard_pack_draft,
                  kb_list_libraries, kb_create_library, kb_apply_join,
                  kb_invite_member, kb_list_members, kb_remove_member,
-                 kb_transfer_owner, kb_list_my_approvals, kb_decide_request]
+                 kb_transfer_owner, kb_list_my_approvals, kb_decide_request,
+                 render_ui_card]
 
 
 def builtin_langchain_tools() -> list:
@@ -792,4 +794,7 @@ def builtin_langchain_tools() -> list:
         StructuredTool.from_function(
             func=kb_decide_request, name="kb_decide_request",
             description=kb_decide_request.__doc__),
+        StructuredTool.from_function(
+            func=render_ui_card, name="render_ui_card",
+            description=render_ui_card.__doc__),
     ]

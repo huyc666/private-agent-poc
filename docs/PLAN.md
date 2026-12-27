@@ -313,6 +313,17 @@ executor 并发口径、FencedCheckpointer TOCTOU 接受项、四本运维手册
 19.3 / 19.4 / 19.5 在 19.1 基线建立后并行推进（19.5 可与 19.4 同步规划离线权重打包）；
 19.6 最后实施（同时依赖 19.1 金标体系与 19.2 授权口径）。
 
+## P20 对话内生成式卡片（2026-12-27 立项）
+
+> 借鉴 OpenUI「受约束组件目录 + 结构化产出 + 安全渲染」思路，但沿用 PAP 原生
+> HTML/JS ES Module + 服务端白名单校验 + SSE 直推架构；不引入 React、OpenUI 运行时
+> 或外部 CDN，保持内网断网可用；ECharts 以本地 vendor 单文件内置，不引 CDN、
+> 不改后端依赖清单。
+
+| 子项 | 序号 | 名称与规格 | 说明 | 依赖 | 规模 | 验收标准 |
+|---|---|---|---|---|---|---|
+| 20.1 | **80（P2）** ✅（v0.95 已交付） | 对话内受约束生成式卡片（v0.95，spec `docs/specs/20.1-generative-ui-cards.md`） | 新增内置工具 `render_ui_card` 产出 4 类受约束卡片（指标组 `stat_group`、表格 `table`、柱状图 `bar_chart`（本地 vendor ECharts）、字段收集表单 `form`）；工具结果机器可读标签经服务端 schema 白名单校验剥离后以独立 SSE `ui_card` 事件直推前端；纯 ES Module + 纯 DOM API（禁 innerHTML）渲染；卡片随消息持久化并在历史恢复重渲染；表单提交作为普通用户消息回流 `/api/chat` | 现有工具框架、`messages.extra`、SSE 流、`web/vendor/` | M | 4 类卡片非法组件/props/超尺寸一律拒绝；模型正文零标签泄漏；表单回流不执行任意脚本或外部 URL；实时流与历史回放渲染一致；ECharts tooltip 富文本模式 + 文本节点渲染防 XSS；本地 vendor 离线可用不引 CDN |
+
 ## 关键依赖链
 
 - 6.1（部门字段，序号 1）→ 2.3 / 6.2 / 7.2

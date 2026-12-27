@@ -462,3 +462,34 @@
     .notification-title { font-size: 12px; }
     .notification-text { font-size: 12px; }
   }
+
+  /* 生成式卡片（PLAN 20.1）：宽度受气泡约束，表格横向可滚动 */
+  .msg.has-ui-cards { width: min(760px, 82%); max-width: min(760px, 82%); align-self: flex-start; }
+  .msg.user.has-ui-cards { align-self: flex-end; }
+  @media (max-width: 768px) { .msg.has-ui-cards { width: 92%; max-width: 92%; } }
+  .ui-card { width: 100%; min-width: 0; max-width: 100%; margin: 10px 0 4px; padding: 12px 14px;
+    border: 1px solid var(--border, #e5e5ef); border-radius: 10px; background: #fafbfe;
+    font-size: 13px; box-sizing: border-box; }
+  .ui-card-title { font-weight: 600; color: var(--text, #1f2430); margin-bottom: 4px; }
+  .ui-card-note { color: var(--dim, #667085); font-size: 12px; margin-bottom: 6px; }
+  .ui-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 8px; margin-top: 8px; }
+  .ui-stat { background: #fff; border: 1px solid var(--border, #e5e5ef); border-radius: 8px; padding: 8px 10px; }
+  .ui-stat-label { font-size: 12px; color: var(--dim, #667085); }
+  .ui-stat-value { font-size: 18px; font-weight: 600; margin-top: 2px; word-break: break-all; }
+  .ui-stat-delta { font-size: 12px; color: var(--accent, #3b6ef6); margin-top: 2px; }
+  .ui-table-wrap { overflow-x: auto; max-width: 100%; margin-top: 6px; }
+  .ui-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  .ui-table th, .ui-table td { border-bottom: 1px solid var(--border, #e5e5ef);
+    padding: 6px 8px; text-align: left; white-space: nowrap; }
+  .ui-th-btn { border: 0; background: transparent; font: inherit; font-weight: 600;
+    cursor: pointer; padding: 0; color: inherit; }
+  .ui-chart { height: 240px; width: 100%; margin-top: 6px; }
+  .ui-chart-fallback-row { padding: 3px 0; font-size: 12px; }
+  .ui-field { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+  .ui-field-label { font-size: 12px; color: var(--dim, #667085); }
+  .ui-input { padding: 6px 8px; border: 1px solid var(--border, #e5e5ef); border-radius: 6px; font-size: 13px; }
+  .ui-input.ui-invalid { border-color: #d92d20; }
+  .ui-form-submit { margin-top: 10px; padding: 6px 14px; border: 0; border-radius: 6px;
+    background: var(--accent, #3b6ef6); color: #fff; cursor: pointer; }
+  .ui-form-submit:disabled { opacity: .6; cursor: default; }

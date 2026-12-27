@@ -122,7 +122,7 @@ def _rebuild_graph() -> None:
     STATE.system_prompt_static = (
         config.SYSTEM_PROMPT + skills.skill_index_prompt()
         + config.UPLOAD_PROMPT + config.WORKFLOW_PROMPT
-        + config.KB_QA_PROMPT)
+        + config.KB_QA_PROMPT + config.UI_CARD_PROMPT)
     STATE.agent = create_react_agent(STATE.llm, tools, prompt=_dynamic_prompt,
                                      checkpointer=STATE.checkpointer,
                                      pre_model_hook=_compaction._pre_model_hook)
@@ -145,7 +145,7 @@ def _dynamic_prompt(state: dict) -> list:
     system = getattr(STATE, "system_prompt_static", "") or (
         config.SYSTEM_PROMPT + skills.skill_index_prompt()
         + config.UPLOAD_PROMPT + config.WORKFLOW_PROMPT
-        + config.KB_QA_PROMPT)
+        + config.KB_QA_PROMPT + config.UI_CARD_PROMPT)
     fragments = packs.prompt_fragments(role=auth.current_role(),
                                        department=auth.current_department())
     if fragments:

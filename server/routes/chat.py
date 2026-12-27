@@ -219,6 +219,7 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                 try:
                     yield f"data: {json.dumps({'type': 'session', 'session_id': session_id, 'run_id': run_id}, ensure_ascii=False)}\n\n"
                     citations: list[dict] = []  # 本轮 run 的出处（多工具合并）
+                    ui_cards_list: list[dict] = []  # 本轮生成式卡片（上限见 ui_cards）
                     # 6.8 口径 B：显式关闭内层 stream_reply——async for 的 break
                     # 与客户端断连只结束本生成器，不保证内层进入 finally，不显式
                     # aclose 就无法稳定落 cancelled 终态（spec §2.1/§2.8）。
@@ -239,6 +240,13 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                                 # 出处卡片数据（v0.17.25）：随 assistant 消息持久化，
                                 # 历史回放可重渲染；同轮多次工具调用由前端去重
                                 citations.extend(ev.get("citations") or [])
+                            elif ev["type"] == "ui_card":
+                                from ..ui_cards import MAX_CARDS_PER_MESSAGE
+                                if (ev.get("card") is not None
+                                        and len(ui_cards_list) < MAX_CARDS_PER_MESSAGE):
+                                    ui_cards_list.append(ev["card"])
+                                else:
+                                    continue
                             elif (ev["type"] == "error"
                                   and ev.get("code") == "database_unavailable"):
                                 db_failed = True
@@ -255,21 +263,24 @@ async def chat(req: ChatRequest, request: Request) -> Any:
                 finally:
                     # 客户端中途断连时生成器被 aclose()：已产出的部分回复也要落库，
                     # 保证对话记录成对（user 消息已先于流写入），并标注不完整供审计识别
-                    if collected:
+                    if collected or ui_cards_list:
                         text = "".join(collected)
                         if db_failed:
                             text += "\n\n（数据库不可用，回复不完整）"
-                        elif not finished:
+                        elif not finished and collected:
                             text += ("\n\n（会话租约被其他进程接管，回复中止）"
                                      if lease.lost else "\n\n（连接中断，回复不完整）")
+                        extra_payload = (
+                            {"citations": citations, "ui_cards": ui_cards_list}
+                            if ui_cards_list else citations)
                         # v0.17.38 P0：assistant 写回经代际栅栏——会话在流中途
                         # 被删除时拒绝落库（删除后存储不增），改以 error 事件告知
                         try:
                             discarded = not await asyncio.to_thread(
                                 sessions.append_fenced, session_id, gen, user_id,
                                 "assistant", text,
-                                extra=(json.dumps(citations, ensure_ascii=False)
-                                       if citations else None))
+                                extra=(json.dumps(extra_payload, ensure_ascii=False)
+                                       if extra_payload else None))
                         except db.DatabaseUnavailable as e:
                             persist_failed = True
                             logger.warning(
