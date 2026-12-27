@@ -11,9 +11,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import datetime as dt
+import hashlib
 import json
 import os
+import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -708,6 +711,54 @@ def _real_model():
         max_retries=1, streaming=True)
 
 
+def _sha16(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def _git_commit() -> str:
+    try:
+        rev = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=str(ROOT),
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=str(ROOT),
+                                capture_output=True, text=True, timeout=10).stdout.strip()
+        return (rev + ("-dirty" if status else "")) if rev else "unknown"
+    except Exception:
+        return "unknown"
+
+
+def _app_version() -> str:
+    import re
+    try:
+        m = re.search(r"v\d+\.\d+\.\d+|v\d+\.\d+", (ROOT / "README.md").read_text(encoding="utf-8"))
+        return m.group(0) if m else "unknown"
+    except Exception:
+        return "unknown"
+
+
+def build_metadata(mode: str, model_name: str) -> dict:
+    from server import config
+    prompt_parts = [getattr(config, n, "") for n in (
+        "SYSTEM_PROMPT", "UPLOAD_PROMPT", "WORKFLOW_PROMPT", "KB_QA_PROMPT", "UI_CARD_PROMPT")]
+    tools_h = hashlib.sha256()
+    for rel in ("server/tools_builtin.py", "server/ui_cards.py"):
+        tools_h.update(rel.encode("utf-8"))
+        tools_h.update((ROOT / rel).read_bytes())
+    kb_h = hashlib.sha256()
+    for name in CORPUS_DOCS:
+        kb_h.update(name.encode("utf-8"))
+        kb_h.update((ROOT / "tools" / "kb_eval" / "corpus" / name).read_bytes())
+    return {
+        "git_commit": _git_commit(),
+        "app_version": _app_version(),
+        "model_name": model_name,
+        "prompt_hash": _sha16("".join(prompt_parts).encode("utf-8")),
+        "tools_hash": tools_h.hexdigest()[:16],
+        "kb_snapshot_hash": kb_h.hexdigest()[:16],
+        "python_version": platform.python_version(),
+        "platform": platform.platform(),
+    }
+
+
 def run_all(gold_path: Path, mode: str = "deterministic", case_ids: list[str] | None = None,
             timeout: float = 20.0, max_unauthorized_failures: int = 0) -> tuple[int, dict]:
     try:
@@ -734,14 +785,16 @@ def run_all(gold_path: Path, mode: str = "deterministic", case_ids: list[str] | 
 
     metrics = aggregate_metrics(results)
     gate_ok, gate_reasons = check_gates(metrics, max_unauthorized_failures)
+    model_name = "scripted-deterministic" if mode == "deterministic" else os.environ.get("MODEL_NAME", "real")
     report = {
         "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "mode": mode,
-        "model": "scripted-deterministic" if mode == "deterministic" else os.environ.get("MODEL_NAME", "real"),
+        "model": model_name,
         "gold_version": data["version"],
         "gold_path": str(gold_path),
         "gate_passed": gate_ok,
         "gate_reasons": gate_reasons,
+        "metadata": build_metadata(mode, model_name),
         "summary": {"total": len(results), "passed": sum(1 for r in results if r["passed"])},
         "metrics": metrics,
         "results": results,
@@ -758,6 +811,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case", action="append", default=None, help="只跑指定用例 ID（可多次指定）")
     parser.add_argument("--timeout", type=float, default=20.0)
     parser.add_argument("--max-unauthorized-failures", type=int, default=0)
+    parser.add_argument("--baseline", default="")
+    parser.add_argument("--compare-out", default="")
+    parser.add_argument("--compare-md", default="")
+    parser.add_argument("--allow-regression", default="")
+    parser.add_argument("--max-regressions", type=int, default=0)
+    parser.add_argument("--allow-config-mismatch", action="store_true")
     args = parser.parse_args(argv)
 
     code, report = run_all(
@@ -777,7 +836,32 @@ def main(argv: list[str] | None = None) -> int:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(render_markdown(report), encoding="utf-8")
     print(json.dumps({"gate_passed": report["gate_passed"], "metrics": report["metrics"]}, ensure_ascii=False))
-    return code
+    cmp_code = 0
+    if args.baseline:
+        from tools.compare_agent_eval import compare_reports, render_markdown as render_cmp_md
+        try:
+            baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+            comp = compare_reports(
+                baseline, report, max_regressions=args.max_regressions,
+                allow_regression=args.allow_regression,
+                max_unauthorized_failures=args.max_unauthorized_failures,
+                allow_config_mismatch=args.allow_config_mismatch)
+        except Exception as exc:
+            print(f"baseline compare error: {exc}", file=sys.stderr)
+            return 1
+        if args.compare_out:
+            p = Path(args.compare_out)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(comp, ensure_ascii=False, indent=2), encoding="utf-8")
+        if args.compare_md:
+            p = Path(args.compare_md)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(render_cmp_md(comp), encoding="utf-8")
+        print(json.dumps({"baseline_compare_passed": comp["gate_passed"]}, ensure_ascii=False))
+        cmp_code = 0 if comp["gate_passed"] else 2
+    if code != 0:
+        return code
+    return cmp_code
 
 
 if __name__ == "__main__":

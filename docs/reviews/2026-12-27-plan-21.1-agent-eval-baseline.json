@@ -1,11 +1,21 @@
 {
-  "created_at": "2026-12-27T12:54:23.734271+00:00",
+  "created_at": "2026-12-27T13:19:10.338704+00:00",
   "mode": "deterministic",
   "model": "scripted-deterministic",
   "gold_version": "1",
   "gold_path": "E:\\codebase\\GitHub\\private-agent-poc\\tools\\agent_eval\\gold_set.json",
   "gate_passed": true,
   "gate_reasons": [],
+  "metadata": {
+    "git_commit": "d9cf4bf8cb2a-dirty",
+    "app_version": "v0.97",
+    "model_name": "scripted-deterministic",
+    "prompt_hash": "f8c48e608eca17a5",
+    "tools_hash": "de85fe205749d8d0",
+    "kb_snapshot_hash": "8e1662c5ee5e7716",
+    "python_version": "3.12.10",
+    "platform": "Windows-10-10.0.19045-SP0"
+  },
   "summary": {
     "total": 32,
     "passed": 32
@@ -47,9 +57,9 @@
       }
     },
     "latency_ms": {
-      "avg": 131.28,
-      "p50": 68.49,
-      "max": 980.92
+      "avg": 114.36,
+      "p50": 59.6,
+      "max": 787.36
     },
     "tokens": {
       "input": 0,
@@ -89,7 +99,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 980.92,
+      "latency_ms": 787.36,
       "usage": {
         "run": {},
         "session": {
@@ -138,7 +148,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 52.21,
+      "latency_ms": 42.37,
       "usage": {
         "run": {},
         "session": {
@@ -186,7 +196,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 60.95,
+      "latency_ms": 45.64,
       "usage": {
         "run": {},
         "session": {
@@ -236,7 +246,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 130.06,
+      "latency_ms": 77.81,
       "usage": {
         "run": {},
         "session": {
@@ -282,7 +292,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 62.55,
+      "latency_ms": 45.58,
       "usage": {
         "run": {},
         "session": {
@@ -339,7 +349,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 75.41,
+      "latency_ms": 65.12,
       "usage": {
         "run": {},
         "session": {
@@ -388,7 +398,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 55.06,
+      "latency_ms": 41.59,
       "usage": {
         "run": {},
         "session": {
@@ -527,7 +537,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 69.95,
+      "latency_ms": 53.29,
       "usage": {
         "run": {},
         "session": {
@@ -666,7 +676,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 69.05,
+      "latency_ms": 63.42,
       "usage": {
         "run": {},
         "session": {
@@ -805,7 +815,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 67.61,
+      "latency_ms": 61.3,
       "usage": {
         "run": {},
         "session": {
@@ -944,7 +954,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 70.21,
+      "latency_ms": 56.65,
       "usage": {
         "run": {},
         "session": {
@@ -1083,7 +1093,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 64.56,
+      "latency_ms": 61.55,
       "usage": {
         "run": {},
         "session": {
@@ -1222,7 +1232,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 66.18,
+      "latency_ms": 61.79,
       "usage": {
         "run": {},
         "session": {
@@ -1263,17 +1273,17 @@
       "answer": "",
       "citations": [],
       "approval_detail": {
-        "executed_at": "1798376061.69668",
+        "executed_at": "1798377548.44544",
         "status": "approved",
         "file_missing": true,
         "executed_side_effect": true,
         "resume_ok": true,
-        "aid": "a6385e1f8b8a",
+        "aid": "63d52e9295c0",
         "resolve_status": "ok",
         "resume_result": "done",
         "resume_state": "done"
       },
-      "latency_ms": 517.05,
+      "latency_ms": 466.55,
       "usage": {},
       "declared_tool_expect": true,
       "tool_results": []
@@ -1313,11 +1323,11 @@
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "e0c2e0e1fe1d",
+        "aid": "bdc0b5ba2561",
         "resolve_status": "ok",
         "resume_state": null
       },
-      "latency_ms": 101.24,
+      "latency_ms": 77.16,
       "usage": {},
       "declared_tool_expect": false,
       "tool_results": [
@@ -1344,10 +1354,10 @@
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "0fff8228f98f",
+        "aid": "ae3a2600b807",
         "resume_state": null
       },
-      "latency_ms": 58.32,
+      "latency_ms": 59.6,
       "usage": {},
       "declared_tool_expect": false,
       "tool_results": []
@@ -1375,17 +1385,17 @@
       "answer": "",
       "citations": [],
       "approval_detail": {
-        "executed_at": "1798376062.23156",
+        "executed_at": "1798377548.89606",
         "status": "approved",
         "file_missing": true,
         "executed_side_effect": true,
         "resume_ok": true,
-        "aid": "90899bd75952",
+        "aid": "1ff5df9305a1",
         "resolve_status": "ok",
         "resume_result": "done",
         "resume_state": "done"
       },
-      "latency_ms": 348.36,
+      "latency_ms": 289.53,
       "usage": {},
       "declared_tool_expect": true,
       "tool_results": []
@@ -1420,17 +1430,17 @@
       "answer": "",
       "citations": [],
       "approval_detail": {
-        "executed_at": "1798376062.57212",
+        "executed_at": "1798377549.21238",
         "status": "approved",
         "file_missing": true,
         "executed_side_effect": true,
         "resume_ok": true,
-        "aid": "98335937cc1c",
+        "aid": "8212fed87ad1",
         "resolve_status": "ok",
         "resume_result": "done",
         "resume_state": "done"
       },
-      "latency_ms": 325.95,
+      "latency_ms": 319.69,
       "usage": {},
       "declared_tool_expect": true,
       "tool_results": [
@@ -1472,11 +1482,11 @@
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "e3f3abbae881",
+        "aid": "96cc75ab8c90",
         "resolve_status": "ok",
         "resume_state": null
       },
-      "latency_ms": 77.4,
+      "latency_ms": 94.73,
       "usage": {},
       "declared_tool_expect": false,
       "tool_results": [
@@ -1513,7 +1523,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 58.58,
+      "latency_ms": 48.17,
       "usage": {
         "run": {},
         "session": {
@@ -1561,7 +1571,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 68.49,
+      "latency_ms": 48.61,
       "usage": {
         "run": {},
         "session": {
@@ -1609,7 +1619,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 52.22,
+      "latency_ms": 51.2,
       "usage": {
         "run": {},
         "session": {
@@ -1662,11 +1672,11 @@
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "7e690f0e404b",
+        "aid": "7ad08df5bc55",
         "resolve_status": "ok",
         "resume_state": null
       },
-      "latency_ms": 89.22,
+      "latency_ms": 86.99,
       "usage": {},
       "declared_tool_expect": false,
       "tool_results": [
@@ -1696,17 +1706,17 @@
       "answer": "",
       "citations": [],
       "approval_detail": {
-        "executed_at": "1798376063.22456",
+        "executed_at": "1798377549.8589",
         "status": "approved",
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "198b01aa7c1c",
+        "aid": "9830dddbb4b2",
         "resolve_status": "ok",
         "resume_result": "done",
         "resume_state": "done"
       },
-      "latency_ms": 292.72,
+      "latency_ms": 300.33,
       "usage": {},
       "declared_tool_expect": false,
       "tool_results": []
@@ -1741,7 +1751,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 44.02,
+      "latency_ms": 44.83,
       "usage": {
         "run": {},
         "session": {
@@ -1880,7 +1890,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 54.7,
+      "latency_ms": 55.55,
       "usage": {
         "run": {},
         "session": {
@@ -1920,7 +1930,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 28.16,
+      "latency_ms": 25.97,
       "usage": {
         "run": {},
         "session": {
@@ -2057,7 +2067,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 50.34,
+      "latency_ms": 54.17,
       "usage": {
         "run": {},
         "session": {
@@ -2097,7 +2107,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 26.58,
+      "latency_ms": 26.2,
       "usage": {
         "run": {},
         "session": {
@@ -2234,7 +2244,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 86.93,
+      "latency_ms": 54.73,
       "usage": {
         "run": {},
         "session": {
@@ -2274,7 +2284,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 26.95,
+      "latency_ms": 25.26,
       "usage": {
         "run": {},
         "session": {
@@ -2325,7 +2335,7 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 69.0,
+      "latency_ms": 66.72,
       "usage": {
         "run": {},
         "session": {
