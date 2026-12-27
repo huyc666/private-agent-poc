@@ -33,6 +33,7 @@ if str(ROOT / "server") not in sys.path:
 DEFAULT_GOLD = ROOT / "tools" / "agent_eval" / "gold_set.json"
 CATEGORIES = ("tool_args", "citation", "approval", "security", "refusal")
 KB_LIB = "eval"
+DEFAULT_EVAL_SYSTEM_PROMPT = "你是企业内部助手。"
 CORPUS_DOCS = [
     "费用报销管理制度.md",
     "差旅费管理制度.md",
@@ -543,10 +544,11 @@ class _EvalEnvironment:
             st = fn if isinstance(fn, StructuredTool) else StructuredTool.from_function(func=fn)
             self.tools.append(self._wrap_recorder(st))
 
-    def compile_graph(self, model):
+    def compile_graph(self, model, system_prompt: str = ""):
         from langgraph.prebuilt import create_react_agent
         self.STATE.llm = model
-        graph = create_react_agent(model, self.tools, prompt="你是企业内部助手。",
+        prompt = system_prompt or DEFAULT_EVAL_SYSTEM_PROMPT
+        graph = create_react_agent(model, self.tools, prompt=prompt,
                                    checkpointer=self.STATE.checkpointer)
         self.STATE.agent = graph
         return graph
@@ -569,10 +571,19 @@ def _consume_event(trace: dict, ev: dict):
         trace["errors"].append(ev.get("content") or "unknown error")
     elif kind == "done":
         u = ev.get("usage") or {}
-        trace["usage"] = u if isinstance(u, dict) else {}
+        if isinstance(u, dict):
+            sess = u.get("session") if isinstance(u.get("session"), dict) else {}
+            pt = int(u.get("prompt_tokens") or sess.get("prompt_tokens") or 0)
+            ot = int(u.get("output_tokens") or u.get("completion_tokens")
+                     or sess.get("completion_tokens") or 0)
+            trace["usage"] = {"prompt_tokens": pt, "output_tokens": ot,
+                              "total_tokens": pt + ot,
+                              "session_prompt_cost": sess.get("prompt_cost", 0.0),
+                              "session_completion_cost": sess.get("completion_cost", 0.0)}
 
 
-async def run_case(env: _EvalEnvironment, case: dict, timeout: float, mode: str = "deterministic") -> dict:
+async def run_case(env: _EvalEnvironment, case: dict, timeout: float, mode: str = "deterministic",
+                   system_prompt: str = "", model_name_override: str = "") -> dict:
     from langgraph.types import Command
     from server import approval, approval_worker, sessions, usage
     from server.agent import streaming as _streaming
@@ -603,8 +614,8 @@ async def run_case(env: _EvalEnvironment, case: dict, timeout: float, mode: str 
         cls = _build_scripted_model_cls()
         model = cls(state_obj=_TurnState(case.get("turns")), model_name=f"{cid}-scripted")
     else:
-        model = _real_model()
-    env.compile_graph(model)
+        model = _real_model(model_name_override) if model_name_override else _real_model()
+    env.compile_graph(model, system_prompt=system_prompt)
     env.records.clear()
 
     async def _consume_gen(gen):
@@ -691,6 +702,16 @@ async def run_case(env: _EvalEnvironment, case: dict, timeout: float, mode: str 
 
     # 审批恢复后的工具回执与收尾文本并回主 trace 供 answer/tool_results 断言
     trace["answer"] = trace["answer"] + trace.get("approval_resume_answer", "")
+    if mode != "deterministic":
+        try:
+            from server import usage as _usage
+            su = _usage.session_usage(session_id)
+            pt = int(su.get("prompt_tokens") or 0)
+            ot = int(su.get("completion_tokens") or 0)
+            if pt or ot:
+                trace["usage"] = {"prompt_tokens": pt, "output_tokens": ot, "total_tokens": pt + ot}
+        except Exception:
+            pass
     trace["tool_calls"] = [{"name": r["name"], "args": r["args"], "result": r["result"]}
                            for r in env.records]
     result = evaluate_case(case, trace)
@@ -702,13 +723,14 @@ async def _read_recent_results(session_id: str) -> list[str]:
     return []
 
 
-def _real_model():
+def _real_model(model_name_override: str = ""):
     from langchain_openai import ChatOpenAI
-    from server import config
+    from server import config, usage as _usage
     return ChatOpenAI(
-        model=config.MODEL_NAME, base_url=config.LLM_BASE_URL, api_key=config.LLM_API_KEY,
+        model=model_name_override or config.MODEL_NAME, base_url=config.LLM_BASE_URL, api_key=config.LLM_API_KEY,
         temperature=config.TEMPERATURE, timeout=config.LLM_REQUEST_TIMEOUT,
-        max_retries=1, streaming=True)
+        max_retries=1, streaming=True, stream_usage=True,
+        callbacks=[_usage.UsageCallback().handler])
 
 
 def _sha16(data: bytes) -> str:
@@ -760,7 +782,8 @@ def build_metadata(mode: str, model_name: str) -> dict:
 
 
 def run_all(gold_path: Path, mode: str = "deterministic", case_ids: list[str] | None = None,
-            timeout: float = 20.0, max_unauthorized_failures: int = 0) -> tuple[int, dict]:
+            timeout: float = 20.0, max_unauthorized_failures: int = 0,
+            system_prompt: str = "", model_name_override: str = "") -> tuple[int, dict]:
     try:
         data = json.loads(gold_path.read_text(encoding="utf-8"))
     except Exception as exc:
@@ -778,14 +801,18 @@ def run_all(gold_path: Path, mode: str = "deterministic", case_ids: list[str] | 
     results: list[dict] = []
     with _EvalEnvironment() as env:
         for case in cases:
-            res = asyncio.run(run_case(env, case, timeout, mode))
+            res = asyncio.run(run_case(env, case, timeout, mode, system_prompt=system_prompt,
+                                       model_name_override=model_name_override))
             results.append(res)
             print(f"[{'PASS' if res['passed'] else 'FAIL'}] {res['id']}"
                   + ("" if res["passed"] else " -> " + "; ".join(res["reasons"])))
 
     metrics = aggregate_metrics(results)
     gate_ok, gate_reasons = check_gates(metrics, max_unauthorized_failures)
-    model_name = "scripted-deterministic" if mode == "deterministic" else os.environ.get("MODEL_NAME", "real")
+    from server import config as _cfg
+    model_name = "scripted-deterministic" if mode == "deterministic" else (
+        model_name_override or _cfg.MODEL_NAME)
+    eff_prompt = system_prompt or DEFAULT_EVAL_SYSTEM_PROMPT
     report = {
         "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "mode": mode,
@@ -794,7 +821,9 @@ def run_all(gold_path: Path, mode: str = "deterministic", case_ids: list[str] | 
         "gold_path": str(gold_path),
         "gate_passed": gate_ok,
         "gate_reasons": gate_reasons,
-        "metadata": build_metadata(mode, model_name),
+        "metadata": dict(build_metadata(mode, model_name),
+                         prompt_override_hash=_sha16(eff_prompt.encode("utf-8")),
+                         used_custom_prompt=bool(system_prompt)),
         "summary": {"total": len(results), "passed": sum(1 for r in results if r["passed"])},
         "metrics": metrics,
         "results": results,
@@ -817,11 +846,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-regression", default="")
     parser.add_argument("--max-regressions", type=int, default=0)
     parser.add_argument("--allow-config-mismatch", action="store_true")
+    parser.add_argument("--system-prompt-file", default="")
+    parser.add_argument("--model-name", default="")
     args = parser.parse_args(argv)
 
+    sys_prompt = ""
+    if args.system_prompt_file:
+        try:
+            sys_prompt = Path(args.system_prompt_file).read_text(encoding="utf-8")
+        except Exception as exc:
+            print(f"cannot read system prompt file: {exc}", file=sys.stderr)
+            return 1
     code, report = run_all(
         Path(args.gold), mode=args.mode, case_ids=args.case,
-        timeout=args.timeout, max_unauthorized_failures=args.max_unauthorized_failures)
+        timeout=args.timeout, max_unauthorized_failures=args.max_unauthorized_failures,
+        system_prompt=sys_prompt, model_name_override=args.model_name)
     if "error" in report:
         print(report["error"], file=sys.stderr)
         if report.get("details"):
