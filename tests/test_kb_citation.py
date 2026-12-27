@@ -357,7 +357,8 @@ def test_ac5_sheet_slide_view(client, tmp_path):
         "kb": "kb", "doc": "额度.xlsx", "kind": "sheet", "a": 1, "b": 3,
         "sheet": "假期额度"})
     assert r.status_code == 200
-    assert "年假：5" in r.text and "病假：10" in r.text   # 数据行逐字一致
+    assert "A列（假别）=年假" in r.text and "B列（天数）=5" in r.text
+    assert "A列（假别）=病假" in r.text and "B列（天数）=10" in r.text
     assert "kb-line hl" in r.text                        # 命中行高亮
     r2 = client.get("/api/kb/source", params={
         "kb": "kb", "doc": "培训.pptx", "kind": "slide", "a": 1})

@@ -617,6 +617,31 @@ KB_INDEX_VECTOR_DIM=512
 `KB_INDEX_HNSW_EF_SEARCH` 只影响 pgvector HNSW 候选宽度（默认 100，非法值启动即报错），
 大规模扩容或拆分知识库前请先跑 `tools/kb_capacity_probe.py` 复测容量基线。
 
+#### 扫描件 OCR 与 xlsx 表格解析（v0.92，PLAN 19.4）
+
+PDF 解析改为逐页判定：有文本层的页直接取文本，无文本层的空页才走离线 OCR。OCR 由
+`rapidocr-onnxruntime`（内置 PP-OCRv4 检测/识别/方向模型，复用 `onnxruntime`）与
+`pypdfium2`（内置 PDFium 渲染）承担，模型随 wheel 交付，全程不访问网络、不依赖外部服务；
+离线部署按 `requirements.lock` 打入 wheelhouse 即可（`python tools/offline_bundle.py`）。
+依赖缺失或模型加载失败时自动降级：空页跳过并输出告警，不影响同文档文本页及其他文档；
+整份 PDF 无文本层且 OCR 不可用/无文字时该文档跳过（错误信息含「扫描件」）。
+
+可调环境变量（`.env`，均有安全默认值）：
+
+```
+# KB_OCR_ENABLED=1                 # 0/false/no/off 关闭 OCR（关闭后空页跳过并告警）
+# KB_OCR_MIN_CONFIDENCE=0.60       # 页平均置信度阈值，低于阈值仍入库但告警请人工核对
+# KB_OCR_MAX_PAGES=50              # 单份 PDF 最多 OCR 页数，0 不限，超限页汇总告警
+# KB_OCR_RENDER_SCALE=2.0          # 页面渲染倍率（1.0=72dpi，2.0=144dpi）
+# KB_OCR_MODEL_DIR=                # 可选自定义模型目录，缺文件则降级告警
+```
+
+解析告警通过构建结果 `warnings`（`[文档名, 告警]`）与 CLI `WARNING` 汇总输出（控制台重建
+调用可直接看到 `warnings` 与 output），不持久化到索引 meta；运维需关注「低置信度」「OCR
+不可用」「页数上限」三类告警并安排人工核对。xlsx 解析保留 Sheet 名、表头行、列字母/列名、
+实际 Excel 行号与合并单元格上下文（`第{r}行（表头）：A列=...` / `第{r}行：A列（列名）=...`），
+锚点仍为 `kind=sheet` + 实际行号，既有引用定位兼容。
+
 ### 步骤 8（可选）：AD / LDAP 账号直连登录（v0.27.0）
 
 已有 AD / OpenLDAP 的企业可让员工用目录账号直接登录平台，无需先由管理员建号：

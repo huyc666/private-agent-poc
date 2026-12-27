@@ -313,7 +313,8 @@ def chunk_markdown_anchored(text: str, anchors: list) -> list[tuple[str, str, di
 def _legacy_skipped_stats(kb_dir: Path) -> dict:
     return {
         "skipped": True, "docs": 0, "chunks": 0, "terms": 0, "dim": 0,
-        "has_vec": False, "failed": [], "db": str(kb_dir / "kb.db"),
+        "has_vec": False, "failed": [], "warnings": [],
+        "db": str(kb_dir / "kb.db"),
         "incremental": {
             "mode": "noop", "reason": "no_docs",
             "added": [], "updated": [], "deleted": [], "unchanged": 0,
@@ -329,6 +330,14 @@ def _print_failed(failed: list[tuple[str, str]]) -> None:
     print(f"WARNING：{len(failed)} 份文档未能入库：")
     for name, reason in failed:
         print(f"  - {name}：{reason}")
+
+
+def _print_warnings(warnings: list[tuple[str, str]]) -> None:
+    if not warnings:
+        return
+    print(f"WARNING：{len(warnings)} 条解析告警（相关文档已部分入库或跳过，请人工核对）：")
+    for name, msg in warnings:
+        print(f"  - {name}：{msg}")
 
 
 def _format_avgdl(total_dl: int, n_chunks: int) -> str:
@@ -358,7 +367,8 @@ def _chunk_rows(doc_name: str, text: str, anchors: list) -> list[tuple]:
     return rows
 
 
-def _load_document(p: Path, kb_dir: Path, expected_sha: str | None = None):
+def _load_document(p: Path, kb_dir: Path, expected_sha: str | None = None,
+                   warnings: list[tuple[str, str]] | None = None):
     """解析+分块单文档；返回 (rows, sha256, size, error)。"""
     try:
         limit = kb_parsers.MAX_FILE_MB * 1024 * 1024
@@ -369,16 +379,24 @@ def _load_document(p: Path, kb_dir: Path, expected_sha: str | None = None):
         for _attempt in range(2):
             sha_before = sha256_file(p)
             size = p.stat().st_size
+            doc_warnings: list[str] = []
             if p.suffix.lower() in (".md", ".txt"):
                 text = p.read_text(encoding="utf-8")
                 anchors = [{"kind": "line", "a": i + 1}
                            for i in range(len(text.splitlines()))]
             else:
-                text, anchors = kb_parsers.parse_document(p)
+                result = kb_parsers.parse_document_for_build(p)
+                text, anchors = result.text, result.anchors
+                doc_warnings = list(result.warnings)
+                if not text.strip():
+                    raise kb_parsers.KbParseError(
+                        doc_warnings[0] if doc_warnings else "未提取到有效内容")
             rows = _chunk_rows(p.name, text, anchors)
             sha_after = sha256_file(p)
             if (sha_after == sha_before
                     and (baseline is None or sha_before == baseline)):
+                if warnings is not None:
+                    warnings.extend((p.name, msg) for msg in doc_warnings)
                 return rows, sha_before, size, None
             baseline = None
         return [], "", 0, "文档在解析期间被修改"
@@ -560,16 +578,18 @@ def _inspect_existing_index(db_path: Path) -> dict:
 def _noop_result(kb_dir: Path, existing: dict, *, reason: str,
                  skipped: bool = False, added=None, updated=None,
                  deleted=None, unchanged: int | None = None,
-                 failed=None) -> dict:
+                 failed=None, warnings=None) -> dict:
     n_chunks = existing["n_chunks"]
     n_docs = existing["n_docs"]
     has_vec = existing["has_vec"]
     dim = existing["dim"] if has_vec else 0
     failed = failed or []
+    warnings = warnings or []
     return {
         "skipped": skipped, "docs": n_docs, "chunks": n_chunks,
         "terms": existing["n_terms"], "dim": dim, "has_vec": has_vec,
         "failed": [[name, reason_] for name, reason_ in failed],
+        "warnings": [[name, msg] for name, msg in warnings],
         "db": str(kb_dir / "kb.db"),
         "incremental": {
             "mode": "noop", "reason": reason,
@@ -602,8 +622,9 @@ def _parse_and_embed(kb_dir: Path, docs: list[Path], embed_fn) -> dict:
     """解析文档并（可选）生成向量；SQLite 与 PG 两种后端共用。"""
     parsed: list[dict] = []
     failed: list[tuple[str, str]] = []
+    warnings: list[tuple[str, str]] = []
     for p in docs:
-        rows, sha, size, err = _load_document(p, kb_dir)
+        rows, sha, size, err = _load_document(p, kb_dir, warnings=warnings)
         if err is not None:
             failed.append((p.name, err))
             continue
@@ -628,8 +649,9 @@ def _parse_and_embed(kb_dir: Path, docs: list[Path], embed_fn) -> dict:
             vecs = None
             dim = 0
             embedded_chunks = 0
-    return {"parsed": parsed, "failed": failed, "chunks": chunks_all,
-            "vecs": vecs, "dim": dim, "embedded_chunks": embedded_chunks}
+    return {"parsed": parsed, "failed": failed, "warnings": warnings,
+            "chunks": chunks_all, "vecs": vecs, "dim": dim,
+            "embedded_chunks": embedded_chunks}
 
 
 def _full_rebuild(kb_dir: Path, docs: list[Path], reason: str, embed_fn,
@@ -653,6 +675,7 @@ def _full_rebuild(kb_dir: Path, docs: list[Path], reason: str, embed_fn,
     built = _parse_and_embed(kb_dir, docs, embed_fn)
     parsed = built["parsed"]
     failed = built["failed"]
+    warnings = built["warnings"]
     chunks_all = built["chunks"]
     vecs = built["vecs"]
     dim = built["dim"]
@@ -730,10 +753,12 @@ def _full_rebuild(kb_dir: Path, docs: list[Path], reason: str, embed_fn,
     print(f"已建索引（{kb_dir.name}）：{len(parsed)} 份文档入库 → "
           f"{n_chunks} 块，{len(df)} 个词项{vec_info}")
     _print_failed(failed)
+    _print_warnings(warnings)
     return {
         "skipped": False, "docs": len(parsed), "chunks": n_chunks,
         "terms": len(df), "dim": final_dim, "has_vec": has_vec == "1",
         "failed": [[name, reason_] for name, reason_ in failed],
+        "warnings": [[name, msg] for name, msg in warnings],
         "db": str(db_path),
         "incremental": {
             "mode": "full", "reason": reason,
@@ -764,12 +789,13 @@ def _incremental_rebuild(kb_dir: Path, existing: dict, docs_by_name: dict,
                       key=lambda p: str(p.relative_to(kb_dir)))
 
     parsed: list[dict] = []
+    warnings: list[tuple[str, str]] = []
     for name in sorted(set(added) | set(updated)):
         p = docs_by_name.get(name)
         if p is None:
             continue
         rows, sha, size, err = _load_document(
-            p, kb_dir, expected_sha=disk.get(name))
+            p, kb_dir, expected_sha=disk.get(name), warnings=warnings)
         if err is not None:
             failed.append((name, err))
             continue
@@ -778,10 +804,11 @@ def _incremental_rebuild(kb_dir: Path, existing: dict, docs_by_name: dict,
     effective = bool(deleted or updated or parsed)
     if not effective:
         _print_failed(failed)
+        _print_warnings(warnings)
         return _noop_result(
             kb_dir, existing, reason="no_effective_changes", skipped=False,
             added=added, updated=updated, deleted=deleted,
-            unchanged=unchanged, failed=failed)
+            unchanged=unchanged, failed=failed, warnings=warnings)
 
     embed_new = False
     degrade = False
@@ -929,10 +956,12 @@ def _incremental_rebuild(kb_dir: Path, existing: dict, docs_by_name: dict,
     print(f"已建索引（{kb_dir.name}）：{n_docs} 份文档入库 → "
           f"{n_chunks} 块，{len(df)} 个词项{vec_info}")
     _print_failed(failed)
+    _print_warnings(warnings)
     return {
         "skipped": False, "docs": n_docs, "chunks": n_chunks,
         "terms": len(df), "dim": final_dim, "has_vec": final_has_vec == "1",
         "failed": [[name, reason_] for name, reason_ in failed],
+        "warnings": [[name, msg] for name, msg in warnings],
         "db": str(db_path),
         "incremental": {
             "mode": "incremental", "reason": "changes",
@@ -991,6 +1020,7 @@ def _pg_full_rebuild(conn, kb_dir: Path, docs: list[Path], reason: str, embed_fn
     built = _parse_and_embed(kb_dir, docs, embed_fn)
     parsed = built["parsed"]
     failed = built["failed"]
+    warnings = built["warnings"]
     chunks_all = built["chunks"]
     vecs = built["vecs"]
     dim = built["dim"]
@@ -1028,10 +1058,12 @@ def _pg_full_rebuild(conn, kb_dir: Path, docs: list[Path], reason: str, embed_fn
     print(f"已建索引（{kb_dir.name}，postgres）：{len(parsed)} 份文档入库 → "
           f"{n_chunks} 块，{len(df)} 个词项{vec_info}")
     _print_failed(failed)
+    _print_warnings(warnings)
     return {
         "skipped": False, "docs": len(parsed), "chunks": n_chunks,
         "terms": len(df), "dim": final_dim, "has_vec": has_vec == "1",
         "failed": [[name, reason_] for name, reason_ in failed],
+        "warnings": [[name, msg] for name, msg in warnings],
         "db": f"postgres:{kb_dir.name}",
         "incremental": {
             "mode": "full", "reason": reason,
@@ -1046,7 +1078,8 @@ def _pg_full_rebuild(conn, kb_dir: Path, docs: list[Path], reason: str, embed_fn
 def _pg_incremental_rebuild(conn, kb_dir: Path, existing: dict, docs_by_name: dict,
                             added: list[str], updated: list[str],
                             deleted: list[str], disk: dict[str, str],
-                            embed_fn, failed: list[tuple[str, str]]) -> dict:
+                            embed_fn, failed: list[tuple[str, str]],
+                            warnings: list[tuple[str, str]] | None = None) -> dict:
     """PG 增量重建：只解析变更文档，df/meta 全量重算后单事务写入。"""
     pg = _pg_module()
     kb = kb_dir.name
@@ -1064,12 +1097,13 @@ def _pg_incremental_rebuild(conn, kb_dir: Path, existing: dict, docs_by_name: di
                       key=lambda p: str(p.relative_to(kb_dir)))
 
     parsed: list[dict] = []
+    warnings = warnings if warnings is not None else []
     for name in sorted(set(added) | set(updated)):
         p = docs_by_name.get(name)
         if p is None:
             continue
         rows, sha, size, err = _load_document(
-            p, kb_dir, expected_sha=disk.get(name))
+            p, kb_dir, expected_sha=disk.get(name), warnings=warnings)
         if err is not None:
             failed.append((name, err))
             continue
@@ -1078,10 +1112,11 @@ def _pg_incremental_rebuild(conn, kb_dir: Path, existing: dict, docs_by_name: di
     effective = bool(deleted or updated or parsed)
     if not effective:
         _print_failed(failed)
+        _print_warnings(warnings)
         return _noop_result(
             kb_dir, existing, reason="no_effective_changes", skipped=False,
             added=added, updated=updated, deleted=deleted,
-            unchanged=unchanged, failed=failed)
+            unchanged=unchanged, failed=failed, warnings=warnings)
 
     embed_new = False
     degrade = False
@@ -1182,10 +1217,12 @@ def _pg_incremental_rebuild(conn, kb_dir: Path, existing: dict, docs_by_name: di
     print(f"已建索引（{kb_dir.name}，postgres）：{n_docs} 份文档入库 → "
           f"{n_chunks} 块，{len(df)} 个词项{vec_info}")
     _print_failed(failed)
+    _print_warnings(warnings)
     return {
         "skipped": False, "docs": n_docs, "chunks": n_chunks,
         "terms": len(df), "dim": final_dim, "has_vec": final_has_vec == "1",
         "failed": [[name, reason_] for name, reason_ in failed],
+        "warnings": [[name, msg] for name, msg in warnings],
         "db": f"postgres:{kb}",
         "incremental": {
             "mode": "incremental", "reason": "changes",
@@ -1231,6 +1268,7 @@ def _build_pg(kb_dir: Path, embed_fn=_UNSET) -> dict:
             old = existing["fingerprints"]
             disk: dict[str, str] = {}
             failed: list[tuple[str, str]] = []
+            warnings: list[tuple[str, str]] = []
             hash_failed_new: set[str] = set()
             for p in docs:
                 try:
@@ -1263,7 +1301,7 @@ def _build_pg(kb_dir: Path, embed_fn=_UNSET) -> dict:
             docs_by_name = {p.name: p for p in docs}
             return _pg_incremental_rebuild(
                 conn, kb_dir, existing, docs_by_name, added, updated, deleted,
-                disk, embed_fn, failed)
+                disk, embed_fn, failed, warnings=warnings)
         reason = existing["reason"] or "index_corrupt"
         return _pg_full_rebuild(conn, kb_dir, docs, reason, embed_fn,
                                 write_fingerprints=True)

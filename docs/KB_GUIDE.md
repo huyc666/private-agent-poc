@@ -1,6 +1,6 @@
 # 知识库运维手册
 
-适用版本：v0.91（PLAN P14 / P15 / P16 / P18.1 / P18.2 / P18.3 / P18.4 / P19.1 / P19.2 / P19.3）。面向平台管理员与 FDE：如何建库、入库文档、
+适用版本：v0.92（PLAN P14 / P15 / P16 / P18.1 / P18.2 / P18.3 / P18.4 / P19.1 / P19.2 / P19.3 / P19.4）。面向平台管理员与 FDE：如何建库、入库文档、
 重建索引、配置领域包授权、诊断检索质量、批量导入、核对使用侧可见性、排障与日常维护。
 
 ## 1. 它是什么
@@ -9,7 +9,7 @@ PAP 的知识库是「文档 → 索引 → 领域包内检索工具 → 带出�
 
 | 环节 | 实现 | 落盘位置 |
 |---|---|---|
-| 文档入库 | `tools/build_kb.py`（纯 Python 解析 md/txt/docx/pdf/xlsx/pptx/html） | `kb/<库名>/` 下的原始文档 |
+| 文档入库 | `tools/build_kb.py`（解析 md/txt/docx/pdf/xlsx/pptx/html；PDF 空页离线 OCR，xlsx 保留表头/行号/合并单元格） | `kb/<库名>/` 下的原始文档 |
 | 索引 | BM25（SQLite `chunks`/`df`/`meta` 表；PG 为 `kb_chunks`/`kb_postings`/`kb_df`/`kb_meta`）+ 可选向量（`EMBED_BACKEND`） | 默认 `kb/<库名>/kb.db`；`KB_INDEX_BACKEND` 可切 PG |
 | 检索 | 每个领域包自带一个检索工具（`packs/*/tools/search_*_knowledge.py`），BM25 + 向量 RRF 融合 | 工具输出 `<kb-citations>` JSON，前端渲染出处卡片 |
 | 授权 | 领域包 `pack.yaml` 的 `knowledge_bases` + `allowed_roles` + `allowed_departments` | 提示层、工具执行层、`/api/kb/source` 三处同口径 |
@@ -430,6 +430,25 @@ $env:PG_URL = "postgresql://<user>:<password>@127.0.0.1:5432/agent_poc"
   `tools/eval_kb_retrieval.py --baseline docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.json`
   的不劣化门禁。
 
+### 3.5 扫描件离线 OCR 与 xlsx 表格结构（v0.92，PLAN 19.4）
+
+- **PDF 页级触发**：`tools/kb_parsers.py` 逐页读取文本层，文本层非空的页直接用原文；仅空页
+  调用离线 OCR（`rapidocr-onnxruntime` 内置 PP-OCRv4 模型 + `pypdfium2` 内置 PDFium 渲染）。
+  全程不访问网络、不依赖外部服务；依赖缺失或模型加载失败自动降级并告警。
+- **配置**：`KB_OCR_ENABLED`（默认 `1`，`0/false/no/off` 关闭）、`KB_OCR_MIN_CONFIDENCE`
+  （默认 `0.60`，按字符数加权的页平均置信度低于阈值仍入库但告警「请人工核对」）、
+  `KB_OCR_MAX_PAGES`（默认 `50`，`0` 不限，超出页汇总告警）、`KB_OCR_RENDER_SCALE`
+  （默认 `2.0`，1.0=72dpi）、`KB_OCR_MODEL_DIR`（可选自定义模型目录）。
+- **告警可见**：`build_kb` 返回 `warnings`（`[[文档名, 告警], ...]`，full/incremental/noop
+  路径均有），CLI 打印 `WARNING：N 条解析告警…` 汇总，HTTP 重建响应自然透出；告警不写入
+  索引 meta，需运维在重建后查看并人工核对低置信页或跳过页。全文档无文本层且 OCR 不可用/
+  无文字时文档跳过，`KbParseError` 含「扫描件」。
+- **xlsx 表格保留**：每个 Sheet 输出 `## {sheet}` 与 `工作表：{sheet}`；首个「≥2 个非空有效
+  单元格且其后仍有非空行」的行作表头，输出 `第{r}行（表头）：A列=…｜B列=…`；数据行输出
+  `第{r}行：A列（列名）=值｜…`（只列有效单元）；表头前标题行或无表头 Sheet 输出
+  `第{r}行：A列=值`；合并单元格按左上角值填充覆盖区域；行号为实际 Excel 行号，锚点仍为
+  `{"kind":"sheet","sheet":sheet,"a":r}`，既有引用预览与 `test_kb_citation` 定位兼容。
+
 ## 4. 审计动作
 
 以上操作全部落审计（`GET /api/audit` 可查，动作下拉已收录）：
@@ -541,6 +560,7 @@ prompt: prompt.md
 | 重建返回 409 | 同库已有重建在进行（向量化可能耗时数分钟） | 等待完成后刷新 |
 | 检索预览 `mode=bm25` 但期望有向量 | `EMBED_BACKEND` 未配置 / 模型未缓存 / 索引 `has_vec=false` | 看预览返回的 `vector_error`；修好后重建索引 |
 | 检索预览 `empty` 但文档明明有这个词 | 索引过期（文档后加）或分词差异（英文大小写/符号） | 先重建；再用文档里的原词复测 |
+| 构建输出 `WARNING：N 条解析告警` / 重建返回 `warnings` 非空 | 扫描页 OCR 低置信、空页未识别、OCR 不可用或超过 `KB_OCR_MAX_PAGES`，或个别文档为空/扫描件被跳过 | 按告警中的文档名与页码人工核对原文；扫描件可提高 `KB_OCR_RENDER_SCALE` 或 `KB_OCR_MAX_PAGES`，确认已安装 `rapidocr-onnxruntime`/`pypdfium2` 后重建 |
 | 分块弹窗报「索引中没有文档的分块」 | 文档已上传但重建失败/被跳过 | 看「重建」返回与日志，手工 `build_kb.py` 复跑 |
 | 导入报「目录层级过深」 | zip 里嵌套超过一层目录 | 重新打包为「一层目录 + 文件」 |
 | 导入报「含符号链接条目」 | zip 由 macOS/Linux 打包时带入软链 | 用 `zip -X` 或 Windows 资源管理器重新压缩 |
@@ -590,6 +610,8 @@ Get-ChildItem kb\hr | Select-Object Name, Length, LastWriteTime
 ### 7.4 规模基线
 
 - 单文档上限 50MB；`build_kb` 顺序解析与分块，向量批大小 32。
+- 扫描件 PDF 仅空页走 OCR，耗时随 OCR 页数线性增长；默认单文档最多 OCR 50 页
+  （`KB_OCR_MAX_PAGES`），大批量扫描件建议拆分文档或提高该上限后在低峰期重建。
 - 容量基线（19.3，12 vCPU / dim512 / 30 块每篇；详见
   `docs/reviews/2026-12-26-plan-19.3-kb-capacity.md`）：SQLite 100/300/500 篇 p95 为
   231/757/4275 ms；PG（pgvector HNSW + `kb_postings` SQL BM25）为 149/81/72 ms，三档均

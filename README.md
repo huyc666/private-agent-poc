@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.91**（2026-12-26）
+**版本：v0.92**（2026-12-26）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -619,10 +619,13 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   基线 `docs/reviews/2026-12-26-plan-19.1-kb-eval-baseline.md`）已交付；19.2 统一成员权限与
   检索授权口径（v0.90，spec `docs/specs/19.2-kb-authz-unification.md`）已交付；19.3 PG 检索
   性能路径与容量口径修正（v0.91，spec `docs/specs/19.3-kb-pg-perf.md`，容量留证
-  `docs/reviews/2026-12-26-plan-19.3-kb-capacity.md`）已交付；19.4–19.6 待开工。
+  `docs/reviews/2026-12-26-plan-19.3-kb-capacity.md`）已交付；19.4 扫描件离线 OCR 与
+  表格结构保留（v0.92，spec `docs/specs/19.4-kb-ocr-xlsx.md`）已交付；19.5–19.6 待开工。
 执行优先级与依赖见 `docs/PLAN.md`。
 
 ## 版本记录
+
+- **v0.92**：扫描件离线 OCR 与表格结构保留（PLAN P19.4，规格 `docs/specs/19.4-kb-ocr-xlsx.md`，手册 `docs/KB_GUIDE.md` §3.5）——补齐无文本层扫描 PDF 的离线入库与 xlsx 表格语义，并把解析告警显式透出：① **页级离线 OCR**（`tools/kb_parsers.py`）：PDF 逐页判定，`extract_text().strip()` 非空直接用文本层，空页才调用 `rapidocr-onnxruntime`（内置 PP-OCRv4 det/rec/cls 模型，复用 onnxruntime）+ `pypdfium2`（内置 PDFium）渲染后识别；全程不访问网络、不依赖外部服务；文本页保持原行为，OCR 页仍输出 `## 第N页` 与 `{"kind":"page","a":N}` 锚点；新增 `ParseResult(text, anchors, warnings)` 与 `parse_document_report()`，`parse_document()` 二元组兼容包装。② **降级与告警**：依赖缺失/模型加载失败/关闭 OCR 时空页跳过并告警，文本页与其他文档不受影响；整份 PDF 无文本层且 OCR 不可用或无文字时跳过且错误含「扫描件」；页平均置信度（按字符数加权）低于 `KB_OCR_MIN_CONFIDENCE`（默认 0.60）仍入库但告警「请人工核对」；`KB_OCR_ENABLED` 默认 1、`KB_OCR_MAX_PAGES` 默认 50（0 不限，超出页汇总告警）、`KB_OCR_RENDER_SCALE` 默认 2.0、`KB_OCR_MODEL_DIR` 可选。③ **xlsx 表格结构保留**：`load_workbook(read_only=False, data_only=True)` 读取合并单元格并按左上角值填充；每 Sheet 输出 `## {sheet}` + `工作表：{sheet}`；首个「≥2 个非空有效单元格且其后仍有非空行」的行作表头，表头行输出 `第{r}行（表头）：A列=…｜B列=…`，数据行输出 `第{r}行：A列（列名）=值｜…`（只列有效单元格），标题行/无表头输出 `第{r}行：A列=值`；行号用实际 Excel 行号，锚点仍 `{"kind":"sheet","sheet":sheet,"a":r}`，既有引用预览与 `test_kb_citation` 兼容。④ **构建告警通道**（`tools/build_kb.py`）：`_load_document` 保持四元组返回并收集解析告警，`_parse_and_embed` 产出 `warnings`，SQLite/PG 的 full/incremental/noop 返回均带 `"warnings": [[doc,msg],...]`，CLI `_print_warnings()` 输出 `WARNING：N 条解析告警…` 汇总，HTTP 重建响应自然透出；告警不写入索引 meta。⑤ **离线依赖治理**：`requirements.txt` 增加 `rapidocr-onnxruntime>=1.4,<1.5` 与 `pypdfium2>=5,<6`，重锁 `requirements.lock`（153 包）/`requirements-dev.lock` 并重生成 `docs/sbom/pap-0.74.cdx.json`，`lock_deps.py --check` 一致；离线部署按 lock 打 wheelhouse。⑥ **测试**：新增 `tests/test_kb_ocr_xlsx_v19_4.py` 15 例（红 12 failed/2 passed/1 skipped → 绿 15 passed，含真实离线 OCR 冒烟与 19.1 评测基线复核）；全量回归 `2676 passed, 43 skipped, 7 warnings`（另 3 个 PG 门控用例专项 `12 passed`，有效 2679 passed / 40 skipped，基线 v0.91 有效 2664 / 40），见 `docs/HANDOFF.md` §4。
 
 - **v0.91**：PG 检索性能路径与容量口径修正（PLAN P19.3，规格 `docs/specs/19.3-kb-pg-perf.md`，容量留证 `docs/reviews/2026-12-26-plan-19.3-kb-capacity.{json,md}`，手册 `docs/KB_GUIDE.md` §3.4）——把 PG 检索从「全候选回传应用侧打分」改为数据库侧执行，并修正容量建议上限：① **BM25 物化倒排**（`server/kb_index_pg.py`）：新增 `kb_postings(kb, term, chunk_id, w)`（主键 `(kb, term, chunk_id)`，`w` 为预计算饱和 TF 分量），`write_index` 用 `RETURNING id` + `unnest` 批量写 postings、增量按 removed∪新块文档清理旧 postings、提交后 `ANALYZE kb_chunks`/`kb_postings`，并写入 `meta.index_format=2`；新增 `bm25_scores(conn, kb, terms, idf, limit)` 在 SQL 侧聚合 top-N 后回表，保留旧 `bm25_candidates` 兼容旧索引；`inspect` 对缺 `kb_postings` 或无 `index_format=2` 的旧库判 `index_format_mismatch`，`build_kb` 自动全量重建。② **向量 HNSW 路径**：`vector_candidates` 去掉 `vec::text` 回传与 `ORDER BY ..., id`，只返回 id/距离；新增 `KB_INDEX_HNSW_EF_SEARCH`（默认 100、正整数、非法值 fail-fast）与 `hnsw_ef_search()`/`set_hnsw_ef_search()`，`connect()` 建连即设置会话级 `hnsw.ef_search`。③ **检索侧与包工具**：`server/kb_admin.py::_preview_channels_pg` 与三包检索工具按 `meta.index_format` 分派新 SQL 打分 / 旧兼容路径，包工具仍自包含不 import server。④ **容量探针**（`tools/kb_capacity_probe.py`）：新增 `sql_bm25` 与 `hnsw_recall`（ef=40/100/200 对同库 numpy 暴力 top-20 真值测 Recall@20）、`--label`/`--ef-search`，全档不达标返回 `None` 并写「无达标档位」，文案按后端区分且不再出现「改用 PG 后端」，报告加 18.4 基线对照与选型结论。⑤ **实测**（12 vCPU/dim512/30 块每篇）：PG 3000/9000/15000 块查询 p95 = 148.7/80.7/71.7 ms（18.4 为 616.0/1925.9/2630.7 ms），三档均 ≤300ms，建议单库不超过 500 篇；SQL BM25 在 15000 块 p50 30.05ms（旧应用路径 942.59ms）；HNSW Recall@20（ef=100）0.985/0.8675/0.600，ef=200 升至 0.985/0.995/0.8575（伪随机向量口径，已在报告注明）；19.1 质量门禁 SQLite 与 PG 指标逐项一致、通过不劣化门禁。⑥ **测试**：新增 `tests/test_kb_pg_perf_v19_3.py` 12 例（红 12 failed → 绿 12 passed），既有 PG 后端/一致性/19.1 评测测试 49 passed；全量回归结果见 `docs/HANDOFF.md` §4。
 

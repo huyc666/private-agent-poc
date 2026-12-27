@@ -30,5 +30,7 @@ fastembed>=0.3          # 本地 embedding（ONNX 进程内推理，离线可用
 numpy>=1.26
 python-docx>=1.1        # docx 解析（Heading 样式/表格）
 pypdf>=6.21.4           # pdf 解析（文本层）；2026-11-03 升级：收敛 S5 直接依赖命中
+pypdfium2>=5,<6         # 扫描件 PDF 页面渲染（内置 PDFium，离线）
+rapidocr-onnxruntime>=1.4,<1.5  # 扫描件离线 OCR（PP-OCRv4 内置模型，复用 onnxruntime）
 openpyxl>=3.1           # xlsx 解析（Sheet→章节）
 python-pptx>=0.6.21     # pptx 解析（页→章节）
