@@ -87,3 +87,4 @@ services:
       - ../server/kb_rerank.py:/app/kb_rerank.py:ro
       # 本地嵌入模型加载保护（v0.93 / PLAN P19.5，本地优先 + 超时降级）
       - ../server/kb_embed.py:/app/kb_embed.py:ro
+      - ../server/kb_doc_acl.py:/app/kb_doc_acl.py:ro

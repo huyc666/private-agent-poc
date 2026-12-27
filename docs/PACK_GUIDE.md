@@ -253,6 +253,15 @@ python tools/build_kb.py kb/finance
   `os` 只能 `import os` 或 `from os import environ|getenv`。`vars()`/`globals()`/`locals()` 一律拒绝
 - **本地模式加载**：`make_local_tool` 会把仓库 `server/` 临时插进 `sys.path`，
   包工具在 local 模式下也能 `import kb_rerank`；沙箱模式由只读挂载提供同一文件
+- **文档级可见范围共享模块**（v0.94，PLAN 19.6）：包工具统一 `import kb_doc_acl`
+  （仓库 `server/kb_doc_acl.py`，沙箱内只读挂载 `/app/kb_doc_acl.py`）。规则来自
+  `kb/<库名>/doc_acl.json`，身份在本地模式下由 `_guard_pack_tool` 通过
+  `kb_doc_acl.identity_scope(...)` 注入，在沙箱模式下由 `_make_sandbox_tool` 透传
+  `KB_ACTOR_USERNAME`/`KB_ACTOR_ROLE`/`KB_ACTOR_DEPARTMENT` 环境变量。检索工具在规则
+  存在时会把每通道原始候选池扩大到 200，再按 `kb_doc_acl.is_doc_allowed` 过滤并截回
+  topN；规则损坏时 fail-closed（全部文档拒绝）。`kb_doc_acl` 已进 `TOOL_ALLOWED_MODULES`
+  与 `_TOOL_CONTROLLED_MODULES`（禁别名/星号/子模块导入同 `kb_embed`）。包工具的直接
+  调用若在守卫之外，可用 `KB_ACTOR_*` 环境变量提供身份或显式调用 `identity_scope`。
 
 - **索引后端双栈**（v0.88）：检索工具不再假设索引一定是 SQLite 文件。默认仍是
   `kb/<库名>/kb.db` 单文件直连 `sqlite3`；把 `KB_INDEX_BACKEND` 设为 `postgres`

@@ -27,7 +27,8 @@ import numpy as np
 import yaml
 
 from . import (config, custom_tools, file_assets, kb_access, kb_embed,
-               kb_index_pg, kb_rerank, kb_rerank_client, packs, packsign)
+               kb_doc_acl, kb_index_pg, kb_rerank, kb_rerank_client,
+               kb_search_audit, packs, packsign)
 from tools import build_kb
 
 logger = logging.getLogger(__name__)
@@ -41,7 +42,7 @@ _WIN_BAD_NAME = re.compile(r'[<>:"|?*\x00-\x1f]')
 _WIN_RESERVED = {"con", "prn", "aux", "nul",
                  *(f"com{i}" for i in range(1, 10)),
                  *(f"lpt{i}" for i in range(1, 10))}
-RESERVED_NAMES = {"kb.db", "kb.db.bak", "kb.db.tmp", "kb.lock"}
+RESERVED_NAMES = {"kb.db", "kb.db.bak", "kb.db.tmp", "kb.lock", "doc_acl.json"}
 VALID_ROLES = ("user", "approver", "admin")
 SCOPE_KEYS = ("knowledge_bases", "allowed_roles", "allowed_departments")
 
@@ -537,7 +538,8 @@ def _warn_vec_error(reason: str) -> None:
 
 
 def _preview_channels_sqlite(db_path: Path, query: str, terms: list[str],
-                             pool: int, embed_fn) -> tuple:
+                             pool: int, embed_fn,
+                             doc_allowed=None) -> tuple:
     """SQLite 索引的双通道候选（bm25/向量/RRF 之前的原始通道结果）。"""
     bm25: list[dict] = []
     vec: list[dict] = []
@@ -563,6 +565,8 @@ def _preview_channels_sqlite(db_path: Path, query: str, terms: list[str],
                 k1, b = 1.5, 0.75
                 scored = []
                 for rowid, doc, heading, content, dl, terms_json, anchor in rows:
+                    if doc_allowed is not None and not doc_allowed(doc):
+                        continue
                     tf = json.loads(terms_json)
                     score = 0.0
                     for t in terms:
@@ -596,8 +600,15 @@ def _preview_channels_sqlite(db_path: Path, query: str, terms: list[str],
                         q = np.asarray(qv, dtype="<f4")
                         if mat.shape[1] == len(q):
                             dots = mat @ q
-                            order = np.argsort(-dots, kind="stable")[:pool]
-                            for rank, i in enumerate(order, 1):
+                            order = np.argsort(-dots, kind="stable")
+                            picked = []
+                            for i in order:
+                                if doc_allowed is not None and not doc_allowed(vrows[i][1]):
+                                    continue
+                                picked.append(int(i))
+                                if len(picked) >= pool:
+                                    break
+                            for rank, i in enumerate(picked, 1):
                                 content_by_rowid[int(vrows[i][0])] = vrows[i][3]
                                 vec.append({
                                     "rank": rank,
@@ -619,7 +630,7 @@ def _preview_channels_sqlite(db_path: Path, query: str, terms: list[str],
 
 
 def _preview_channels_pg(name: str, query: str, terms: list[str],
-                         pool: int, embed_fn) -> tuple:
+                         pool: int, embed_fn, doc_allowed=None) -> tuple:
     """PG 索引的双通道候选（GIN 词项候选 + 应用侧同式 BM25；pgvector 顺序）。"""
     bm25: list[dict] = []
     vec: list[dict] = []
@@ -639,8 +650,9 @@ def _preview_channels_pg(name: str, query: str, terms: list[str],
             idf = {t: math.log((n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
                    for t in terms if t in df}
             if meta.get("index_format") == kb_index_pg.INDEX_FORMAT:
+                fetch_limit = max(pool, 200) if doc_allowed is not None else pool
                 scored = [(float(row["score"]), row) for row in
-                          kb_index_pg.bm25_scores(conn, name, terms, idf, pool)]
+                          kb_index_pg.bm25_scores(conn, name, terms, idf, fetch_limit)]
             else:
                 k1, b = 1.5, 0.75
                 scored = []
@@ -656,16 +668,20 @@ def _preview_channels_pg(name: str, query: str, terms: list[str],
                     if score > 0:
                         scored.append((score, row))
             scored.sort(key=lambda x: -x[0])
-            for rank, (score, row) in enumerate(scored[:pool], 1):
+            for score, row in scored:
+                if doc_allowed is not None and not doc_allowed(row.get("doc") or ""):
+                    continue
                 rowid = int(row["id"])
                 content = row.get("content") or ""
                 content_by_rowid[rowid] = content
                 bm25.append({
-                    "rank": rank, "score": round(score, 6), "rowid": rowid,
+                    "rank": len(bm25) + 1, "score": round(score, 6), "rowid": rowid,
                     "doc": row.get("doc"), "heading": row.get("heading") or "",
                     "anchor": _parse_anchor(row.get("anchor")),
                     "snippet": _snippet(content),
                 })
+                if len(bm25) >= pool:
+                    break
         if has_vec:
             qv, vec_error = _query_vector(query, embed_fn)
             if qv:
@@ -674,8 +690,16 @@ def _preview_channels_pg(name: str, query: str, terms: list[str],
                     vec_error = (f"向量维度不一致（索引 {dim} / "
                                  f"查询 {len(qv)}），请重建索引")
                 else:
-                    for rank, row in enumerate(
-                            kb_index_pg.vector_candidates(conn, name, qv, pool), 1):
+                    fetch_limit = max(pool, 200) if doc_allowed is not None else pool
+                    picked = []
+                    for row in kb_index_pg.vector_candidates(
+                            conn, name, qv, fetch_limit):
+                        if doc_allowed is not None and not doc_allowed(row.get("doc") or ""):
+                            continue
+                        picked.append(row)
+                        if len(picked) >= pool:
+                            break
+                    for rank, row in enumerate(picked, 1):
                         rowid = int(row["id"])
                         content = row.get("content") or ""
                         content_by_rowid[rowid] = content
@@ -743,6 +767,19 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
     access = (_access_report(name, as_role, as_department)
               if as_role is not None else None)
 
+    enforced = actor_username is not None or actor_role is not None
+    doc_allowed = None
+    allowed_docs: list[str] = []
+    denied_docs: list[str] = []
+    if enforced:
+        all_docs = [d["name"] for d in _doc_list(lib_dir)]
+        allowed_docs, denied_docs = kb_doc_acl.split_docs(
+            lib_dir, all_docs, actor_username, actor_role, actor_department)
+        allowed_set = set(allowed_docs)
+        doc_allowed = lambda doc: doc in allowed_set
+    else:
+        allowed_docs = [d["name"] for d in _doc_list(lib_dir)]
+
     # 精排候选池可超过单通道默认 top20（spec AC4：CANDIDATES=40 时第 21–40 名进入精排）。
     # 通道内多取的条目只影响精排池，不影响 top_k 内的 RRF 分数（RRF 只累加命中项）。
     pool = max(_SEARCH_TOPN, kb_rerank.candidates()) if kb_rerank.enabled() else _SEARCH_TOPN
@@ -750,10 +787,10 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
     started = time.time()
     if backend == "postgres":
         bm25, vec, vec_error, has_vec, content_by_rowid = _preview_channels_pg(
-            name, query, terms, pool, embed_fn)
+            name, query, terms, pool, embed_fn, doc_allowed=doc_allowed)
     else:
         bm25, vec, vec_error, has_vec, content_by_rowid = _preview_channels_sqlite(
-            db_path, query, terms, pool, embed_fn)
+            db_path, query, terms, pool, embed_fn, doc_allowed=doc_allowed)
     if vec_error:
         _warn_vec_error(vec_error)
 
@@ -788,15 +825,99 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
             item["rerank_score"] = None
     mode = "hybrid" if bm25 and vec else ("bm25" if bm25 else
                                           ("vector" if vec else "empty"))
+    if enforced:
+        hit_docs: list[str] = []
+        for item in ranked[:top_k]:
+            doc = item.get("doc")
+            if doc and doc not in hit_docs:
+                hit_docs.append(doc)
+        try:
+            kb_search_audit.log(
+                actor_username or "", actor_role or "",
+                actor_department or "", name, "preview", query,
+                "ok" if ranked[:top_k] else "empty", "",
+                hit_docs=hit_docs, denied_docs=denied_docs)
+        except Exception:  # noqa: BLE001 - 审计失败不影响检索
+            logger.warning("检索审计写入失败（preview）")
     return {
         "kb": name, "query": query, "terms": terms, "mode": mode,
         "top_k": top_k, "fused": ranked[:top_k], "bm25": bm25, "vector": vec,
         "has_vec": has_vec, "vector_error": vec_error,
         "vec_error": vec_error,
         "access": access,
+        "doc_acl": {"enforced": enforced, "allowed_docs": allowed_docs,
+                    "denied_docs": denied_docs},
         "reranked": reranked, "rerank_error": rerank_error,
         "elapsed_ms": int((time.time() - started) * 1000),
     }
+
+
+# ---------------------------------------------------------------- 文档级可见范围
+
+def _doc_acl_lib(name: str) -> Path:
+    lib_dir = _library_dir(name)
+    if lib_dir is None:
+        raise KbAdminError(f"知识库「{name}」不存在")
+    return lib_dir
+
+
+def _doc_acl_doc(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text or "/" in text or "\\" in text or text in (".", "..") \
+            or text.lower() in RESERVED_NAMES:
+        raise KbAdminError("非法文档名")
+    return safe_doc_name(text)
+
+
+def get_doc_acl(name: str) -> dict:
+    lib_dir = _doc_acl_lib(name)
+    snapshot = kb_doc_acl.load_snapshot(lib_dir)
+    rules = snapshot.get("docs") or {}
+    docs = []
+    for doc in sorted(rules):
+        rule = rules.get(doc)
+        if not isinstance(rule, dict):
+            rule = {}
+        classification = rule.get("classification") or "inherit"
+        docs.append({
+            "doc": doc,
+            "classification": classification
+            if isinstance(classification, str) else "inherit",
+            "allow_users": [str(x) for x in rule.get("allow_users") or []]
+            if isinstance(rule.get("allow_users"), list) else [],
+            "allow_roles": [str(x) for x in rule.get("allow_roles") or []]
+            if isinstance(rule.get("allow_roles"), list) else [],
+            "allow_departments": [str(x) for x in rule.get("allow_departments") or []]
+            if isinstance(rule.get("allow_departments"), list) else [],
+        })
+    result = {"kb": name, "rules": rules, "docs": docs}
+    if snapshot.get("error"):
+        result["error"] = snapshot["error"]
+    return result
+
+
+def set_doc_acl(name: str, doc: str, *, classification: str = "internal",
+                allow_users=None, allow_roles=None,
+                allow_departments=None) -> dict:
+    lib_dir = _doc_acl_lib(name)
+    safe = _doc_acl_doc(doc)
+    try:
+        rule = kb_doc_acl.validate_rule(
+            classification, allow_users, allow_roles, allow_departments)
+        kb_doc_acl.write_rule(lib_dir, safe, rule)
+    except ValueError as exc:
+        raise KbAdminError(str(exc)) from exc
+    return {"doc": safe, "rule": rule}
+
+
+def clear_doc_acl(name: str, doc: str) -> dict:
+    lib_dir = _doc_acl_lib(name)
+    safe = _doc_acl_doc(doc)
+    try:
+        kb_doc_acl.write_rule(lib_dir, safe, None)
+    except ValueError as exc:
+        raise KbAdminError(str(exc)) from exc
+    return {"doc": safe, "removed": True}
 
 
 # ---------------------------------------------------------------- ZIP 批量导入

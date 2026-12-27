@@ -15,7 +15,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from server import auth, file_assets, html_sanitize, kb_access, kb_admin
+from server import (auth, file_assets, html_sanitize, kb_access, kb_admin,
+                    kb_doc_acl, kb_search_audit)
 from server.webdeps import KbSanitizeRequest, _acl_identity
 from tools import kb_parsers  # 定位端点按锚点重解析文档（服务器侧，不进包）
 
@@ -79,6 +80,16 @@ def _source_page(title: str, body: str) -> HTMLResponse:
     return resp
 
 
+def _audit_source(kb: str, doc: str, username, role, department,
+                  outcome: str, reason: str, *, hit=None, denied=None) -> None:
+    try:
+        kb_search_audit.log(
+            username or "", role or "", department or "", kb, "source", "",
+            outcome, reason, hit_docs=hit or [], denied_docs=denied or [])
+    except Exception:  # noqa: BLE001 - 审计失败不影响原文访问
+        logger.warning("检索审计写入失败（source）")
+
+
 @router.get("/api/kb/source")
 async def kb_source(request: Request, kb: str, doc: str, kind: str = "line",
                     a: int = 0, b: int = 0, sheet: str = "", raw: int = 0) -> Any:
@@ -131,6 +142,14 @@ async def kb_source(request: Request, kb: str, doc: str, kind: str = "line",
         return JSONResponse({"error": "文档不存在"}, status_code=404)
     if not path.is_file():
         return JSONResponse({"error": "文档不存在"}, status_code=404)
+
+    kb_dir = root / kb
+    if not kb_doc_acl.is_doc_allowed(
+            kb_dir, doc, username, role, department):
+        _audit_source(kb, doc, username, role, department, "denied",
+                      "doc_acl", denied=[doc])
+        return JSONResponse({"error": "文档不存在"}, status_code=404)
+    _audit_source(kb, doc, username, role, department, "ok", "", hit=[doc])
 
     logical = f"kb/{kb}/{doc}"
     if b < a:

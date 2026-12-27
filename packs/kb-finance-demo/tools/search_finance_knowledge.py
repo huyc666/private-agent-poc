@@ -25,6 +25,7 @@ import urllib.request
 
 import kb_rerank
 import kb_embed
+import kb_doc_acl
 
 # 数据目录：环境变量优先，默认 <项目根>/kb/finance（本文件位于 packs/<包>/tools/ 下）
 _KB_DIR = Path(os.environ.get(
@@ -272,7 +273,25 @@ def _index_backend() -> str:
     return "postgres" if raw in ("postgres", "postgresql") else "sqlite"
 
 
-def _channels_sqlite(db: Path, terms: list[str], query: str):
+def _acl_pool() -> int:
+    """文档级可见范围启用时，先扩大原始候选池再过滤，避免受限文档
+    占满 topN 后把可见文档挤掉（P19.6）。"""
+    try:
+        rules, error = kb_doc_acl.read_rules(_KB_DIR)
+    except Exception:  # noqa: BLE001 - 规则读取异常按未启用处理
+        return _TOPN
+    return max(_TOPN, 200) if (error or rules) else _TOPN
+
+
+def _acl_allowed(doc: str) -> bool:
+    try:
+        username, role, department = kb_doc_acl.current_identity()
+        return kb_doc_acl.is_doc_allowed(_KB_DIR, doc, username, role, department)
+    except Exception:  # noqa: BLE001 - 判定异常时 fail-closed
+        return False
+
+
+def _channels_sqlite(db: Path, terms: list[str], query: str, topn: int = _TOPN):
     """SQLite 索引的 BM25 / 向量双通道候选（原检索逻辑，行为保持不变）。"""
     conn = sqlite3.connect(str(db))
     try:
@@ -306,7 +325,7 @@ def _channels_sqlite(db: Path, terms: list[str], query: str):
                     if score > 0:
                         bm25_top.append((score, rowid, doc, heading, content, anchor))
         bm25_top.sort(key=lambda x: -x[0])
-        bm25_top = bm25_top[:_TOPN]
+        bm25_top = bm25_top[:topn]
 
         # ---- 向量通道（点积暴力检索）----
         vec_top: list[tuple[float, int, str, str, str, str | None]] = []
@@ -322,7 +341,7 @@ def _channels_sqlite(db: Path, terms: list[str], query: str):
                     q = np.asarray(qv[0], dtype="<f4")
                     if mat.shape[1] == len(q):
                         dots = mat @ q
-                        order = np.argsort(-dots, kind="stable")[:_TOPN]
+                        order = np.argsort(-dots, kind="stable")[:topn]
                         vec_top = [(float(dots[i]), vrows[i][0], vrows[i][1],
                                     vrows[i][2], vrows[i][3], vrows[i][5])
                                    for i in order]
@@ -331,7 +350,7 @@ def _channels_sqlite(db: Path, terms: list[str], query: str):
     return bm25_top, vec_top
 
 
-def _channels_pg(query: str, terms: list[str]):
+def _channels_pg(query: str, terms: list[str], topn: int = _TOPN):
     """PG 索引（JSONB GIN + pgvector HNSW）双通道候选，打分口径与 SQLite 一致。"""
     import kb_index_pg
 
@@ -348,7 +367,7 @@ def _channels_pg(query: str, terms: list[str]):
             if meta.get("index_format") == kb_index_pg.INDEX_FORMAT:
                 idf = {t: math.log((n_chunks - df[t] + 0.5) / (df[t] + 0.5) + 1.0)
                        for t in terms if t in df}
-                for row in kb_index_pg.bm25_scores(conn, kb, terms, idf, _TOPN):
+                for row in kb_index_pg.bm25_scores(conn, kb, terms, idf, topn):
                     bm25_top.append((float(row["score"]), row["id"], row["doc"],
                                      row["heading"] or "", row["content"],
                                      row["anchor"]))
@@ -368,12 +387,12 @@ def _channels_pg(query: str, terms: list[str]):
                                          row["heading"] or "", row["content"],
                                          row["anchor"]))
         bm25_top.sort(key=lambda x: -x[0])
-        bm25_top = bm25_top[:_TOPN]
+        bm25_top = bm25_top[:topn]
 
         if meta.get("has_vec") == "1":
             qv = _embed_texts([query])
             if qv:
-                for row in kb_index_pg.vector_candidates(conn, kb, qv[0], _TOPN):
+                for row in kb_index_pg.vector_candidates(conn, kb, qv[0], topn):
                     vec_top.append((-float(row["distance"]), row["id"], row["doc"],
                                     row["heading"] or "", row["content"],
                                     row["anchor"]))
@@ -395,14 +414,19 @@ def search_finance_knowledge(query: str) -> str:
     if not terms:
         return "查询词无法分词，请换用更具体的表述"
 
+    acl_pool = _acl_pool()
     if backend == "postgres":
         try:
-            bm25_top, vec_top = _channels_pg(query, terms)
+            bm25_top, vec_top = _channels_pg(query, terms, acl_pool)
         except Exception as exc:  # noqa: BLE001 - PG 不可用即 fail-fast，不回退 SQLite
             return (f"知识库索引数据库不可用（{type(exc).__name__}），"
                     "请检查 PG 部署与 KB_INDEX_* 配置")
     else:
-        bm25_top, vec_top = _channels_sqlite(db, terms, query)
+        bm25_top, vec_top = _channels_sqlite(db, terms, query, acl_pool)
+
+    if acl_pool > _TOPN:
+        bm25_top = [r for r in bm25_top if _acl_allowed(r[2])][:_TOPN]
+        vec_top = [r for r in vec_top if _acl_allowed(r[2])][:_TOPN]
 
     # ---- RRF 融合（k=60）：单通道空 → 退化另一通道 ----
     def _rrf(channels):

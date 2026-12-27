@@ -10,13 +10,16 @@ v0.86（PLAN 18.2）起文档维护四端点（重建/上传/删除/导入）改
 webdeps._kb_maintain_guard：admin 或该库 active owner/editor 放行，其余 403。
 """
 import asyncio
+import csv
+import io
 import logging
+import time
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
-from server import agent, audit, config, kb_admin, kb_members
+from server import agent, audit, config, kb_admin, kb_members, kb_search_audit
 from server.webdeps import (KbCreateRequest, PackScopeRequest, _admin_guard,
                             _kb_maintain_guard)
 from tools import build_kb
@@ -287,3 +290,116 @@ async def admin_pack_scope(request: Request, name: str, req: PackScopeRequest) -
     operator, role = _operator(request)
     _audit(operator, "修改包授权", name, role=role, detail=message)
     return {"ok": True, "name": name, "message": message}
+
+
+@router.get("/api/admin/kb/{name}/doc-acl")
+async def admin_kb_get_doc_acl(request: Request, name: str) -> Any:
+    """查看知识库文档级可见范围规则（admin 或该库负责人）。"""
+    if err := _kb_maintain_guard(request, name):
+        return err
+    name = name.strip().lower()
+    try:
+        data = await asyncio.to_thread(kb_admin.get_doc_acl, name)
+    except kb_admin.KbAdminError as exc:
+        message = str(exc)
+        code = 404 if "知识库" in message and "不存在" in message else 400
+        return JSONResponse({"error": message}, status_code=code)
+    return data
+
+
+@router.put("/api/admin/kb/{name}/doc-acl")
+async def admin_kb_set_doc_acl(request: Request, name: str) -> Any:
+    """设置单篇文档的密级/白名单可见范围。"""
+    if err := _kb_maintain_guard(request, name):
+        return err
+    name = name.strip().lower()
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 - 非法 JSON 统一 400
+        return JSONResponse({"error": "请求体必须是 JSON"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "请求体必须是 JSON 对象"}, status_code=400)
+    doc = body.get("doc", "")
+    if not isinstance(doc, str):
+        return JSONResponse({"error": "非法文档名"}, status_code=400)
+    try:
+        data = await asyncio.to_thread(
+            kb_admin.set_doc_acl, name, doc,
+            classification=body.get("classification", "internal"),
+            allow_users=body.get("allow_users"),
+            allow_roles=body.get("allow_roles"),
+            allow_departments=body.get("allow_departments"))
+    except kb_admin.KbAdminError as exc:
+        message = str(exc)
+        code = 404 if "知识库" in message and "不存在" in message else 400
+        return JSONResponse({"error": message}, status_code=code)
+    operator, role = _operator(request)
+    rule = data.get("rule") or {}
+    _audit(operator, "修改文档可见范围", f"{name}/{data.get('doc', doc)}",
+           role=role, detail=f"classification={rule.get('classification', '')}")
+    return data
+
+
+@router.delete("/api/admin/kb/{name}/doc-acl")
+async def admin_kb_clear_doc_acl(request: Request, name: str,
+                                 doc: str = "") -> Any:
+    """清除单篇文档的可见范围规则（恢复继承）。"""
+    if err := _kb_maintain_guard(request, name):
+        return err
+    name = name.strip().lower()
+    try:
+        data = await asyncio.to_thread(kb_admin.clear_doc_acl, name, doc)
+    except kb_admin.KbAdminError as exc:
+        message = str(exc)
+        code = 404 if "知识库" in message and "不存在" in message else 400
+        return JSONResponse({"error": message}, status_code=code)
+    operator, role = _operator(request)
+    _audit(operator, "修改文档可见范围", f"{name}/{data.get('doc', doc)}",
+           role=role, detail="removed")
+    return data
+
+
+@router.get("/api/admin/kb/search-audit")
+async def admin_kb_search_audit(request: Request, actor: str = "",
+                                kb: str = "", since: int = 0,
+                                until: int = 0, limit: int = 200) -> Any:
+    """知识库检索审计流水（admin 专属，倒序）。"""
+    if err := _admin_guard(request):
+        return err
+    records = await asyncio.to_thread(
+        kb_search_audit.query, actor=actor.strip(), kb=kb.strip(),
+        since_ms=since, until_ms=until, limit=limit)
+    return {"records": records}
+
+
+@router.get("/api/admin/kb/search-audit/export")
+async def admin_kb_search_audit_export(request: Request, actor: str = "",
+                                       kb: str = "", since: int = 0,
+                                       until: int = 0, limit: int = 1000) -> Any:
+    """导出知识库检索审计 CSV（UTF-8 BOM，列不含正文）。"""
+    if err := _admin_guard(request):
+        return err
+    records = await asyncio.to_thread(
+        kb_search_audit.query, actor=actor.strip(), kb=kb.strip(),
+        since_ms=since, until_ms=until, limit=limit)
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(["时间", "查询人", "角色", "部门", "知识库", "入口",
+                     "结果", "原因", "命中文档", "拒绝文档"])
+    for rec in records:
+        ts = int(rec.get("ts") or 0) / 1000.0
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+        writer.writerow([
+            stamp, rec.get("actor", ""), rec.get("role", ""),
+            rec.get("department", ""), rec.get("kb", ""),
+            rec.get("surface", ""), rec.get("outcome", ""),
+            rec.get("reason", ""),
+            ";".join(rec.get("hit_docs") or []),
+            ";".join(rec.get("denied_docs") or []),
+        ])
+    return Response(
+        content=buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition":
+                 'attachment; filename="kb_search_audit.csv"'})

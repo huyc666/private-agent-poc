@@ -58,6 +58,8 @@ TOOL_ALLOWED_MODULES = {
     "psycopg", "kb_index_pg",
     # P19.5：本地嵌入模型加载保护（本地优先/超时/失败快返回）。
     "kb_embed",
+    # P19.6：文档级可见范围规则（与包工具共用同一判定口径）。
+    "kb_doc_acl",
 }
 # 两种模式都拒绝：直接命中即违规（提权/逃逸/进程操纵面）
 TOOL_DENIED_MODULES = {
@@ -76,7 +78,8 @@ _TOOL_DENIED_CALLS = {
 # 受控模块：只允许按根模块导入，且禁止 asname 别名（避免别名绕过属性检查）
 # 受控模块：只允许按根模块导入，且禁止 asname 别名（避免别名绕过属性检查）
 _TOOL_CONTROLLED_MODULES = {"os", "sys", "fastembed", "formula_eval",
-                            "kb_rerank", "kb_index_pg", "kb_embed"}
+                            "kb_rerank", "kb_index_pg", "kb_embed",
+                            "kb_doc_acl"}
 # os 的 ImportFrom 只放行这两个名字（读取环境变量）
 _TOOL_OS_ALLOWED_NAMES = {"environ", "getenv"}
 # sys 只允许属性读取 stderr / stdout（sys.path 等一律拒绝）
@@ -199,7 +202,7 @@ def check_tool_imports(code: str, strict: bool = False) -> list[str]:
                 if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     violations.append(
                         f"第 {node.lineno} 行：fastembed 只能在函数体内导入")
-            elif root in ("formula_eval", "kb_rerank", "kb_embed"):
+            elif root in ("formula_eval", "kb_rerank", "kb_embed", "kb_doc_acl"):
                 # spec P4 ⑤：允许 `import X` 与 `from X import ...`，
                 # 但 module 必须精确等于根名（禁 X.sub），asname/星号已在上面拒绝。
                 if node.module != root:
@@ -614,7 +617,13 @@ def _make_sandbox_tool(meta: dict, pack: str = "", env: dict | None = None,
     tool_name = meta["name"]
 
     def _proxy(**kwargs):
-        return _sandbox_run_tool(tool_name, kwargs, pack, env, code)
+        call_env = dict(env or {})
+        try:
+            from . import kb_doc_acl
+            call_env.update(kb_doc_acl.identity_env())
+        except Exception:  # noqa: BLE001 - 身份透传失败不阻塞沙箱调用
+            pass
+        return _sandbox_run_tool(tool_name, kwargs, pack, call_env, code)
 
     return StructuredTool(name=tool_name, description=meta["description"],
                           args_schema=schema, func=_proxy)
@@ -630,6 +639,13 @@ def make_local_tool(path: Path):
     # v0.87：领域包工具通过 `import kb_rerank` 复用共享精排模块，
     # 需要把仓库 server/ 目录也放进解析路径（加载后移除）。
     helper_dir = str(Path(__file__).resolve().parent)
+    # 包工具以顶层模块名 `import kb_doc_acl` 复用共享模块；与 server 侧注册同一
+    # 模块对象，保证 ContextVar 身份上下文在本地执行模式下共享（P19.6）。
+    try:
+        from . import kb_doc_acl as _shared_doc_acl
+        sys.modules["kb_doc_acl"] = _shared_doc_acl
+    except Exception:  # noqa: BLE001 - 旧环境无该模块时保持既有行为
+        pass
     added = tool_dir not in sys.path
     added_helper = helper_dir not in sys.path
     try:
@@ -749,12 +765,56 @@ def _guard_pack_tool(tool, pack: str, allowed_roles: list | None,
     if tool is None or not (allowed_roles or allowed_departments or kbs):
         return tool
 
+    def _identity() -> tuple:
+        try:
+            from . import kb_access
+            username, role, department = kb_access.current_kb_identity()
+            return (username, role, department or "")
+        except Exception:  # noqa: BLE001
+            return (None, None, "")
+
+    def _audit(outcome: str, reason: str = "", hit_docs=None) -> None:
+        try:
+            from . import kb_search_audit
+            username, role, department = _identity()
+            kb_search_audit.log(
+                username or "", role or "", department or "",
+                kbs[0] if kbs else pack, "pack_tool", "", outcome, reason,
+                hit_docs=hit_docs or [])
+        except Exception:  # noqa: BLE001 - 审计失败不阻塞工具调用
+            logger.warning("[custom-tools] 检索审计写入失败（pack_tool）")
+
+    def _hit_docs(result) -> list:
+        if not isinstance(result, str):
+            return []
+        start = result.find("<kb-citations>")
+        end = result.find("</kb-citations>")
+        if start < 0 or end <= start:
+            return []
+        raw = result[start + len("<kb-citations>"):end].strip()
+        try:
+            items = json.loads(raw)
+        except ValueError:
+            return []
+        docs: list = []
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict):
+                    doc = item.get("doc")
+                    if isinstance(doc, str) and doc and doc not in docs:
+                        docs.append(doc)
+        return docs
+
     def _deny() -> str | None:
         denied = pack_scope_denied(pack, allowed_roles, allowed_departments)
         if denied:
+            _audit("denied", "pack_scope")
             return denied
         if kbs:
-            return kb_pack_tool_denied(kbs)
+            denied = kb_pack_tool_denied(kbs)
+            if denied:
+                _audit("denied", "kb_access")
+                return denied
         return None
 
     if tool.func is not None:
@@ -764,7 +824,17 @@ def _guard_pack_tool(tool, pack: str, allowed_roles: list | None,
             denied = _deny()
             if denied:
                 return denied
-            return orig(*args, **kwargs)
+            from . import kb_doc_acl
+            ident = _identity()
+            try:
+                with kb_doc_acl.identity_scope(*ident):
+                    result = orig(*args, **kwargs)
+            except Exception:
+                _audit("error", "exception")
+                raise
+            docs = _hit_docs(result)
+            _audit("ok" if docs else "empty", "", docs)
+            return result
 
         tool.func = _guarded
     if getattr(tool, "coroutine", None) is not None:
@@ -774,7 +844,17 @@ def _guard_pack_tool(tool, pack: str, allowed_roles: list | None,
             denied = _deny()
             if denied:
                 return denied
-            return await orig_coro(*args, **kwargs)
+            from . import kb_doc_acl
+            ident = _identity()
+            try:
+                with kb_doc_acl.identity_scope(*ident):
+                    result = await orig_coro(*args, **kwargs)
+            except Exception:
+                _audit("error", "exception")
+                raise
+            docs = _hit_docs(result)
+            _audit("ok" if docs else "empty", "", docs)
+            return result
 
         tool.coroutine = _guarded_async
     return tool

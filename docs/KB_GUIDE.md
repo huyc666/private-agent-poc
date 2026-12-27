@@ -1,6 +1,6 @@
 # 知识库运维手册
 
-适用版本：v0.93（PLAN P14 / P15 / P16 / P18.1 / P18.2 / P18.3 / P18.4 / P19.1 / P19.2 / P19.3 / P19.4 / P19.5）。面向平台管理员与 FDE：如何建库、入库文档、
+适用版本：v0.94（PLAN P14 / P15 / P16 / P18.1 / P18.2 / P18.3 / P18.4 / P19.1 / P19.2 / P19.3 / P19.4 / P19.5 / P19.6）。面向平台管理员与 FDE：如何建库、入库文档、
 重建索引、配置领域包授权、诊断检索质量、批量导入、核对使用侧可见性、排障与日常维护。
 
 ## 1. 它是什么
@@ -449,6 +449,34 @@ $env:PG_URL = "postgresql://<user>:<password>@127.0.0.1:5432/agent_poc"
   `第{r}行：A列=值`；合并单元格按左上角值填充覆盖区域；行号为实际 Excel 行号，锚点仍为
   `{"kind":"sheet","sheet":sheet,"a":r}`，既有引用预览与 `test_kb_citation` 定位兼容。
 
+### 3.6 文档级可见范围与检索质量运营闭环（v0.94，PLAN 19.6）
+
+- **文档级规则** `server/kb_doc_acl.py`（共享纯标准库模块，沙箱只读挂载
+  `/app/kb_doc_acl.py`）：规则存于 `kb/<库名>/doc_acl.json`（`{"version":1,"docs":{文档名:规则}}`，原子写，
+  文件损坏整体 fail-closed）。密级 `classification` 取值 `inherit`（默认，不限制）/`public`/`internal`/
+  `confidential`/`secret`，可叠加 `allow_users`/`allow_roles`/`allow_departments` 白名单（任一命中即放行）：
+  `internal` 要求已登录身份；`confidential` 管理员可见、其他人须白名单命中；`secret` 仅白名单命中（管理员不例外）；
+  `public`/`inherit`/`internal` 若配置了白名单，非管理员也须命中。
+- **生效入口**：对话内领域包检索工具（`core-knowledge`/`kb-demo`/`kb-finance-demo`，启用规则时扩大候选池至
+  200 后再过滤，避免受限文档挤占 topN）、管理面「检索预览」`search_preview`（返回 `doc_acl` 摘要，HTTP 路由自动带
+  当前登录身份；脚本/评测不传 actor 时保持旧行为）、原文引用 `/api/kb/source`（拒绝统一 404「文档不存在」）。
+  管理 API：`GET/PUT/DELETE /api/admin/kb/{name}/doc-acl`（PUT body `{doc,classification,allow_users,allow_roles,
+  allow_departments}`，DELETE `?doc=`；需知识库维护权限；`doc_acl.json` 为保留名不可当普通文档上传/删除）。
+- **检索审计** `server/kb_search_audit.py`：独立表 `kb_search_audit`（SQLite/PostgreSQL 双后端），记录查询人、角色、
+  部门、知识库、入口（`preview`/`pack_tool`/`source`）、查询词、结果（`ok`/`empty`/`denied`/`error`）、原因、
+  命中文档与拒绝文档摘要（仅文档名，最多 200 项，不存正文/片段/标题）。审计写入异常只告警，不阻塞检索。
+  查询：`GET /api/admin/kb/search-audit?actor=&kb=&since=&until=&limit=`；导出 CSV（UTF-8 BOM）：
+  `GET /api/admin/kb/search-audit/export`（列为时间、查询人、角色、部门、知识库、入口、结果、原因、命中文档、拒绝文档）。
+- **badcase → 候选金标 → 评测回归** `tools/kb_badcase.py`：候选默认存 `tools/kb_eval/gold_candidates.json`
+  （初始为空，`{"spec":"19.6","version":"1","candidates":[]}`），金标为 `tools/kb_eval/gold_set.json`，
+  语料默认 `tools/kb_eval/corpus`。命令（全局参数 `--gold/--candidates/--corpus` 写在子命令前）：
+  `list [--status pending|approved|rejected]`、`add --query ... --category ... [--expected doc.md#heading ...] [--note ...]`、
+  `from-audit --audit-id N --category ... [--expected ...]`（`source=audit:N`）、`approve <候选id> [--reviewer ...]`
+  （追加金标 `qNNN`、金标 `version` 整数 +1、候选标 `approved`）、`reject <候选id> [--reason ...]`。
+  分类取值 `verbatim`/`paraphrase`/`cross_term`/`distractor`/`unanswerable`；无期望文档时分类必须 `unanswerable`；
+  重复查询（忽略空白/大小写）与语料中不存在的文档名会被拒绝；业务错误退出码 2。审核入库后按 §3.3 评测命令跑一次回归：
+  `python tools/eval_kb_retrieval.py --embed fake --rerank off --backends sqlite`。
+
 ## 4. 审计动作
 
 以上操作全部落审计（`GET /api/audit` 可查，动作下拉已收录）：
@@ -470,6 +498,7 @@ $env:PG_URL = "postgresql://<user>:<password>@127.0.0.1:5432/agent_poc"
 | 重建知识库索引 | 库名 | `N 份文档 / M 块 / Xms` |
 | 知识库批量导入 | 库名 | `N 份 / M bytes`（随后另记一条「重建知识库索引」） |
 | 修改包授权 | 包名 | 服务端返回文案（含是否重签） |
+| 修改文档可见范围 | `库名/文档名` | 密级或 `removed`（v0.94，文档级 ACL 增删改） |
 
 ## 5. 领域包侧的配置事实
 
@@ -645,3 +674,6 @@ Get-ChildItem kb\hr | Select-Object Name, Length, LastWriteTime
 - [ ] 另一用户 `kb_apply_join` → owner 在 `GET /api/approvals` 或 `kb_list_my_approvals` 看到待办并批准 → `/api/kb/mine` 可见该库、`/api/kb/source` 可取原文；越权用户仍 404
 - [ ] `kb_remove_member` 移除成员后，该用户 `/api/kb/source` 返回 404（即使包 RBAC 放行）；其待决审批被关闭并记「知识库审批失效」
 - [ ] 审计日志能看到 v0.86 新增动作（新建知识库含 `owner=`、知识库成员加入/移除、审批失效等）
+- [ ] 文档级密级/白名单抽测：受限文档在检索预览、包工具、`/api/kb/source` 均对未授权用户不可见（v0.94）
+- [ ] `kb_search_audit` 可按用户/时间/知识库追溯检索记录，且记录中不含正文/片段；`doc_acl.json` 不在文档列表展示
+- [ ] badcase 经 `tools/kb_badcase.py` 导入候选、审核通过后金标 `version` 递增，评测命令返回 0 且指标不劣化
