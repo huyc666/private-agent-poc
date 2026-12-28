@@ -1,0 +1,17 @@
+#!/bin/sh
+# PLAN 21.5 optional Agent evaluation release gate hook.
+if [ "$PAP_SKIP_EVAL_GATE" = "1" ]; then
+  echo "[eval-gate] SKIPPED by PAP_SKIP_EVAL_GATE" >&2
+  exit 0
+fi
+
+if [ -x ".venv/Scripts/python.exe" ]; then
+  PY=".venv/Scripts/python.exe"
+elif [ -x ".venv/bin/python" ]; then
+  PY=".venv/bin/python"
+else
+  PY="python3"
+  command -v python3 >/dev/null 2>&1 || PY="python"
+fi
+
+exec "$PY" tools/release_eval_gate.py

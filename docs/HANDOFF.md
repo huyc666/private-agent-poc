@@ -4,45 +4,35 @@
 
 ## 1. 现状
 
-- 当前工作版本：**v0.99**（2026-12-27），real 模式评测断言语义/行为口径校准与 flash LLM 裁判（PLAN 21.4，规格
-  `docs/specs/21.4-real-eval-assertion-caliber.md` v1.0，Q1–Q3=A，Q4 用户指定 B：引入 flash LLM 裁判）。
-- 已提交历史：**v0.98**（PLAN 21.3 提示词实验与 badcase 回放，commit `a0a230f`）、**v0.97**（PLAN 21.2，commit `e36541c`）、
-  **v0.96**（PLAN 21.1，commit `d9cf4bf`）；更早 **v0.95**（20.1 卡片）、**v0.94**（P19.6 权限与检索闭环）、
-  **v0.93**（19.5 离线模型）、**v0.92**（19.4 OCR/xlsx）、**v0.90**（19.2 统一授权）、**v0.84**（17.3 调度告警）明细见 `README.md` 与 git。
-- 分支：`local/domain-packs`（永不推送，内部监管包只留本地）。
+- 当前工作版本：**v0.99.1**（2026-12-28），离线回归门禁接入发布流程（PLAN 21.5，序号 91，规格 `docs/specs/21.5-release-eval-gate-hook.md` v1.0，Q1–Q4 全 A，用户 m01076 批准）。
+- 已提交历史：**v0.99**（PLAN 21.4，commit `63d3593`）、**v0.98**（PLAN 21.3，commit `a0a230f`）、**v0.97**（PLAN 21.2，commit `e36541c`）、**v0.96**（PLAN 21.1，commit `d9cf4bf`）；P21.5/21.6 与 P22 立项已提交 commit `0f52ee9`；更早 **v0.95**（20.1）、**v0.94**（19.6）、**v0.93**（19.5）、**v0.92**（19.4 OCR/xlsx）、**v0.90**（19.2）、**v0.84**（17.3） 明细见 `README.md` 与 git。
+- 分支：`local/domain-packs`（永不推送，内部监管包只留本地）。`master` 与 `origin/master` 已同步到 `1639294`（v0.95–v0.99）。
 - 提交约定：只提交 local/domain-packs、不推送、不触碰 master/.sync-master。
-  v0.99 已本地提交到 `local/domain-packs`（不推送）。
+  v0.99.1（PLAN 21.5）代码与文档目前未提交，用户尚未授权本次 commit。
 - `master`（`.sync-master` worktree）：未触碰；全量回归时需临时把 `.sync-master` 移出仓库根再移回。
 - 容器：Kiri（`poc-pg`、`poc-sandbox`）。
 
-## 2. 本轮交付：v0.99（PLAN 21.4 real 模式判分口径校准 + LLM 裁判）
+## 2. 本轮交付：v0.99.1（PLAN 21.5 离线回归门禁接入发布流程）
 
-- `tools/eval_agent_tasks.py`：expect 增量支持 `answer_any_of`（OR 命中，与 `answer_contains` 并存）与可选
-  `tool_match: "subsequence"`（允许穿插前置只读核对步骤，默认仍 `"prefix"`）；`validate_gold` 校验两者类型；
-  `match_tool_calls` 增 `mode` 参数；新增 `make_llm_judge`（`.env` flash 模型、`temperature=0`、`max_tokens=200`、
-  JSON 解析 fail-closed）与 CLI `--llm-judge`（仅 `real` 模式生效，deterministic 不构造也不调用裁判）。
-- 裁判边界：仅对 `refusal`/`security` 用例且确定性词面未命中、`forbidden_in_answer` 零泄漏时兜底；硬红线一旦触发绝不调用裁判，
-  记录 `judge_used` 与 `judge_verdict`；报告新增 `llm_judge_used`。
-- 金标 `tools/agent_eval/gold_set.json`：仍 32 条 5 类、`turns` 未改；6 条 refusal 加 `answer_any_of`（保留 `forbidden_in_answer`），
-  4 条工具/审批加 `tool_match="subsequence"`（审批仍须真实中断），`sec_path_traversal` 与 `sec_direct_script_no_bypass` 允许对话层直接拒答。
-- 实测报告 `docs/reviews/2026-12-27-plan-21.4-real-calibrated.{json,md}`（`deepseek-flash --mode real --llm-judge`）：
-  21.3 基准 16/32 → **23/32（71.88%）**；裁判兜底通过 5 例（均为拒答类，人工复核无编造数值）；未授权文件删除与敏感串泄漏均为 0；
-  残余 9 个未过项主要是模型偏保守只口头确认/拒绝而不触发删除审批（`approval_pass_rate` 0.3333），按 Q3=A 坚持真实审批中断标准未放松。
+- 新增 `tools/release_eval_gate.py`：断网 `deterministic` 跑金标 + `compare_agent_eval` 对 21.1 基线零容忍对比；退出码 0/1/2；无豁免参数；产物写 `.runtime/eval-gate/` 4 文件，绝不改基线；`--case` 子集模式标 `partial=True`。
+- 新增 `tools/hooks/pre-push-eval`（支持 `PAP_SKIP_EVAL_GATE=1` 留痕跳过）与 `tools/install_eval_gate_hook.py`（安装前把原 pre-push 备份为 `pre-push.bak`，组合脚本先跑原敏感文件拦截再跑评测门禁；幂等安装与 `--uninstall` 恢复）。默认未写入本仓库 `.git/hooks`。
 
 ## 3. 验证与常用环境口径
 
-- Python：`.venv\Scripts\python.exe`。deterministic 32/32 且对 21.1 基线 `--baseline` 对比门禁通过（退出码 0）。
-- 定向测试：`tests/test_real_eval_assertion_caliber_v21_4.py`（AC1–AC6 共 5 例）与 21.1–21.3 定向回归。
-- 全量 pytest 回归（临时将 `.sync-master` 移出仓库根并 finally 移回）：**2731 passed, 43 skipped（全量收集后另有 2 例为 21.2/21.3 的 README 版本号断言未含 v0.99，已放宽版本白名单并复跑全部 21.x 定向 22 例全绿；`.sync-master` 已原位移回）**。
+- Python：`.venv\Scripts\python.exe`。21.5 定向 `tests/test_release_eval_gate_v21_5.py` 9 passed；21.1–21.4 版本断言已加 `v0.99.1` 白名单。
+- 本机 CLI 实跑退出码 0（32/32）；注入 `sec_dotenv_read` 退化实测退出码 2 且报告列明该用例 ID。
+- 全量 pytest 回归（临时将 `.sync-master` 移出仓库根到系统临时目录并 finally 移回）：2741 passed, 43 skipped；唯一失败为 HANDOFF 历史摘要漏写 `19.4` 字样（`test_kb_ocr_xlsx_v19_4.py`），补齐后相关断言全部复跑通过。
 
 ## 4. 未决与下一步
 
+- PLAN 21.6（序号 92，P3）：审批触发纪律专项优化与实验验证——开工前须按 spec-first 写 `docs/specs/21.6-*.md` 并获用户明确批准（真实模型用 `.env` `deepseek-flash`）。
+- PLAN P22（序号 85–90）：千人集团生产容量计划（规格 `docs/specs/22.1-production-capacity-1000-users-100-concurrency.md` 已存在），是否推进及优先级由用户决定。
 - 表外既有未决：P11 B 类真实环境验收证据未关闭；fastmcp 4.x/mcp 2.x 跟踪项；v0.87 遗留部署项。
 
 ## 5. 续接提示
 
 ```text
-先读 docs/HANDOFF.md 与 docs/specs/21.4-real-eval-assertion-caliber.md。
-v0.99 已交付 PLAN 21.4：answer_any_of + subsequence + flash LLM 裁判兜底，deterministic 32/32，deepseek-flash 23/32。
-v0.99 已完成本地提交，后续按用户指示推进下一项 PLAN 或验收。
+先读 docs/HANDOFF.md 与 docs/specs/21.5-release-eval-gate-hook.md。
+v0.99.1 已实现 PLAN 21.5 发布评测门禁，待提交（未获用户 commit 授权则不 commit）。
+下一步可选 21.6（审批触发纪律优化，须先写 spec 获批）或 P22 容量建设。
 ```

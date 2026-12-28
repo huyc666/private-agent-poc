@@ -188,7 +188,7 @@ def test_ac6_docs_plan_readme_handoff():
     plan = (ROOT / "docs" / "PLAN.md").read_text(encoding="utf-8")
     assert "21.2" in plan and "21.2 ✅" in plan
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "**版本：v0.97**" in readme or "**版本：v0.98**" in readme or "**版本：v0.99**" in readme
+    assert "**版本：v0.97**" in readme or "**版本：v0.98**" in readme or "**版本：v0.99**" in readme or "**版本：v0.99.1**" in readme
     handoff = (ROOT / "docs" / "HANDOFF.md").read_text(encoding="utf-8")
     assert "只提交 local/domain-packs、不推送、不触碰 master/.sync-master" in handoff
     for ver in ("v0.84", "v0.90", "v0.92", "v0.93", "v0.94", "v0.95"):
