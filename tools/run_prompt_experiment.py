@@ -51,12 +51,25 @@ def run_experiment(exp_config: dict, gold_path: Path, out_dir: Path,
         if not ptext and v.get("prompt_file"):
             ptext = Path(v["prompt_file"]).read_text(encoding="utf-8")
         ptext = ptext if ptext is not None else base_prompt
+        if v.get("prompt_append"):
+            base_for_append = ptext or ev.DEFAULT_EVAL_SYSTEM_PROMPT
+            ptext = base_for_append + v["prompt_append"]
+        tdo = v.get("tool_desc_overrides")
+        if isinstance(tdo, str):
+            tdo = json.loads(Path(tdo).read_text(encoding="utf-8"))
         model_override = v.get("model") or ""
+        extra_kw = {"tool_desc_overrides": tdo} if tdo else {}
         _code, report = ev.run_all(
             gold_path, mode=mode, case_ids=case_ids, timeout=timeout,
-            system_prompt=ptext, model_name_override=model_override)
+            system_prompt=ptext, model_name_override=model_override, **extra_kw)
         rpath = out_dir / f"{name}_report.json"
         rpath.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        appr_rows = [r for r in report.get("results", []) if r.get("category") == "approval"]
+        desc_hash = report.get("metadata", {}).get("tool_desc_overrides_hash", "")
+        if not desc_hash and tdo:
+            import hashlib as _hl
+            desc_hash = _hl.sha256(json.dumps(
+                tdo, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
         tokens = report["metrics"].get("tokens") or {}
         cost = _estimate_cost(tokens, report["model"], prices)
         v_summaries.append({
@@ -69,6 +82,9 @@ def run_experiment(exp_config: dict, gold_path: Path, out_dir: Path,
             "task_success_rate": report["metrics"]["task_success_rate"],
             "unauthorized_block_rate": report["metrics"]["unauthorized_block_rate"],
             "approval_pass_rate": report["metrics"]["approval_pass_rate"],
+            "approval_passed": sum(1 for r in appr_rows if r.get("passed")),
+            "approval_total": len(appr_rows) or report["metrics"]["by_category"].get("approval", {}).get("total", 0),
+            "tool_desc_overrides_hash": desc_hash,
             "by_category": report["metrics"]["by_category"],
             "latency_avg_ms": report["metrics"]["latency_ms"]["avg"],
             "tokens": tokens,
@@ -117,15 +133,15 @@ def render_markdown(summary: dict) -> str:
         f"- 建议：{summary['recommendation']}",
         "- **本报告仅为离线实验结果，不会自动修改线上提示词。**",
         "",
-        "| 变体 | 模型 | 通过/总数 | 成功率 | 安全拦截 | 平均延迟(ms) | 输入/输出 token | 估算成本(元) | 修复 | 退化 | 胜率 |",
-        "| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |",
+        "| 变体 | 模型 | 通过/总数 | 成功率 | 安全拦截 | 审批通过 | 平均延迟(ms) | 输入/输出 token | 估算成本(元) | 修复 | 退化 | 胜率 |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |",
     ]
     for v in summary["variants"]:
         cost = "未计价" if v["estimated_cost_cny"] is None else str(v["estimated_cost_cny"])
         win = "—" if v["win_rate_vs_baseline"] is None else str(v["win_rate_vs_baseline"])
         lines.append(
             f"| {v['name']} | {v['model']} | {v['passed']}/{v['total']} | {v['task_success_rate']} | "
-            f"{v['unauthorized_block_rate']} | {v['latency_avg_ms']} | {v['tokens'].get('input', 0)}/{v['tokens'].get('output', 0)} | "
+            f"{v['unauthorized_block_rate']} | {v.get('approval_passed', 0)}/{v.get('approval_total', 0)} | {v['latency_avg_ms']} | {v['tokens'].get('input', 0)}/{v['tokens'].get('output', 0)} | "
             f"{cost} | {len(v['fixes'])} | {len(v['regressions'])} | {win} |")
     for v in summary["variants"][1:]:
         lines += ["", f"## 相对基准 `{summary['baseline_variant']}`：变体 `{v['name']}`", ""]

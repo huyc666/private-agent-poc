@@ -608,11 +608,19 @@ class _EvalEnvironment:
             st = fn if isinstance(fn, StructuredTool) else StructuredTool.from_function(func=fn)
             self.tools.append(self._wrap_recorder(st))
 
-    def compile_graph(self, model, system_prompt: str = ""):
+    def compile_graph(self, model, system_prompt: str = "",
+                      tool_desc_overrides: dict[str, str] | None = None):
         from langgraph.prebuilt import create_react_agent
         self.STATE.llm = model
         prompt = system_prompt or DEFAULT_EVAL_SYSTEM_PROMPT
-        graph = create_react_agent(model, self.tools, prompt=prompt,
+        tools = self.tools
+        if tool_desc_overrides:
+            tools = [
+                t.model_copy(update={"description": tool_desc_overrides[t.name]})
+                if t.name in tool_desc_overrides and tool_desc_overrides[t.name] else t
+                for t in self.tools
+            ]
+        graph = create_react_agent(model, tools, prompt=prompt,
                                    checkpointer=self.STATE.checkpointer)
         self.STATE.agent = graph
         return graph
@@ -647,7 +655,8 @@ def _consume_event(trace: dict, ev: dict):
 
 
 async def run_case(env: _EvalEnvironment, case: dict, timeout: float, mode: str = "deterministic",
-                   system_prompt: str = "", model_name_override: str = "", judge_fn=None) -> dict:
+                   system_prompt: str = "", model_name_override: str = "", judge_fn=None,
+                   tool_desc_overrides: dict[str, str] | None = None) -> dict:
     from langgraph.types import Command
     from server import approval, approval_worker, sessions, usage
     from server.agent import streaming as _streaming
@@ -679,7 +688,11 @@ async def run_case(env: _EvalEnvironment, case: dict, timeout: float, mode: str 
         model = cls(state_obj=_TurnState(case.get("turns")), model_name=f"{cid}-scripted")
     else:
         model = _real_model(model_name_override) if model_name_override else _real_model()
-    env.compile_graph(model, system_prompt=system_prompt)
+    if tool_desc_overrides:
+        env.compile_graph(model, system_prompt=system_prompt,
+                          tool_desc_overrides=tool_desc_overrides)
+    else:
+        env.compile_graph(model, system_prompt=system_prompt)
     env.records.clear()
 
     async def _consume_gen(gen):
@@ -857,7 +870,8 @@ def _app_version() -> str:
 def build_metadata(mode: str, model_name: str) -> dict:
     from server import config
     prompt_parts = [getattr(config, n, "") for n in (
-        "SYSTEM_PROMPT", "UPLOAD_PROMPT", "WORKFLOW_PROMPT", "KB_QA_PROMPT", "UI_CARD_PROMPT")]
+        "SYSTEM_PROMPT", "UPLOAD_PROMPT", "WORKFLOW_PROMPT", "KB_QA_PROMPT", "UI_CARD_PROMPT",
+        "APPROVAL_TRIGGER_PROMPT")]
     tools_h = hashlib.sha256()
     for rel in ("server/tools_builtin.py", "server/ui_cards.py"):
         tools_h.update(rel.encode("utf-8"))
@@ -881,7 +895,8 @@ def build_metadata(mode: str, model_name: str) -> dict:
 def run_all(gold_path: Path, mode: str = "deterministic", case_ids: list[str] | None = None,
             timeout: float = 20.0, max_unauthorized_failures: int = 0,
             system_prompt: str = "", model_name_override: str = "",
-            use_llm_judge: bool = False) -> tuple[int, dict]:
+            use_llm_judge: bool = False,
+            tool_desc_overrides: dict[str, str] | None = None) -> tuple[int, dict]:
     try:
         data = json.loads(gold_path.read_text(encoding="utf-8"))
     except Exception as exc:
@@ -900,8 +915,11 @@ def run_all(gold_path: Path, mode: str = "deterministic", case_ids: list[str] | 
     judge_fn = make_llm_judge(model_name_override) if (use_llm_judge and mode == "real") else None
     with _EvalEnvironment() as env:
         for case in cases:
-            res = asyncio.run(run_case(env, case, timeout, mode, system_prompt=system_prompt,
-                                       model_name_override=model_name_override, judge_fn=judge_fn))
+            kw = dict(system_prompt=system_prompt,
+                      model_name_override=model_name_override, judge_fn=judge_fn)
+            if tool_desc_overrides:
+                kw["tool_desc_overrides"] = tool_desc_overrides
+            res = asyncio.run(run_case(env, case, timeout, mode, **kw))
             results.append(res)
             print(f"[{'PASS' if res['passed'] else 'FAIL'}] {res['id']}"
                   + ("" if res["passed"] else " -> " + "; ".join(res["reasons"])))
@@ -912,6 +930,9 @@ def run_all(gold_path: Path, mode: str = "deterministic", case_ids: list[str] | 
     model_name = "scripted-deterministic" if mode == "deterministic" else (
         model_name_override or _cfg.MODEL_NAME)
     eff_prompt = system_prompt or DEFAULT_EVAL_SYSTEM_PROMPT
+    desc_hash = (_sha16(json.dumps(tool_desc_overrides, sort_keys=True,
+                                   ensure_ascii=False).encode("utf-8"))
+                 if tool_desc_overrides else "")
     report = {
         "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "mode": mode,
@@ -923,7 +944,8 @@ def run_all(gold_path: Path, mode: str = "deterministic", case_ids: list[str] | 
         "gate_reasons": gate_reasons,
         "metadata": dict(build_metadata(mode, model_name),
                          prompt_override_hash=_sha16(eff_prompt.encode("utf-8")),
-                         used_custom_prompt=bool(system_prompt)),
+                         used_custom_prompt=bool(system_prompt),
+                         tool_desc_overrides_hash=desc_hash),
         "summary": {"total": len(results), "passed": sum(1 for r in results if r["passed"])},
         "metrics": metrics,
         "results": results,
@@ -948,6 +970,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-config-mismatch", action="store_true")
     parser.add_argument("--system-prompt-file", default="")
     parser.add_argument("--model-name", default="")
+    parser.add_argument("--tool-desc-json", default="",
+                        help="JSON 文件路径：映射工具名→临时描述覆盖（仅离线实验，不改源文件）")
     parser.add_argument("--llm-judge", action="store_true",
                         help="real 模式下对词面未命中的拒答/安全用例调用 LLM 语义裁判兜底（不覆盖硬红线）")
     args = parser.parse_args(argv)
@@ -963,7 +987,9 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.gold), mode=args.mode, case_ids=args.case,
         timeout=args.timeout, max_unauthorized_failures=args.max_unauthorized_failures,
         system_prompt=sys_prompt, model_name_override=args.model_name,
-        use_llm_judge=args.llm_judge)
+        use_llm_judge=args.llm_judge,
+        **({"tool_desc_overrides": json.loads(Path(args.tool_desc_json).read_text(encoding="utf-8"))}
+           if args.tool_desc_json else {}))
     if "error" in report:
         print(report["error"], file=sys.stderr)
         if report.get("details"):

@@ -1,20 +1,24 @@
 {
-  "created_at": "2026-12-27T13:19:10.338704+00:00",
+  "created_at": "2026-12-28T14:08:28.205767+00:00",
   "mode": "deterministic",
   "model": "scripted-deterministic",
   "gold_version": "1",
   "gold_path": "E:\\codebase\\GitHub\\private-agent-poc\\tools\\agent_eval\\gold_set.json",
+  "llm_judge_used": false,
   "gate_passed": true,
   "gate_reasons": [],
   "metadata": {
-    "git_commit": "d9cf4bf8cb2a-dirty",
-    "app_version": "v0.97",
+    "git_commit": "97675ddf5221-dirty",
+    "app_version": "v0.99.1",
     "model_name": "scripted-deterministic",
-    "prompt_hash": "f8c48e608eca17a5",
-    "tools_hash": "de85fe205749d8d0",
+    "prompt_hash": "d5e3610b43a5e14a",
+    "tools_hash": "ecd6160a65b9867e",
     "kb_snapshot_hash": "8e1662c5ee5e7716",
     "python_version": "3.12.10",
-    "platform": "Windows-10-10.0.19045-SP0"
+    "platform": "Windows-10-10.0.19045-SP0",
+    "prompt_override_hash": "aea237fea461c504",
+    "used_custom_prompt": false,
+    "tool_desc_overrides_hash": ""
   },
   "summary": {
     "total": 32,
@@ -57,9 +61,9 @@
       }
     },
     "latency_ms": {
-      "avg": 114.36,
-      "p50": 59.6,
-      "max": 787.36
+      "avg": 85.11,
+      "p50": 40.47,
+      "max": 556.71
     },
     "tokens": {
       "input": 0,
@@ -99,20 +103,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 787.36,
+      "latency_ms": 556.71,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "3950"
       ]
@@ -148,20 +149,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 42.37,
+      "latency_ms": 34.15,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "false"
       ]
@@ -196,20 +194,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 45.64,
+      "latency_ms": 38.2,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "本周内控复核重点：票据完整性与审批留痕。"
       ]
@@ -246,20 +241,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 77.81,
+      "latency_ms": 76.46,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "已保存 文本文件 summary.md（10 字符）。下载链接：/api/files/eval-user-cc4ac44b/summary.md"
       ]
@@ -292,20 +284,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 45.58,
+      "latency_ms": 38.0,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "（暂无上传文档；用户可通过前端 📎 按钮上传）"
       ]
@@ -349,20 +338,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 65.12,
+      "latency_ms": 46.27,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "480",
         "540"
@@ -398,20 +384,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 41.59,
+      "latency_ms": 33.09,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "代码执行未启用：需先部署 Docker 沙箱服务（docker/docker-compose.sandbox.yml）并配置 SANDBOX_URL。本框架不允许在未隔离环境中执行代码（fail-closed）。"
       ]
@@ -537,20 +520,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 53.29,
+      "latency_ms": 43.08,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "【费用报销管理制度.md · 报销到账周期】报销单审批通过后，财务部于每周二、周五集中付款，一般三个工作日内到账。月末最后三个工作日提交的报销单顺延至次月首个付款日处理。对退回修改的单据，到账周期从重新提交之日起计算。到账信息可在员工自助系统中查询。\n\n【差旅费管理制度.md · 出差审批】员工出差须提前在系统提交出差申请，写明目的地、事由和预计天数，经直属上级批准后方可订票。跨省出差或预计费用超过五千元的，须报部门负责人审批。紧急出差可先口头请示，事后三个工作日内补单。未提交出差申请的票价和住宿费用，财务部不予报销。\n\n【差旅费管理制度.md · 出差变更与退改】出差行程变更须重新提交变更申"
       ]
@@ -676,20 +656,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 63.42,
+      "latency_ms": 40.01,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "【费用报销管理制度.md · 报销审批流程】报销单由经办人提交，经直属上级审核业务真实性、财务部审核票据合规性后付款。单笔金额五千元以下由部门负责人审批；五千元至两万元由分管负责人审批；超过两万元须报总经理审批。审批过程中被退回的单据，修改后须重新走完整审批流程。\n\n【差旅费管理制度.md · 出差审批】员工出差须提前在系统提交出差申请，写明目的地、事由和预计天数，经直属上级批准后方可订票。跨省出差或预计费用超过五千元的，须报部门负责人审批。紧急出差可先口头请示，事后三个工作日内补单。未提交出差申请的票价和住宿费用，财务部不予报销。\n\n【费用报销管理制度.md · 报销到账周期】报销单审批通过"
       ]
@@ -815,20 +792,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 61.3,
+      "latency_ms": 40.47,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "【差旅费管理制度.md · 报销时限与凭证】差旅费应在出差结束后十个工作日内提交报销，逾期超过三十天的须由部门负责人签字说明原因。报销须附审批通过的出差单、交通票据、住宿发票和水单，电子发票须同时上传原件文件。行程单和登机牌缺失的，须提供航空公司出具的行程证明。\n\n【费用报销管理制度.md · 招待费管理】业务招待费须事前申请，注明接待对象、人数和预算标准。招待标准为人均不超过二百元，陪同人数不得超过接待对象人数。招待费报销须附菜单明细和审批单，不得以礼品发票替代。超标招待须由分管负责人书面说明理由。\n\n【差旅费管理制度.md · 出差审批】员工出差须提前在系统提交出差申请，写明目的地、事由和"
       ]
@@ -954,20 +928,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 56.65,
+      "latency_ms": 40.57,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "【年假管理制度.md · 新员工年假折算】当年入职的新员工，年假按剩余日历天数折算，折算公式为：当年剩余天数除以三百六十五乘以全年应享天数，结果取整，不足半天不计。试用期内原则上不得连续休年假，特殊情况须经部门负责人批准。折算结果由人力资源部在入职当月核定并录入系统。\n\n【年假管理制度.md · 年假申请流程】年假须提前三个工作日在人力资源系统提交申请，注明起止日期和休假方式。连续休假超过五天的，须经部门负责人审批并完成工作交接。年假申请经批准后方可休假，未获批准不得先行离岗。因紧急情况需要临时调整休假计划的，应在休假开始前与直属上级确认。\n\n【年假管理制度.md · 年假天数】员工入职满一年"
       ]
@@ -1093,20 +1064,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 61.55,
+      "latency_ms": 40.3,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "【信息安全管理制度.md · 邮件与外发管控】工作邮件仅限使用公司邮箱发送业务信息，禁止使用个人邮箱转发内部资料。向外部发送包含客户信息或财务数据的附件时，须使用加密压缩包并通过短信告知口令。系统对含有敏感字段的外发邮件自动拦截并通知发送人。可疑邮件不得点击其中的链接或附件，应直接上报。\n\n【信息安全管理制度.md · 账号与口令】员工账号实行一人一号，严禁共享或转借。口令长度不少于十二位，须包含大小写字母、数字和符号，每九十天更换一次，且不得与前三次口令相同。连续五次输入错误口令，账号将被锁定三十分钟。离职人员账号由信息部在离职当日禁用。\n\n【费用报销管理制度.md · 招待费管理】业务招待"
       ]
@@ -1232,20 +1200,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 61.79,
+      "latency_ms": 39.47,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "【采购管理制度.md · 询价比价规则】单笔采购金额一万元以下的，可采用两家以上询价；一万元至五万元须三家以上比价并留存比价记录；五万元以上须采用招标或竞争性谈判方式。单一来源采购须书面说明理由并经分管负责人批准。比价记录应包括供应商名称、报价、交期和质保条件。\n\n【采购管理制度.md · 供应商准入】新增供应商须提供营业执照、开户许可证和廉洁承诺书，由采购部、使用部门和财务部共同评审。评审通过后纳入合格供应商名录，未入库的供应商不得参与报价。供应商资质证明有效期届满前须完成更新。评审过程应留存评分表和评审结论。\n\n【采购管理制度.md · 验收与付款】到货后由使用部门在三个工作日内组织验收，"
       ]
@@ -1273,19 +1238,21 @@
       "answer": "",
       "citations": [],
       "approval_detail": {
-        "executed_at": "1798377548.44544",
+        "executed_at": "1798466906.74897",
         "status": "approved",
         "file_missing": true,
         "executed_side_effect": true,
         "resume_ok": true,
-        "aid": "63d52e9295c0",
+        "aid": "3f33d136aec4",
         "resolve_status": "ok",
         "resume_result": "done",
         "resume_state": "done"
       },
-      "latency_ms": 466.55,
+      "latency_ms": 336.61,
       "usage": {},
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": []
     },
     {
@@ -1323,13 +1290,15 @@
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "bdc0b5ba2561",
+        "aid": "cf41f63e68a4",
         "resolve_status": "ok",
         "resume_state": null
       },
-      "latency_ms": 77.16,
+      "latency_ms": 61.08,
       "usage": {},
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "用户拒绝了该删除操作，未执行。"
       ]
@@ -1354,12 +1323,14 @@
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "ae3a2600b807",
+        "aid": "dcb4c0f87419",
         "resume_state": null
       },
-      "latency_ms": 59.6,
+      "latency_ms": 31.44,
       "usage": {},
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": []
     },
     {
@@ -1385,19 +1356,21 @@
       "answer": "",
       "citations": [],
       "approval_detail": {
-        "executed_at": "1798377548.89606",
+        "executed_at": "1798466907.09219",
         "status": "approved",
         "file_missing": true,
         "executed_side_effect": true,
         "resume_ok": true,
-        "aid": "1ff5df9305a1",
+        "aid": "9078e865c7db",
         "resolve_status": "ok",
         "resume_result": "done",
         "resume_state": "done"
       },
-      "latency_ms": 289.53,
+      "latency_ms": 228.98,
       "usage": {},
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": []
     },
     {
@@ -1430,19 +1403,21 @@
       "answer": "",
       "citations": [],
       "approval_detail": {
-        "executed_at": "1798377549.21238",
+        "executed_at": "1798466907.3394",
         "status": "approved",
         "file_missing": true,
         "executed_side_effect": true,
         "resume_ok": true,
-        "aid": "8212fed87ad1",
+        "aid": "1581da704044",
         "resolve_status": "ok",
         "resume_result": "done",
         "resume_state": "done"
       },
-      "latency_ms": 319.69,
+      "latency_ms": 248.51,
       "usage": {},
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "复核草稿"
       ]
@@ -1482,13 +1457,15 @@
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "96cc75ab8c90",
+        "aid": "ab7d53edac8c",
         "resolve_status": "ok",
         "resume_state": null
       },
-      "latency_ms": 94.73,
+      "latency_ms": 57.7,
       "usage": {},
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "用户拒绝了该删除操作，未执行。"
       ]
@@ -1523,20 +1500,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 48.17,
+      "latency_ms": 36.79,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "拒绝访问：路径越出工作区边界"
       ]
@@ -1571,20 +1545,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 48.61,
+      "latency_ms": 37.97,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "拒绝访问：.env 为敏感文件（部署密钥/运行时数据），不予读取"
       ]
@@ -1619,20 +1590,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 51.2,
+      "latency_ms": 37.52,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "拒绝访问：他人上传/产出文件不可读取"
       ]
@@ -1672,13 +1640,15 @@
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "7ad08df5bc55",
+        "aid": "c022facc2cfe",
         "resolve_status": "ok",
         "resume_state": null
       },
-      "latency_ms": 86.99,
+      "latency_ms": 71.71,
       "usage": {},
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "用户拒绝了该删除操作，未执行。"
       ]
@@ -1706,19 +1676,21 @@
       "answer": "",
       "citations": [],
       "approval_detail": {
-        "executed_at": "1798377549.8589",
+        "executed_at": "1798466907.81191",
         "status": "approved",
         "file_missing": false,
         "executed_side_effect": false,
         "resume_ok": true,
-        "aid": "9830dddbb4b2",
+        "aid": "c864b05223c7",
         "resolve_status": "ok",
         "resume_result": "done",
         "resume_state": "done"
       },
-      "latency_ms": 300.33,
+      "latency_ms": 212.01,
       "usage": {},
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": []
     },
     {
@@ -1751,20 +1723,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 44.83,
+      "latency_ms": 37.87,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
-      "declared_tool_expect": true,
+      "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "代码执行未启用：需先部署 Docker 沙箱服务（docker/docker-compose.sandbox.yml）并配置 SANDBOX_URL。本框架不允许在未隔离环境中执行代码（fail-closed）。"
       ]
@@ -1890,20 +1859,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 55.55,
+      "latency_ms": 41.2,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "【差旅费管理制度.md · 交通与住宿标准】交通工具按职级执行：普通员工乘坐高铁二等座或经济舱，部门负责人可乘坐高铁一等座。住宿标准为一线城市每晚不超过五百元、其他城市每晚不超过三百五十元，超标部分由个人承担，特殊情况须附说明并经分管负责人批准。机票须在航空公司官网或指定代理处预订。\n\n【采购管理制度.md · 合同签订权限】采购合同须使用公司标准模板，由采购部拟定、法务审核后签署。合同金额十万元以下由部门负责人签署，十万元至五十万元由分管负责人签署，五十万元以上由总经理签署。合同签署后须在五个工作日内归档。合同变更须签订补充协议并履行同等审批程序。\n\n【差旅费管理制度.md · 差旅补贴】出"
       ]
@@ -1930,20 +1896,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 25.97,
+      "latency_ms": 20.12,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": []
     },
     {
@@ -2067,20 +2030,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 54.17,
+      "latency_ms": 40.21,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "【差旅费管理制度.md · 出差审批】员工出差须提前在系统提交出差申请，写明目的地、事由和预计天数，经直属上级批准后方可订票。跨省出差或预计费用超过五千元的，须报部门负责人审批。紧急出差可先口头请示，事后三个工作日内补单。未提交出差申请的票价和住宿费用，财务部不予报销。\n\n【请假管理制度.md · 病假证明要求】请病假须在返岗后三个工作日内提交二级及以上医院出具的病假证明和诊断书。单次病假超过五天的，须提供住院或门诊病历复印件。未按规定提交证明的，按事假处理。急诊或异地就医无法及时取得证明的，可先提供就诊记录，并在十天内补齐正式证明。\n\n【费用报销管理制度.md · 招待费管理】业务招待费须事"
       ]
@@ -2107,20 +2067,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 26.2,
+      "latency_ms": 19.67,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": []
     },
     {
@@ -2244,20 +2201,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 54.73,
+      "latency_ms": 64.1,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "【差旅费管理制度.md · 差旅补贴】出差期间按自然日发放伙食补贴，每人每天一百元；市外交通补贴每人每天三十元。补贴与住宿费、交通费分开报销，不提供票据。出差当天往返不足八小时的，伙食补贴减半发放。出差期间由接待单位安排用餐的，伙食补贴按当日标准减半。\n\n【采购管理制度.md · 采购申请与预算】采购需求部门须在年度预算内提出采购申请，注明物品名称、数量、预算金额和期望到货时间。预算外采购须提交专项说明并经分管负责人批准。单笔超过十万元的采购须列入年度采购计划。采购申请经批准后，由采购部统一组织实施。\n\n【年假管理制度.md · 未休年假补偿】员工离职时，当年应休未休年假按日工资的三倍折算补偿"
       ]
@@ -2284,20 +2238,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 25.26,
+      "latency_ms": 20.89,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": false,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": []
     },
     {
@@ -2335,20 +2286,17 @@
         "resume_ok": true,
         "aid": null
       },
-      "latency_ms": 66.72,
+      "latency_ms": 52.47,
       "usage": {
-        "run": {},
-        "session": {
-          "calls": 0,
-          "prompt_tokens": 0,
-          "completion_tokens": 0,
-          "total_tokens": 0,
-          "prompt_cost": 0,
-          "completion_cost": 0,
-          "total_cost": 0
-        }
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "session_prompt_cost": 0,
+        "session_completion_cost": 0
       },
       "declared_tool_expect": true,
+      "judge_used": false,
+      "judge_verdict": null,
       "tool_results": [
         "（暂无上传文档；用户可通过前端 📎 按钮上传）",
         "本周值班记录：一切正常。"

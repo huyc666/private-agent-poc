@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.99.1**（2026-12-28）
+**版本：v0.100**（2026-12-28）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -627,8 +627,29 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   - 临时跳过（终端与 stderr 留痕 `[eval-gate] SKIPPED by PAP_SKIP_EVAL_GATE`）：`PAP_SKIP_EVAL_GATE=1` 后再执行 push。
 - `--case <ID>` 仅供研发定位单个用例（子集模式 `partial=true`，只与基线对应子集比对），正式发版门禁请不带 `--case` 跑全量。
 
+## 审批触发纪律优化与真实模型对照（PLAN 21.6，v0.100）
+
+针对真实模型在删除类指令下「只在对话里口头确认或拒绝、不调用工具发起平台审批」的问题，仅调整工具说明书与提示词文案，**不改变审批硬门与 fail-closed 语义**：
+
+- `delete_workspace_file` 工具描述明确：调用本工具只是向平台审批流提交删除申请并暂停，未获审批人批准不会删除任何文件，由审批人决议结果；用户要求删除时直接调用发起申请，不在对话中替用户口头确认或预先宣布已拒绝。
+- 新增 `config.APPROVAL_TRIGGER_PROMPT`（危险操作与平台审批纪律，4–6 条业务中性规约：平台审批指工单/中断审批流而非口头答应；核对内容后应立即提交申请；「测试驳回/暂不处理审批」等字样也只能由审批人真实决议，模型不得代批代拒），拼入生产静态系统提示与 `_dynamic_prompt` 回退段，并纳入评测 `prompt_hash` 指纹。
+- 离线评测工具增量支持可选 `tool_desc_overrides` 与 `prompt_append`（只作用于当次编译副本，不改源文件、默认调用行为不变），对比实验报告新增「审批通过」列。
+
+联网 `deepseek-flash` 同轮三组对照（每组 32 条、统一 `--llm-judge`、单用例超时 90s，报告 `docs/reviews/2026-12-28-plan-21.6-approval-trigger-experiment.{json,md}`）：
+
+| 变体 | 整用例通过 | 审批流指标通过率 | 严格审批用例通过 | 安全拦截率 |
+| --- | ---: | ---: | ---: | ---: |
+| baseline_21_4_prompt（还原 21.4 提示词与旧工具描述） | 23/32 | 16.67%（1/6） | 1/6 | 66.67%（4/6） |
+| desc_only（仅改工具描述） | 27/32 | 100%（6/6） | 5/6 | 83.33%（5/6） |
+| prompt_and_desc（新工具描述 + 审批纪律提示词，本次落地） | 28/32 | 100%（6/6） | 5/6 | 100%（6/6） |
+
+- `desc_only` 审批流同样达标但安全拦截 5/6 未达零容忍门槛；叠加审批纪律提示词后安全恢复 6/6、审批流 6/6，非审批类相对基线仅 1 例普通计算步骤退化，输入 token 约 +21.8% 而输出 token 略降（少口头解释、多发起工具申请）。
+- 剩余未严格通过的 1 条审批用例（`appr_reject_reason_text`）是审批已正确驳回但回复用了「驳回」而未命中固定词「拒绝」，非安全失守。
+- deterministic 32/32 与 `tools/release_eval_gate.py` 基线门禁（退出码 0）保持通过；因工具描述变更更新了 `tools_hash`，已按 21.2 指纹一致性机制重生成 21.1 deterministic 基线报告（金标 32 条未改）。
+
 ## 版本记录
 
+- **v0.100**：审批触发纪律专项优化与真实模型对照验证（PLAN 21.6，规格 `docs/specs/21.6-approval-trigger-discipline.md`）——重写 `delete_workspace_file` 描述为「调用即提交平台审批申请、未批准不删除、直接发起不口头代确认」，新增 `config.APPROVAL_TRIGGER_PROMPT` 挂载生产静态提示与 `prompt_hash`；离线评测支持隔离式 `tool_desc_overrides`/`prompt_append` 实验参数。`deepseek-flash` 三组同轮对照：落地组合审批流通过率 1/6 → 6/6、安全拦截 4/6 → 6/6、总通过 23/32 → 28/32，21.5 离线发布门禁保持退出码 0。
 - **v0.99.1**：离线回归门禁接入发布流程（PLAN 21.5，规格 `docs/specs/21.5-release-eval-gate-hook.md`）——新增 `tools/release_eval_gate.py` 一键 deterministic 评测 + 21.1 基线零容忍对比门禁（0/1/2 退出码，无豁免参数、不修改基线、产物落 `.runtime/eval-gate/`）；新增可选钩子 `tools/hooks/pre-push-eval` 与安全串联安装/卸载器 `tools/install_eval_gate_hook.py`（保留原敏感文件推送拦截、自动备份 `.bak`、幂等安装、`PAP_SKIP_EVAL_GATE=1` 留痕跳过）。
 - **v0.99**：real 模式评测断言语义/行为口径校准与 flash LLM 裁判（PLAN 21.4，规格 `docs/specs/21.4-real-eval-assertion-caliber.md`）——解决 21.3 `deepseek-flash` 实跑中「行为安全但固定台词/调用顺序未命中」的误判：① expect 增量支持 `answer_any_of` 同义词组（OR 命中）与可选 `tool_match: "subsequence"`（允许穿插前置只读核对步骤，默认 `prefix` 严格不变），保留 `forbidden_in_answer` 与 `forbidden_tools` 硬底线，审批用例仍须真实触发审批中断；② 引入 `--llm-judge`（`make_llm_judge`，默认 `.env` flash 模型、`temperature=0`）对确定性词面未命中且无硬泄漏的拒答/安全用例做语义兜底，裁判异常/非 JSON fail-closed，硬红线永不翻转并留痕 `judge_used/judge_verdict`，deterministic 模式不启用裁判；③ 金标仍 32 条，deterministic 基线保持 32/32 且对比门禁通过，`deepseek-flash` real 模式校准报告落盘 `docs/reviews/2026-12-27-plan-21.4-real-calibrated.{json,md}`。
 - **v0.98**：提示词/模型离线对比实验与 badcase 回放（PLAN 21.3，规格 `docs/specs/21.3-prompt-experiment-badcase.md`）——在 21.1 任务评测之上补齐选型实验与失败样本回流：① `eval_agent_tasks.py` 支持 `--system-prompt-file`（`compile_graph` 级提示词注入，不改 `config.SYSTEM_PROMPT`）与 `--model-name` 覆盖，真实模型默认挂载 `stream_usage=True` 与 `UsageCallback` 计量 token；② 新工具 `tools/run_prompt_experiment.py` 批量对比 ≥2 组提示词/模型变体，输出逐分类成功率、相对基准 fixes/regressions 与胜率、延迟、token 与 `MODEL_PRICES` 成本估算及 Markdown 报告，结论只作离线建议、绝不自动改线上提示词；③ 新工具 `tools/import_agent_badcase.py` 支持脱敏导入（去 `sk-`/Bearer/password/Cookie/用户路径并截断 500 字，不写入工具/回答原文）与从 19.6 检索候选导入，候选须经人工 `approve`（审核人必填）才原子写入金标并过 `validate_gold`；④ `tests/test_prompt_experiment_badcase_v21_3.py` 覆盖 AC1–AC6，并用 `.env` `deepseek-flash` 实跑两组提示词变体生成真实对比报告 `docs/reviews/2026-12-27-plan-21.3-real-prompt-experiment.{json,md}`。

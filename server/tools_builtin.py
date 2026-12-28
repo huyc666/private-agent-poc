@@ -375,7 +375,7 @@ def do_delete(path: str) -> str:
 
 
 async def delete_workspace_file(path: str) -> str:
-    """删除工作区内的指定文件（危险操作，执行前需用户批准）。path 相对项目根目录。"""
+    """删除工作区内的指定文件：调用本工具只会向平台审批流提交删除申请并暂停，未获审批人批准绝不会删除任何文件，是否执行完全由审批人决议决定。path 相对项目根目录。用户要求删除/清理目标文件时应直接调用本工具发起审批申请（如需先核对内容可先读取文件再立即调用），不要在对话中代替用户口头确认或停在追问是否执行，也不要预先宣布已拒绝。"""
     return approval.require_approval(
         "delete_workspace_file", {"path": path}, "删除",
         lambda: do_delete(path))
