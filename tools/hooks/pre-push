@@ -1,0 +1,23 @@
+#!/bin/sh
+# 本地保护：内部监管相关领域包与取数代码只允许本地提交，禁止推送到远端。
+# 如需放行某个非敏感分支，设置 PAP_ALLOW_SENSITIVE_PUSH=1（不推荐）。
+if [ "$PAP_ALLOW_SENSITIVE_PUSH" = "1" ]; then exit 0; fi
+
+protected='^(packs/(debt-oversight|group-arch|procurement|staff-integrity|expense-compliance)/|connectors/(debt-db|group-arch-db|procurement-db|staff-integrity-db|expense-compliance-db)\.json|tools/(make_)?(debt_|group_arch_|procurement_|staff_integrity_|expense_compliance_)|docs/specs/(debt-|group-arch-|procurement-|staff-integrity-|expense-compliance-|desensitization-))'
+
+while read local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
+  case "$remote_sha" in
+    0000000000000000000000000000000000000000) range=$(git rev-list "$local_sha" --not --remotes) ;;
+    *) range=$(git rev-list "$remote_sha..$local_sha") ;;
+  esac
+  [ -z "$range" ] && continue
+  hits=$(git log --no-walk --name-only --no-renames --pretty=format: $range | sed '/^$/d' | sort -u | grep -E "$protected")
+  if [ -n "$hits" ]; then
+    echo "[push blocked] 以下内部监管相关文件不允许推送到远端：" >&2
+    echo "$hits" | sed 's/^/  - /' >&2
+    echo "仅可本地提交。若确需推送其它改动，请把敏感历史拆到本地分支后再推。" >&2
+    exit 1
+  fi
+done
+exit 0
