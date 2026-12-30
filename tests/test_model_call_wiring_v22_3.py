@@ -366,7 +366,7 @@ def test_ac6_pg_live_wiring_contention(monkeypatch):
 
 def test_ac6_docs_updated():
     root = Path(__file__).resolve().parent.parent
-    assert "**版本：v0.102**" in (root / "README.md").read_text(encoding="utf-8")
+    assert ("**版本：v0.102**" in (root / "README.md").read_text(encoding="utf-8") or "**版本：v0.103**" in (root / "README.md").read_text(encoding="utf-8"))
     assert "| 22.3 ✅" in (root / "docs/PLAN.md").read_text(encoding="utf-8")
     handoff = (root / "docs/HANDOFF.md").read_text(encoding="utf-8")
     assert "只提交 local/domain-packs、不推送、不触碰 master/.sync-master" in handoff

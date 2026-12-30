@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.102**（2026-12-30）
+**版本：v0.103**（2026-12-30）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -627,6 +627,12 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   - 临时跳过（终端与 stderr 留痕 `[eval-gate] SKIPPED by PAP_SKIP_EVAL_GATE`）：`PAP_SKIP_EVAL_GATE=1` 后再执行 push。
 - `--case <ID>` 仅供研发定位单个用例（子集模式 `partial=true`，只与基线对应子集比对），正式发版门禁请不带 `--case` 跑全量。
 
+## 容量指标、追踪与扩容判据（PLAN 22.4，v0.103）
+
+- 新增 `server/capacity_metrics.py` 与只读端点 `GET /api/admin/capacity/metrics`（管理员校验，`?run_id=` 查最近 256 轮阶段账本）和 `GET /metrics`（回环直连或 `METRICS_SCRAPE_TOKEN` Bearer 鉴权的 Prometheus 文本，零第三方依赖）。
+- 每轮对话还原 `entry_ms/model_wait_ms/ttft_ms/gen_ms/tool_ms/turn_ms` 与 `dominant_stage`，关联 `run_id/session_id/task_id`；超阈值输出无正文的 `capacity_slow_turn` 结构化日志。标签严格白名单与字符校验，指标内部异常不阻断主对话。
+- 接入模型准入在途/排队/429/503、业务槽位 429、PG 连接池等待、1s 事件循环 lag、工具低基数分桶、精排降级与调度准点率；vLLM 指标抓取默认关闭，开启后失败冷却并如实返回 `null`。`evaluate_scaling_rules` 给出只读扩容/降载建议，全程不外发遥测（详见 `docs/ops/capacity-metrics.md`）。
+
 ## 全模型调用链接入与背压（PLAN 22.3，v0.102）
 
 - 主模型 `_ReasoningChatOpenAI`（提升为 `server/agent/runtime.py` 模块级类）的 `_agenerate` 与 `_astream` 在配额检查后、真实推理期间持有 `model_admission.model_call_scope` 单次模型租约（粒度=一次模型生成/流，工具执行与审批挂起期间零占用；嵌套重入不重复占槽）。
@@ -673,6 +679,7 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 
 ## 版本记录
 
+- **v0.103**：容量指标、阶段账本与扩容判据（PLAN 22.4，规格 `docs/specs/22.4-capacity-metrics-scaling.md`）——上线管理员 JSON 快照与回环/token 保护的 `/metrics` 端点、最近 256 run 六阶段账本与慢请求日志、PG/loop lag/工具/精排/调度采集与默认关闭的 vLLM 抓取、7 类扩容降载建议规则及运维手册；`deepseek-flash` 4 路真实小冒烟账本落盘。
 - **v0.102**：全模型调用链接入与背压（PLAN 22.3，规格 `docs/specs/22.3-model-call-admission-wiring.md`）——`_ReasoningChatOpenAI` 模块级化并在 `_agenerate`/`_astream` 接入 `model_call_scope`（单次尝试粒度、重入保护、shield 释放），调度 `_run_gated` 与记忆判重 `llm_judge_pair` 以 `background` 类型准入，SSE 与入站通道统一映射 `model_admission_timeout`（429）与 `model_admission_unavailable`（503）；Kiri 真实 PostgreSQL 跨连接争用测试与 `deepseek-flash` 4 路冒烟（峰值交互 3 + 后台 1 = 4，零残留）通过。
 - **v0.101**：PG 分布式模型推理准入控制模块（PLAN 22.2，规格 `docs/specs/22.2-pg-model-admission.md`）——新增 `server/model_admission.py` 与 `model_admission_slots` 表（PG 咨询锁 670069、SQLite 单实例 `BEGIN IMMEDIATE`），实现交互/后台独立配额（32/8，总池 32）、至少 2 路后台静态保底、30s 有界排队与稳定错误码（`model_admission_timeout`/`model_admission_unavailable`/`model_admission_invalid_kind`）、60s 租约心跳续租/过期回收/owner 幂等释放及取消 shield 清理；`server/config.py` 新增 8 个准入配置。22.2 不改生产模型调用路径，真实全链路接入在 22.3 完成。
 - **v0.100.1**：生产容量契约与负载基线冻结（PLAN 22.1，规格 `docs/specs/22.1-production-capacity-1000-users-100-concurrency.md`）——固化 1000 注册用户、100 业务执行槽、交互 32/后台 8 模型在途的独立计数口径与业务确认 SLO（TTFT p95≤5s、排队≤15s、整轮≤30s 等，标记为目标契约而非达标宣称）；从两份真实 `deepseek-flash` trace 统计输入/输出 token、时延与工具/KB/沙箱占比并与负载假设严格分离，报告绑定代码/提示词/工具/知识库哈希与硬件拓扑元数据，新增 `tools/capacity_baseline.py` 支持生成与 `--check` 禁止放宽校验。

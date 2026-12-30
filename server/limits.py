@@ -28,6 +28,14 @@ _rate_disabled_warned = False
 class ConcurrencyLimit(RuntimeError):
     """当前无可用对话并发槽位。"""
 
+    def __init__(self, *args):
+        super().__init__(*args)
+        try:
+            from . import capacity_metrics
+            capacity_metrics.inc("business_429_total")
+        except Exception:
+            pass
+
 
 class QuotaExceeded(RuntimeError):
     """滚动 24h 费用配额已用尽。"""

@@ -39,6 +39,13 @@ class ModelAdmissionUnavailable(RuntimeError):
     http_status = 503
     retryable = True
 
+    def __init__(self, message: str = "模型推理准入服务暂不可用"):
+        super().__init__(message)
+        with contextlib.suppress(Exception):
+            from . import capacity_metrics
+            capacity_metrics.inc("model_503_total")
+            capacity_metrics.inc("model_admission_unavailable_total")
+
 
 class ModelAdmissionTimeout(RuntimeError):
     code = "model_admission_timeout"
@@ -49,6 +56,10 @@ class ModelAdmissionTimeout(RuntimeError):
                  retry_after_seconds: int = 2):
         super().__init__(message)
         self.retry_after_seconds = retry_after_seconds
+        with contextlib.suppress(Exception):
+            from . import capacity_metrics
+            capacity_metrics.inc("model_429_total")
+            capacity_metrics.inc("model_admission_timeout_total")
 
 
 class ModelAdmissionInvalidKind(ValueError):
@@ -345,6 +356,10 @@ async def model_call_scope(session_id: str = "", run_id: str = "", timeout: floa
     kind = current_kind.get()
     async with acquire(kind, session_id=session_id, run_id=run_id, timeout=timeout) as grant:
         last_wait_ms.set(grant.wait_ms)
+        with contextlib.suppress(Exception):
+            from . import capacity_metrics
+            capacity_metrics.record_model_wait(grant.wait_ms, kind=kind)
+            capacity_metrics.inc("model_calls_total", labels={"kind": kind})
         logger.debug("[model_admission] kind=%s wait_ms=%.1f lease=%s",
                      kind, grant.wait_ms, grant.lease_id)
         tok = _in_model_call.set(True)

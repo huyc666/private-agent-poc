@@ -1,0 +1,140 @@
+{
+  "generated_at": "2026-12-30T22:23:39+0800",
+  "model_name": "deepseek-flash",
+  "environment_note": "Windows 开发机 + 外网 deepseek-flash，MODEL_INTERACTIVE_LIMIT=3 / TOTAL=4 / RESERVE=1 下 4 路并发小冒烟；非生产 vLLM 压测，is_production_capacity_acceptance=False",
+  "is_production_capacity_acceptance": false,
+  "concurrency": 4,
+  "model_interactive_limit": 3,
+  "runs": [
+    {
+      "run_id": "cm-smoke-0-ffecb8",
+      "completed": true,
+      "errors": [],
+      "ledger": {
+        "run_id": "cm-smoke-0-ffecb8",
+        "session_id": "cm-sess-0",
+        "task_id": "",
+        "status": "ok",
+        "entry_ms": 703.0,
+        "model_wait_ms": 31.0,
+        "model_wait_max_ms": 31.0,
+        "ttft_ms": 797.0,
+        "gen_ms": 62.0,
+        "tool_ms": 0.0,
+        "turn_ms": 1734.0,
+        "missing_reason": {},
+        "dominant_stage": "ttft_ms"
+      }
+    },
+    {
+      "run_id": "cm-smoke-1-5d1024",
+      "completed": true,
+      "errors": [],
+      "ledger": {
+        "run_id": "cm-smoke-1-5d1024",
+        "session_id": "cm-sess-1",
+        "task_id": "",
+        "status": "ok",
+        "entry_ms": 766.0,
+        "model_wait_ms": 31.0,
+        "model_wait_max_ms": 31.0,
+        "ttft_ms": 719.0,
+        "gen_ms": 187.0,
+        "tool_ms": 0.0,
+        "turn_ms": 1797.0,
+        "missing_reason": {},
+        "dominant_stage": "entry_ms"
+      }
+    },
+    {
+      "run_id": "cm-smoke-2-68147a",
+      "completed": true,
+      "errors": [],
+      "ledger": {
+        "run_id": "cm-smoke-2-68147a",
+        "session_id": "cm-sess-2",
+        "task_id": "",
+        "status": "ok",
+        "entry_ms": 813.0,
+        "model_wait_ms": 47.0,
+        "model_wait_max_ms": 47.0,
+        "ttft_ms": 578.0,
+        "gen_ms": 31.0,
+        "tool_ms": 0.0,
+        "turn_ms": 1594.0,
+        "missing_reason": {},
+        "dominant_stage": "entry_ms"
+      }
+    },
+    {
+      "run_id": "cm-smoke-3-fb2fe7",
+      "completed": true,
+      "errors": [],
+      "ledger": {
+        "run_id": "cm-smoke-3-fb2fe7",
+        "session_id": "cm-sess-3",
+        "task_id": "",
+        "status": "ok",
+        "entry_ms": 906.0,
+        "model_wait_ms": 531.0,
+        "model_wait_max_ms": 531.0,
+        "ttft_ms": 984.0,
+        "gen_ms": 125.0,
+        "tool_ms": 0.0,
+        "turn_ms": 2141.0,
+        "missing_reason": {},
+        "dominant_stage": "ttft_ms"
+      }
+    }
+  ],
+  "snapshot_summary": {
+    "histograms": {
+      "model_wait_ms": {
+        "count": 4,
+        "p50_ms": 39.0,
+        "p95_ms": 458.4,
+        "max_ms": 531.0
+      },
+      "turn_ttft_ms": {
+        "count": 4,
+        "p50_ms": 758.0,
+        "p95_ms": 955.95,
+        "max_ms": 984.0
+      },
+      "turn_total_ms": {
+        "count": 4,
+        "p50_ms": 1765.5,
+        "p95_ms": 2089.4,
+        "max_ms": 2141.0
+      }
+    },
+    "counters": {
+      "business_turns_total": 4,
+      "model_calls_total": 4
+    },
+    "model_admission": {
+      "interactive": 0,
+      "background": 0,
+      "total": 0,
+      "limits": {
+        "interactive": 3,
+        "background": 8,
+        "total": 4
+      }
+    }
+  },
+  "prometheus_lines_sample": [
+    "# TYPE model_wait_ms_p95_ms gauge",
+    "model_wait_ms_p95_ms 458.4",
+    "# TYPE model_wait_ms_count counter",
+    "model_wait_ms_count 4",
+    "# TYPE turn_total_ms_p95_ms gauge",
+    "turn_total_ms_p95_ms 2089.4",
+    "# TYPE turn_total_ms_count counter",
+    "turn_total_ms_count 4",
+    "# TYPE turn_ttft_ms_p95_ms gauge",
+    "turn_ttft_ms_p95_ms 955.95",
+    "# TYPE turn_ttft_ms_count counter",
+    "turn_ttft_ms_count 4"
+  ]
+}

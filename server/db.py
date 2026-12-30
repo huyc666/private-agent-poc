@@ -440,11 +440,17 @@ def connect(database: str) -> sqlite3.Connection | _PostgresConnection:
         return connection
     url = _database_url(database)
     pool = _pool(url)
+    _t_pool0 = __import__("time").monotonic()
     try:
         raw = pool.getconn()
     except Exception as exc:
         _log.debug("[db] getconn failed: %r", exc)
         raise DatabaseUnavailable("PostgreSQL 连接失败") from exc
+    try:
+        from server import capacity_metrics
+        capacity_metrics.record_pg_pool_wait((__import__("time").monotonic() - _t_pool0) * 1000.0)
+    except Exception:
+        pass
     try:
         _mark_schema_initialized(raw, url)
     except DatabaseUnavailable:

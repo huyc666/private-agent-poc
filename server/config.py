@@ -379,6 +379,20 @@ MODEL_ADMISSION_LEASE_TTL = _env_num(
 MODEL_ADMISSION_HEARTBEAT_INTERVAL = _env_num(
     "MODEL_ADMISSION_HEARTBEAT_INTERVAL", 15.0, float, minimum=0.1)
 
+# ---- 容量指标与慢请求账本（PLAN 22.4）----
+CAPACITY_SLOW_REQUEST_MS = _env_num(
+    "CAPACITY_SLOW_REQUEST_MS", 10000, int, minimum=100)
+CAPACITY_LOOP_SAMPLE_INTERVAL = _env_num(
+    "CAPACITY_LOOP_SAMPLE_INTERVAL", 1.0, float, minimum=0.05)
+CAPACITY_SCHED_ON_TIME_MS = _env_num(
+    "CAPACITY_SCHED_ON_TIME_MS", 35000, int, minimum=100)
+CAPACITY_SCRAPE_VLLM = os.environ.get(
+    "CAPACITY_SCRAPE_VLLM", "false").strip().lower() in ("1", "true", "yes")
+CAPACITY_VLLM_METRICS_URL = os.environ.get("CAPACITY_VLLM_METRICS_URL", "")
+CAPACITY_VLLM_TIMEOUT = _env_num(
+    "CAPACITY_VLLM_TIMEOUT", 2.0, float, minimum=0.1)
+METRICS_SCRAPE_TOKEN = os.environ.get("METRICS_SCRAPE_TOKEN", "")
+
 # ---- 领域包（Domain Pack）：通用内核 + 可插拔领域能力 ----
 # 每个包是 packs/ 下的一个目录（pack.yaml + tools/ + skills/ + prompt.md），
 # 禁用某个包后其工具/技能/提示词即从 Agent 消失，可整体替换。

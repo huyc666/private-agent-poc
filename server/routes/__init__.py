@@ -8,9 +8,9 @@ def register(app) -> None:
     from . import (admin_users, approvals, auth, chat, connectors, files, kb,
                    kb_admin, logs, memories, orchestration_drafts, pack_drafts,
                    pack_market, packs as packs_routes, sessions, usage,
-                   workflow_tasks, schedules)
+                   workflow_tasks, schedules, capacity_metrics as cm_routes)
     for m in (auth, admin_users, usage, files, sessions, kb, kb_admin,
               approvals, chat,
               memories, orchestration_drafts, pack_drafts, packs_routes,
-              workflow_tasks, pack_market, connectors, logs, schedules):
+              workflow_tasks, pack_market, connectors, logs, schedules, cm_routes):
         app.include_router(m.router)

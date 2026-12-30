@@ -203,7 +203,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # v0.35.0：审批后台执行器——批准后由它认领并 resume 中断现场，
         # 执行不再依赖发起请求的 SSE 连接存活
         approval_worker.start_loop()
+    from server import capacity_metrics as _cm
+    await _cm.start_loop_sampler()
     yield
+    await _cm.stop_loop_sampler()
     await approval_worker.stop_loop()  # 先停执行器，再关 checkpointer
     await schedulers.stop_loop()  # 4.2：取消并等待在途触发任务
     await asyncio.to_thread(instance.release_lease, "scheduler", instance.INSTANCE_ID)
@@ -324,7 +327,10 @@ async def auth_middleware(request: Request, call_next) -> Any:
             and request.headers.get("X-Requested-With") != "XMLHttpRequest":
         return JSONResponse({"error": "csrf"}, status_code=403)
     request.state.auth_via = auth_via
-    return await call_next(request)
+    _resp = await call_next(request)
+    from server import capacity_metrics as _cm
+    _cm.record_http_response(getattr(_resp, "status_code", 200))
+    return _resp
 
 
 @app.get("/")

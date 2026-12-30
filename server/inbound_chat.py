@@ -61,6 +61,8 @@ async def deliver_inbound(name: str, text: str, session_id: str = "",
             "http_status": 503,
         }
     run_id = f"conn-{secrets.token_hex(6)}"
+    from server import capacity_metrics
+    capacity_metrics.mark_request_start()
     slot_lease = limits.SlotLease(owner, run_id)
     try:
         await slot_lease.__aenter__()

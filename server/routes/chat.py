@@ -126,6 +126,8 @@ async def chat(req: ChatRequest, request: Request) -> Any:
             status_code=429)
     except db.DatabaseUnavailable:
         return JSONResponse({"error": "service_unavailable"}, status_code=503)
+    from server import capacity_metrics
+    capacity_metrics.mark_request_start()
     slot_lease = limits.SlotLease(user_id, run_id)
     try:
         await slot_lease.__aenter__()

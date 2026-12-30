@@ -14,9 +14,9 @@ from typing import Any, AsyncIterator, Callable
 import anyio
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
-from .. import (approval, config, connectors, context_summary, custom_tools,
-                db, limits, model_admission, packs, sessions, skills, telemetry, usage,
-                tools_admin, ui_cards)
+from .. import (approval, capacity_metrics, config, connectors, context_summary,
+                custom_tools, db, limits, model_admission, packs, sessions, skills,
+                telemetry, usage, tools_admin, ui_cards)
 from ..state import STATE
 
 logger = logging.getLogger(__name__)
@@ -123,6 +123,13 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
     # 覆盖热加载、压缩、审批等待与全部终态路径（spec §2.1/§2.4）。
     started_at = time.time()
     started_mono = usage._mono()
+    ledger_t0 = time.monotonic()
+    try:
+        cm_waits = capacity_metrics.begin_turn()
+    except Exception:
+        cm_waits = []
+    ledger_st: dict = {"graph_start_mono": None, "call_t0": None, "first_tok": None,
+                       "ttft_ms": None, "gen_ms": 0.0, "tool_ms": 0.0, "open_tools": []}
     recorded = False
     watchdog: asyncio.Task | None = None
     timed_out = False
@@ -134,6 +141,32 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
         if recorded:
             return
         recorded = True
+        try:
+            now_l = time.monotonic()
+            turn_ms_l = (now_l - ledger_t0) * 1000.0
+            entry_ms_l = ((ledger_st["graph_start_mono"] or now_l)
+                          - (capacity_metrics.request_entry_mono() or ledger_t0)) * 1000.0
+            called_model = (ledger_st["call_t0"] is not None
+                            or ledger_st["ttft_ms"] is not None or cm_waits)
+            ledger_obj = {
+                "run_id": run_id, "session_id": session_id,
+                "task_id": str(usage.current_task.get() or ""),
+                "status": status,
+                "entry_ms": round(max(0.0, entry_ms_l), 3),
+                "model_wait_ms": round(sum(cm_waits), 3) if called_model else None,
+                "model_wait_max_ms": round(max(cm_waits), 3) if cm_waits else (0.0 if called_model else None),
+                "ttft_ms": (round(ledger_st["ttft_ms"], 3)
+                            if ledger_st["ttft_ms"] is not None else None),
+                "gen_ms": (round(ledger_st["gen_ms"], 3) if called_model else None),
+                "tool_ms": round(ledger_st["tool_ms"], 3),
+                "turn_ms": round(turn_ms_l, 3),
+            }
+            capacity_metrics.record_turn_ledger_safe(ledger_obj)
+            if ledger_obj["ttft_ms"] is not None:
+                capacity_metrics.record_histogram("turn_ttft_ms", ledger_obj["ttft_ms"])
+            capacity_metrics.record_histogram("turn_total_ms", turn_ms_l)
+        except Exception:
+            logger.debug("[capacity] 阶段账本记录忽略异常", exc_info=False)
         if watchdog is not None and not watchdog.done():
             watchdog.cancel()
         if not run_id:
@@ -199,6 +232,8 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
         recent_tools: list[str] = []
 
         for _round in range(5):  # 一次对话最多 5 轮审批，防死循环
+            if ledger_st["graph_start_mono"] is None:
+                ledger_st["graph_start_mono"] = time.monotonic()
             if _fenced_off():
                 # 每轮模型调用前校验（spec 3.4.1）：已删除/代际过期不再烧模型调用，
                 # checkpoint 层 FencedCheckpointer 兜底
@@ -210,7 +245,18 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                         payload, config=run_config, version="v2")) as events:
                   async for event in events:
                     kind = event["event"]
-                    if kind == "on_chat_model_stream":
+                    if kind == "on_chat_model_start" and not any(
+                            t in _INTERNAL_MODEL_TAGS for t in event.get("tags", [])):
+                        ledger_st["call_t0"] = time.monotonic()
+                        ledger_st["first_tok"] = None
+                    elif kind == "on_chat_model_end" and not any(
+                            t in _INTERNAL_MODEL_TAGS for t in event.get("tags", [])):
+                        if ledger_st["call_t0"] is not None:
+                            end_t = ledger_st["first_tok"] or ledger_st["call_t0"]
+                            ledger_st["gen_ms"] += max(
+                                0.0, (time.monotonic() - end_t) * 1000.0)
+                            ledger_st["call_t0"] = None
+                    elif kind == "on_chat_model_stream":
                         if any(t in _INTERNAL_MODEL_TAGS
                                for t in event.get("tags", [])):
                             continue
@@ -219,16 +265,34 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                         # reasoning_content）：透出为 reasoning 事件供前端展示
                         # 参考；不落库正文（落库仍只收 token）
                         rc = (chunk.additional_kwargs or {}).get("reasoning_content")
+                        if rc or chunk.content:
+                            if ledger_st["call_t0"] is None:
+                                ledger_st["call_t0"] = time.monotonic()
+                            if ledger_st["first_tok"] is None:
+                                ft = time.monotonic()
+                                ledger_st["first_tok"] = ft
+                                if ledger_st["ttft_ms"] is None:
+                                    ledger_st["ttft_ms"] = (ft - ledger_st["call_t0"]) * 1000.0
                         if rc:
                             yield {"type": "reasoning", "content": rc}
                         if chunk.content:
                             yield {"type": "token", "content": chunk.content}
                     elif kind == "on_tool_start":
+                        ledger_st["open_tools"].append((event.get("name", "?"), time.monotonic()))
                         recent_tools.append(event.get("name", "?"))
                         del recent_tools[:-12]
                         yield {"type": "tool", "status": "start",
                                "name": event.get("name", "?")}
                     elif kind == "on_tool_end":
+                        tname = event.get("name", "?")
+                        for idx in range(len(ledger_st["open_tools"]) - 1, -1, -1):
+                            if ledger_st["open_tools"][idx][0] == tname:
+                                _, t_open = ledger_st["open_tools"].pop(idx)
+                                dur_ms = max(0.0, (time.monotonic() - t_open) * 1000.0)
+                                ledger_st["tool_ms"] += dur_ms
+                                with contextlib.suppress(Exception):
+                                    capacity_metrics.record_tool_duration(tname, dur_ms)
+                                break
                         output = event["data"].get("output")
                         text = getattr(output, "content", output)
                         # 知识库检索工具输出尾部的机器可读出处块：剥离后以独立

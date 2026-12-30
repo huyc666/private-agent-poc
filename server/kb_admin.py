@@ -817,8 +817,19 @@ def search_preview(name: str, query: str, *, top_k: int = 5,
         def _content(item: dict) -> str:
             return content_by_rowid.get(int(item["rowid"]), "")
 
+        try:
+            from server import capacity_metrics
+            capacity_metrics.inc("rerank_requests_total")
+        except Exception:
+            pass
         ranked, reranked, rerank_error = kb_rerank.rerank(
             query, ranked, _content, kb_rerank_client.transport, top_k=top_k)
+        if rerank_error and not reranked:
+            try:
+                from server import capacity_metrics
+                capacity_metrics.record_rerank_fallback()
+            except Exception:
+                pass
     else:
         for item in ranked:
             item["rrf_rank"] = item["rank"]
