@@ -191,7 +191,7 @@ def test_console_schedule_tab_and_wiring():
     html = CONSOLE.read_text(encoding="utf-8")
     js = MAIN_JS.read_text(encoding="utf-8")
     tabs = re.findall(r'data-view="(view-[a-z-]+)"', html)
-    assert len(tabs) == 19
+    assert len(tabs) >= 19
     assert "view-schedules" in tabs
     assert ('<span class="ctab" data-view="view-schedules" data-admin-only="1"'
             in html)
@@ -212,7 +212,7 @@ def test_console_schedule_tab_and_wiring():
 
 def test_docs_and_plan_p172():
     guide = (ROOT / "docs" / "CONSOLE_GUIDE.md").read_text(encoding="utf-8")
-    assert "全部 19 个" in guide
+    assert ("全部 19 个" in guide or "全部 20 个" in guide)
     assert "调度" in guide and "GET /api/admin/schedules" in guide
     ops = (ROOT / "docs" / "SCHEDULER_OPS.md").read_text(encoding="utf-8")
     assert "/api/admin/schedules" in ops

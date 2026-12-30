@@ -39,6 +39,7 @@
       <span class="ctab" data-view="view-sandbox" data-admin-only="1" tabindex="0" role="button" aria-label="沙箱">沙箱</span>
       <span class="ctab" data-view="view-logs" data-admin-only="1" tabindex="0" role="button" aria-label="系统日志">系统日志</span>
       <span class="ctab" data-view="view-preflight" data-admin-only="1" tabindex="0" role="button" aria-label="生产自检">生产自检</span>
+      <span class="ctab" data-view="view-capacity" data-admin-only="1" tabindex="0" role="button" aria-label="容量观测">容量观测</span>
       <span class="ctab" data-view="view-approvals" data-roles="admin,approver" tabindex="0" role="button" aria-label="审批">审批</span>
       <span class="ctab" data-view="view-memories" tabindex="0" role="button" aria-label="记忆管理">记忆管理</span>
     </div>
@@ -693,6 +694,56 @@
       </div>
       <div class="foot-note">自检失败不是服务故障：结果体固定返回 <code>ok / counts / checks</code>，由调用方按 <code>ok</code> 判定。命令行等价入口 <code>python tools/preflight.py</code>。</div>
     </div><!-- /view-preflight -->
+
+    <!-- 容量观测（PLAN 22.7，v0.105）：管理员专属纯只读页签 -->
+    <div class="view" id="view-capacity">
+      <div class="page-head">
+        <h2>容量观测</h2>
+        <p>实时查看模型准入水位、运行健康信号、最近慢请求阶段账本与扩容判据建议。纯只读，不展示对话正文。</p>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="capacityRefresh" type="button">刷新</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--dim)">
+          <input type="checkbox" id="capacityAutoRefresh" style="width:auto"> 自动刷新（5 秒）
+        </label>
+        <span class="audit-count" id="capacityStatus"></span>
+      </div>
+      <div class="danger-strip" id="capacityError" style="display:none"></div>
+      <div class="card">
+        <h3>模型准入与背压</h3>
+        <div class="table-wrap" tabindex="0" aria-label="模型准入与背压指标，可横向滚动">
+          <table><thead><tr><th>指标</th><th>当前值</th></tr></thead><tbody id="capacityAdmissionRows"></tbody></table>
+        </div>
+      </div>
+      <div class="card">
+        <h3>运行健康信号</h3>
+        <div class="table-wrap" tabindex="0" aria-label="PG池与事件循环及调度健康指标，可横向滚动">
+          <table><thead><tr><th>指标</th><th>当前值</th></tr></thead><tbody id="capacityHealthRows"></tbody></table>
+        </div>
+      </div>
+      <div class="card">
+        <h3>GPU / vLLM 推理资源</h3>
+        <div id="capacityGpuSummary" class="foot-note">未配置</div>
+      </div>
+      <div class="card">
+        <h3>最近 run 阶段账本（点击行查看详情）</h3>
+        <div class="toolbar">
+          <input type="text" id="capacityRunIdInput" placeholder="输入 run_id 精确查询" aria-label="查询 run_id" style="max-width:360px">
+          <button class="btn" id="capacityRunQuery" type="button">查询</button>
+        </div>
+        <div id="capacityRunDetail" class="foot-note">尚未选择 run。仅保留内存最近 256 个 run 的阶段账本。</div>
+        <div class="table-wrap" tabindex="0" aria-label="最近 run 阶段耗时账本，可横向滚动">
+          <table><thead><tr><th>run_id</th><th>状态</th><th>入口 ms</th><th>模型等待 ms</th><th>TTFT ms</th><th>生成 ms</th><th>工具 ms</th><th>整轮 ms</th><th>主导阶段</th></tr></thead><tbody id="capacityRecentRows"></tbody></table>
+        </div>
+      </div>
+      <div class="card">
+        <h3>扩容与降载建议</h3>
+        <p class="foot-note">以下建议仅供参考，系统不会自动执行扩容，也不会自动修改线上配置。</p>
+        <div class="table-wrap" tabindex="0" aria-label="扩容降载规则建议，可横向滚动">
+          <table><thead><tr><th>规则</th><th>级别</th><th>建议说明</th></tr></thead><tbody id="capacityRuleRows"></tbody></table>
+        </div>
+      </div>
+    </div><!-- /view-capacity -->
 
     <div class="view" id="view-approvals">
       <div class="page-head">

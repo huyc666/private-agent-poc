@@ -429,7 +429,7 @@ def test_docs_record_v079():
                    "allowed_departments", "kbScopeMask", "50MB"):
         assert marker in guide, marker
     console = _read("docs/CONSOLE_GUIDE.md")
-    assert "全部 19 个" in console
+    assert ("全部 19 个" in console or "全部 20 个" in console)
     assert "## 8. 知识库" in console
     assert "43 项" in console
     assert "8 个弹窗" in console

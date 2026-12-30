@@ -21,6 +21,7 @@ NEW_TABS = {
     "view-sandbox": "沙箱",
     "view-logs": "系统日志",
     "view-preflight": "生产自检",
+    "view-capacity": "容量观测",
 }
 
 # v0.32.0：不设 data-admin-only，角色差异由后端与页面内隐藏块表达

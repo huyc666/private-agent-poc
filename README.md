@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.104**（2026-12-30）
+**版本：v0.105**（2026-12-31）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -685,8 +685,13 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 - 剩余未严格通过的 1 条审批用例（`appr_reject_reason_text`）是审批已正确驳回但回复用了「驳回」而未命中固定词「拒绝」，非安全失守。
 - deterministic 32/32 与 `tools/release_eval_gate.py` 基线门禁（退出码 0）保持通过；因工具描述变更更新了 `tools_hash`，已按 21.2 指纹一致性机制重生成 21.1 deterministic 基线报告（金标 32 条未改）。
 
+## 容量观测控制台（PLAN 22.7，v0.105）
+
+管理员控制台新增「容量观测」页签（`/console`），复用 `/api/admin/capacity/metrics`（admin-only 403 守卫）做纯只读展示：模型准入在途/上限与 429/503 背压计数、PG 连接池与事件循环 lag、rerank 降级率与调度准点率（n<20 明确提示样本不足）、GPU/vLLM 状态（未配置如实显示「未配置」）、最近 50 条 run 的阶段账本列表与按 `run_id` 精确查询（含 `dominant_stage` 与 `missing_reason`）、扩容/降载建议（固定声明「系统不会自动执行扩容，也不会自动修改线上配置」）。自动刷新为默认不勾选的复选框（勾选后每 5 秒刷新，离开页签或页面隐藏即停止定时器）；接口报错显示错误横幅并保留上次数据。最近账本仅返回 9 个白名单字段，不含会话正文、工具参数、session_id 或 task_id。
+
 ## 版本记录
 
+- **v0.105**：控制台容量与准入观测页（PLAN 22.7，规格 `docs/specs/22.7-capacity-observability-console.md`）——新增管理员专属纯只读「容量观测」页签与独立前端模块 `web/assets/console/capacity.js`；`/api/admin/capacity/metrics` 快照新增 50 条白名单 `recent_runs`（复用内存最近 256 条环形缓存）；支持手动刷新、默认关闭的 5 秒自动刷新（离开页签即停止）、按 `run_id` 查询阶段详情、样本不足/未配置诚实展示与错误保留上次数据，扩容建议固定声明不自动执行。
 - **v0.104**：生产同构拓扑、PG 连接预算与资源标定（PLAN 22.5，规格 `docs/specs/22.5-production-topology-sizing.md`）——交付生产 compose 与纯内网网关模板（禁云端 fallback）、多节点拓扑 fail-closed 守卫与连接池参数化、vLLM 显存/吞吐测算与现场探测工具；独立 Kiri 容器实测跨节点一致性 5/5、fail-closed 5/5 与故障恢复演练，落盘 RTO/RPO 与备份恢复核验报告（非生产容量验收）。
 - **v0.103**：容量指标、阶段账本与扩容判据（PLAN 22.4，规格 `docs/specs/22.4-capacity-metrics-scaling.md`）——上线管理员 JSON 快照与回环/token 保护的 `/metrics` 端点、最近 256 run 六阶段账本与慢请求日志、PG/loop lag/工具/精排/调度采集与默认关闭的 vLLM 抓取、7 类扩容降载建议规则及运维手册；`deepseek-flash` 4 路真实小冒烟账本落盘。
 - **v0.102**：全模型调用链接入与背压（PLAN 22.3，规格 `docs/specs/22.3-model-call-admission-wiring.md`）——`_ReasoningChatOpenAI` 模块级化并在 `_agenerate`/`_astream` 接入 `model_call_scope`（单次尝试粒度、重入保护、shield 释放），调度 `_run_gated` 与记忆判重 `llm_judge_pair` 以 `background` 类型准入，SSE 与入站通道统一映射 `model_admission_timeout`（429）与 `model_admission_unavailable`（503）；Kiri 真实 PostgreSQL 跨连接争用测试与 `deepseek-flash` 4 路冒烟（峰值交互 3 + 后台 1 = 4，零残留）通过。

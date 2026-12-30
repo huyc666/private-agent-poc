@@ -448,6 +448,9 @@ def evaluate_scaling_rules(view: dict) -> list[dict]:
     return rules
 
 
+_RECENT_RUN_KEYS = ("run_id", "status", "entry_ms", "model_wait_ms", "ttft_ms", "gen_ms", "tool_ms", "turn_ms", "dominant_stage")
+
+
 def get_snapshot() -> dict:
     global _internal_errors
     counters = dict(_counters)
@@ -535,9 +538,15 @@ def get_snapshot() -> dict:
                     for c in ("kb", "sandbox", "file", "other")}
     with _lock:
         err_total = _internal_errors
+    with _lock:
+        recent_runs = [
+            {k: item.get(k) for k in _RECENT_RUN_KEYS}
+            for item in reversed(list(_runs.values()))
+        ][:50]
     return {
         "schema_version": 1,
         "counters": counters,
+        "recent_runs": recent_runs,
         "histograms": histograms,
         "business": business,
         "model_admission": ma,

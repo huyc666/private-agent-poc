@@ -4,6 +4,7 @@ import { statusOf } from './users.js';
 import { packStatusPill, packDraftStatusPill, packDraftDuration, packDraftTokenText, packDraftGapKindLabel } from './packs.js';
 import { fmtInt, fmtCost, usageDaysParam } from './usage.js';
 import { fmtMs, logParamTime } from './logs.js';
+import { initCapacityView, enterCapacityView, leaveCapacityView } from './capacity.js';
 
 // ---- 凭据（v0.17.37 P0-2：pat- 登录态走 HttpOnly Cookie；pak- Key 仅 JS 内存）----
 try { localStorage.removeItem('poc_key'); } catch (e) {}   // 清历史版本残留令牌
@@ -168,6 +169,8 @@ function switchTab(view) {
   if (view === 'view-logs' && !$('logRows').children.length) loadLogs();
   if (view === 'view-schedules' && !$('scheduleRows').children.length) loadSchedules();
   if (view === 'view-preflight' && !$('preflightRows').children.length) showPreflightIdle();
+  if (view === 'view-capacity') enterCapacityView();
+  if (view !== 'view-capacity') leaveCapacityView();
   if (view === 'view-approvals' && !$('approvalRows').children.length) loadApprovals();
   if (view === 'view-memories' && !$('memoryRows').children.length) loadMemories();
 }
@@ -1632,6 +1635,7 @@ function renderPreflight(d) {
   $('preflightEmpty').style.display = (d.checks || []).length ? 'none' : 'block';
 }
 $('preflightRun').onclick = runPreflight;
+initCapacityView();
 
 // ---- 审批面板（PLAN 3.2）：列表 + 决议（admin/approver，AC5-AC7）----
 const APPROVAL_PILL = {

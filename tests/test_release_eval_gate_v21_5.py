@@ -156,7 +156,7 @@ def test_ac4_skip_env_prints_traceable_message(tmp_path):
 
 def test_ac5_docs_and_plan_updated():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "**版本：v0.99.1**" in readme or "**版本：v0.100**" in readme or "**版本：v0.100.1**" in readme or "**版本：v0.101**" in readme or "**版本：v0.102**" in readme or ("**版本：v0.103**" in readme or "**版本：v0.104**" in readme)
+    assert "**版本：v0.99.1**" in readme or "**版本：v0.100**" in readme or "**版本：v0.100.1**" in readme or "**版本：v0.101**" in readme or "**版本：v0.102**" in readme or ("**版本：v0.103**" in readme or ("**版本：v0.104**" in readme or "**版本：v0.105**" in readme))
     assert "release_eval_gate.py" in readme
     plan = (ROOT / "docs/PLAN.md").read_text(encoding="utf-8")
     assert "21.5 ✅" in plan

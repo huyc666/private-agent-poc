@@ -284,7 +284,7 @@ def test_ac7_docs_and_spec_updated():
     plan = (ROOT / "docs" / "PLAN.md").read_text(encoding="utf-8")
     assert "22.5 ✅" in plan
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "**版本：v0.104**" in readme
+    assert ("**版本：v0.104**" in readme or "**版本：v0.105**" in readme)
     spec = (ROOT / "docs" / "specs" / "22.5-production-topology-sizing.md").read_text(encoding="utf-8")
     assert "| Draft |" not in spec
     handoff = (ROOT / "docs" / "HANDOFF.md").read_text(encoding="utf-8")
