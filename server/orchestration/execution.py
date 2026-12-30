@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 from langchain_core.callbacks import adispatch_custom_event
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.runnables import Runnable
 from langchain_core.tools import StructuredTool
 
 from .. import (audit, auth, config, custom_tools, db, file_assets,
@@ -29,12 +30,16 @@ import server.orchestration.human_tasks as _human_tasks
 import server.orchestration.instances as _instances
 import server.orchestration.tools as _tools
 
-class _GuardedLLM:
+class _GuardedLLM(Runnable):
     """每次模型调用前重设身份快照并校验代际（含 bind_tools 后的运行链）。"""
 
     def __init__(self, inner, ctx: "_Context"):
         self._inner = inner
         self._ctx = ctx
+
+    def invoke(self, input, config=None, **kwargs):
+        self._ctx.before_model_call()
+        return self._inner.invoke(input, config=config, **kwargs)
 
     async def ainvoke(self, input, config=None, **kwargs):
         self._ctx.before_model_call()
