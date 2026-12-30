@@ -37,6 +37,7 @@ PG_TABLES = (
     "context_summaries", "cluster_instances", "cluster_leases",
     "api_rate_limits", "concurrency_slots", "workflow_scheduler_alerts",
     "kb_members", "kb_search_audit",
+    "model_admission_slots",
 )
 
 PG_DDL = """
@@ -333,6 +334,18 @@ CREATE TABLE IF NOT EXISTS kb_search_audit (
 );
 CREATE INDEX IF NOT EXISTS idx_kb_search_audit_ts ON kb_search_audit(ts);
 CREATE INDEX IF NOT EXISTS idx_kb_search_audit_kb ON kb_search_audit(kb);
+CREATE TABLE IF NOT EXISTS model_admission_slots (
+    lease_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    run_id TEXT NOT NULL DEFAULT '',
+    created_at DOUBLE PRECISION NOT NULL,
+    heartbeat_at DOUBLE PRECISION NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_model_admission_expires ON model_admission_slots(expires_at);
+CREATE INDEX IF NOT EXISTS idx_model_admission_kind_exp ON model_admission_slots(kind, expires_at);
 """
 
 

@@ -1213,7 +1213,7 @@ def test_ac9_pg_and_migration_registration(tmp_path):
     from tools import migrate_db
 
     assert "workflow_scheduler_alerts" in db.PG_TABLES
-    assert len(db.PG_TABLES) == 24
+    assert len(db.PG_TABLES) == 25
     assert "CREATE TABLE IF NOT EXISTS workflow_scheduler_alerts" in db.PG_DDL
     assert ("last_alert_at DOUBLE PRECISION NOT NULL DEFAULT 0"
             in db.PG_DDL)
@@ -1243,7 +1243,7 @@ def test_ac9_pg_and_migration_registration(tmp_path):
                     ("claim_until", "REAL")]
     pg_test_src = (ROOT / "tests" / "test_state_db_postgres.py").read_text(
         encoding="utf-8")
-    assert "len(db.PG_TABLES) == 24" in pg_test_src
+    assert "len(db.PG_TABLES) == 25" in pg_test_src
     assert "def test_ac9_pg_scheduler_alert_claim_roundtrip" in pg_test_src
 
 

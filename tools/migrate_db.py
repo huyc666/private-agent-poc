@@ -21,7 +21,7 @@ STATE_TABLES = (
     "user_memories", "session_notifications", "context_summaries",
     "cluster_instances", "cluster_leases",
     "api_rate_limits", "concurrency_slots", "workflow_scheduler_alerts",
-    "kb_members", "kb_search_audit",
+    "kb_members", "kb_search_audit", "model_admission_slots",
 )
 USAGE_TABLES = ("usage_records", "run_records")
 TABLE_SOURCES = {table: "state" for table in STATE_TABLES}
@@ -31,7 +31,7 @@ OPTIONAL_TABLES = frozenset({
     "workflow_scheduler_alerts", "kb_members", "kb_search_audit"})
 TRANSIENT_TABLES = frozenset({
     "cluster_instances", "cluster_leases",
-    "api_rate_limits", "concurrency_slots",
+    "api_rate_limits", "concurrency_slots", "model_admission_slots",
 })
 IDENTITY_TABLES = ("messages", "audit_log", "usage_records")
 COPY_BATCH_SIZE = 500

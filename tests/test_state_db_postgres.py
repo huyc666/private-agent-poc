@@ -195,7 +195,7 @@ def test_ac13_migration_sources_cover_all_pg_tables():
     """AC13：迁移来源映射必须覆盖全部 24 张 PG 业务表（v0.94 增 kb_search_audit）。"""
     from tools import migrate_db
     assert set(migrate_db.TABLE_SOURCES) == set(db.PG_TABLES)
-    assert len(db.PG_TABLES) == 24
+    assert len(db.PG_TABLES) == 25
     for table in LATE_STATE_TABLES:
         assert migrate_db.TABLE_SOURCES[table] == "state"
 

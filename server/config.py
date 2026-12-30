@@ -360,6 +360,25 @@ CHAT_GLOBAL_CONCURRENCY = _env_num(
 CHAT_USER_CONCURRENCY = _env_num(
     "CHAT_USER_CONCURRENCY", 2, int, minimum=1)
 
+# ---- 模型推理准入控制（PLAN 22.2）----
+MODEL_ADMISSION_ENABLED = (
+    os.environ.get("MODEL_ADMISSION_ENABLED", "true").strip().lower()
+    not in ("0", "false", "no", "off"))
+MODEL_INTERACTIVE_LIMIT = _env_num(
+    "MODEL_INTERACTIVE_LIMIT", 32, int, minimum=1)
+MODEL_BACKGROUND_LIMIT = _env_num(
+    "MODEL_BACKGROUND_LIMIT", 8, int, minimum=0)
+MODEL_TOTAL_INFLIGHT_LIMIT = _env_num(
+    "MODEL_TOTAL_INFLIGHT_LIMIT", 32, int, minimum=1)
+MODEL_BACKGROUND_MIN_RESERVE = _env_num(
+    "MODEL_BACKGROUND_MIN_RESERVE", 2, int, minimum=0)
+MODEL_ADMISSION_WAIT_TIMEOUT = _env_num(
+    "MODEL_ADMISSION_WAIT_TIMEOUT", 30.0, float, minimum=0.0)
+MODEL_ADMISSION_LEASE_TTL = _env_num(
+    "MODEL_ADMISSION_LEASE_TTL", 60.0, float, minimum=1.0)
+MODEL_ADMISSION_HEARTBEAT_INTERVAL = _env_num(
+    "MODEL_ADMISSION_HEARTBEAT_INTERVAL", 15.0, float, minimum=0.1)
+
 # ---- 领域包（Domain Pack）：通用内核 + 可插拔领域能力 ----
 # 每个包是 packs/ 下的一个目录（pack.yaml + tools/ + skills/ + prompt.md），
 # 禁用某个包后其工具/技能/提示词即从 Agent 消失，可整体替换。

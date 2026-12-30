@@ -228,10 +228,10 @@ def test_ac1_kb_members_table_registered_pg_and_migration():
     from server import kb_members
     assert kb_members is not None
     assert "kb_members" in db.PG_TABLES
-    assert len(db.PG_TABLES) == 24
+    assert len(db.PG_TABLES) == 25
     assert "CREATE TABLE IF NOT EXISTS kb_members" in db.PG_DDL
     assert "kb_members" in migrate_db.STATE_TABLES
-    assert len(migrate_db.STATE_TABLES) == 22
+    assert len(migrate_db.STATE_TABLES) == 23
     assert migrate_db.TABLE_SOURCES.get("kb_members") == "state"
     assert "kb_members" in migrate_db.OPTIONAL_TABLES
     assert "kb_members" not in migrate_db.TRANSIENT_TABLES

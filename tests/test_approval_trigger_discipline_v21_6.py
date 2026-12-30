@@ -163,7 +163,7 @@ def test_ac6_docs_updated():
     plan = (ROOT / "docs/PLAN.md").read_text(encoding="utf-8")
     assert "21.6 ✅" in plan and "21.6-approval-trigger-discipline.md" in plan
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "**版本：v0.100**" in readme or "**版本：v0.100.1**" in readme
+    assert "**版本：v0.100**" in readme or "**版本：v0.100.1**" in readme or "**版本：v0.101**" in readme
     handoff = (ROOT / "docs/HANDOFF.md").read_text(encoding="utf-8")
     assert "只提交 local/domain-packs、不推送、不触碰 master/.sync-master" in handoff
     for v in ("v0.84", "v0.90", "v0.92", "v0.93", "v0.94", "v0.95", "v0.99.1"):

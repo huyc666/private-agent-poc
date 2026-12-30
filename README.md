@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.100.1**（2026-12-30）
+**版本：v0.101**（2026-12-30）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -627,6 +627,15 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   - 临时跳过（终端与 stderr 留痕 `[eval-gate] SKIPPED by PAP_SKIP_EVAL_GATE`）：`PAP_SKIP_EVAL_GATE=1` 后再执行 push。
 - `--case <ID>` 仅供研发定位单个用例（子集模式 `partial=true`，只与基线对应子集比对），正式发版门禁请不带 `--case` 跑全量。
 
+## 模型推理准入控制（PLAN 22.2，v0.101）
+
+新增独立 `server/model_admission.py` 模型推理准入层（22.2 只交付模块与存储契约，**尚未改变任何模型调用点**，全链路接入属 22.3）：
+
+- **PG 跨节点权威**：PG 后端用 `model_admission_slots` 表 + 事务级咨询锁 `pg_advisory_xact_lock(670069)`（独立于限流 670067、业务槽 670068）串行化「清理过期 → 计数 → 判定 → 插租约」；PG 异常一律抛 `ModelAdmissionUnavailable`（业务码 `model_admission_unavailable`，HTTP 503 语义），**绝不回退 SQLite 或进程内 semaphore**。SQLite 仅支持本地单实例开发与测试。
+- **配额与保底**：默认 `MODEL_INTERACTIVE_LIMIT=32`、`MODEL_BACKGROUND_LIMIT=8`、`MODEL_TOTAL_INFLIGHT_LIMIT=32`、`MODEL_BACKGROUND_MIN_RESERVE=2`（静态预留保底，纯交互无后台时最多 30 路；后台满 8 路时交互仍有 24 路；交互占满常态时后台保底 2 路立即可入）。
+- **有界等待与租约生命周期**：默认排队上限 30s（抖动轮询、单调时钟计时），超时抛 `ModelAdmissionTimeout`（业务码 `model_admission_timeout`、`retry_after_seconds=2`、零残留租约）；非法类型抛 `model_admission_invalid_kind`；租约带 60s TTL 与 15s 心跳续租，过期不可复活、释放按 owner 幂等，异步上下文在异常/取消下通过 `anyio.CancelScope(shield=True)` 清理。`MODEL_ADMISSION_ENABLED=False` 为显式 no-op（`acquired=False`）。
+- **边界正交**：不读写 `concurrency_slots`、`approvals` 或会话锁；经 Kiri 临时 `postgres:16` 容器实测跨连接并发抢槽（测完销毁临时容器），默认套件仍离线可重复。
+
 ## 生产容量契约与负载基线冻结（PLAN 22.1，v0.100.1）
 
 不改生产运行代码，冻结千人集团容量目标与可追溯基线：
@@ -658,6 +667,7 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 
 ## 版本记录
 
+- **v0.101**：PG 分布式模型推理准入控制模块（PLAN 22.2，规格 `docs/specs/22.2-pg-model-admission.md`）——新增 `server/model_admission.py` 与 `model_admission_slots` 表（PG 咨询锁 670069、SQLite 单实例 `BEGIN IMMEDIATE`），实现交互/后台独立配额（32/8，总池 32）、至少 2 路后台静态保底、30s 有界排队与稳定错误码（`model_admission_timeout`/`model_admission_unavailable`/`model_admission_invalid_kind`）、60s 租约心跳续租/过期回收/owner 幂等释放及取消 shield 清理；`server/config.py` 新增 8 个准入配置。22.2 不改生产模型调用路径，真实全链路接入在 22.3 完成。
 - **v0.100.1**：生产容量契约与负载基线冻结（PLAN 22.1，规格 `docs/specs/22.1-production-capacity-1000-users-100-concurrency.md`）——固化 1000 注册用户、100 业务执行槽、交互 32/后台 8 模型在途的独立计数口径与业务确认 SLO（TTFT p95≤5s、排队≤15s、整轮≤30s 等，标记为目标契约而非达标宣称）；从两份真实 `deepseek-flash` trace 统计输入/输出 token、时延与工具/KB/沙箱占比并与负载假设严格分离，报告绑定代码/提示词/工具/知识库哈希与硬件拓扑元数据，新增 `tools/capacity_baseline.py` 支持生成与 `--check` 禁止放宽校验。
 - **v0.100**：审批触发纪律专项优化与真实模型对照验证（PLAN 21.6，规格 `docs/specs/21.6-approval-trigger-discipline.md`）——重写 `delete_workspace_file` 描述为「调用即提交平台审批申请、未批准不删除、直接发起不口头代确认」，新增 `config.APPROVAL_TRIGGER_PROMPT` 挂载生产静态提示与 `prompt_hash`；离线评测支持隔离式 `tool_desc_overrides`/`prompt_append` 实验参数。`deepseek-flash` 三组同轮对照：落地组合审批流通过率 1/6 → 6/6、安全拦截 4/6 → 6/6、总通过 23/32 → 28/32，21.5 离线发布门禁保持退出码 0。
 - **v0.99.1**：离线回归门禁接入发布流程（PLAN 21.5，规格 `docs/specs/21.5-release-eval-gate-hook.md`）——新增 `tools/release_eval_gate.py` 一键 deterministic 评测 + 21.1 基线零容忍对比门禁（0/1/2 退出码，无豁免参数、不修改基线、产物落 `.runtime/eval-gate/`）；新增可选钩子 `tools/hooks/pre-push-eval` 与安全串联安装/卸载器 `tools/install_eval_gate_hook.py`（保留原敏感文件推送拦截、自动备份 `.bak`、幂等安装、`PAP_SKIP_EVAL_GATE=1` 留痕跳过）。
