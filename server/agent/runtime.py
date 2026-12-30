@@ -12,10 +12,12 @@ from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable
 
 import anyio
+from langchain_core.messages import AIMessageChunk
+from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from .. import (approval, config, connectors, context_summary, custom_tools,
-                db, limits, packs, sessions, skills, telemetry, usage,
+                db, limits, model_admission, packs, sessions, skills, telemetry, usage,
                 tools_admin)
 from ..state import STATE
 
@@ -180,6 +182,46 @@ def _dynamic_prompt(state: dict) -> list:
     msgs = state.get("messages") or []
     return [SystemMessage(content=system)] + list(msgs)
 
+class _ReasoningChatOpenAI(ChatOpenAI):
+    """ChatOpenAI + DeepSeek 思维链透传 + PLAN 22.3 单次模型调用准入租约。"""
+
+    def _convert_chunk_to_generation_chunk(self, chunk, default_chunk_class,
+                                           base_generation_info):
+        gen = super()._convert_chunk_to_generation_chunk(
+            chunk, default_chunk_class, base_generation_info)
+        if gen is not None and isinstance(gen.message, AIMessageChunk):
+            choices = chunk.get("choices") or []
+            delta = (choices[0].get("delta") or {}) if choices else {}
+            rc = delta.get("reasoning_content")
+            if rc:
+                gen.message.additional_kwargs["reasoning_content"] = rc
+        return gen
+
+    async def _check_quota_before_llm(self) -> None:
+        try:
+            await asyncio.to_thread(
+                limits.check_quota, usage.current_user.get() or "anonymous")
+        except db.DatabaseUnavailable as exc:
+            raise limits.QuotaExceeded("quota store unavailable") from exc
+
+    def _admission_ctx(self) -> dict:
+        return {
+            "session_id": usage.current_session.get() or "",
+            "run_id": usage.current_run.get() or "",
+        }
+
+    async def _agenerate(self, *args, **kwargs):
+        await self._check_quota_before_llm()
+        async with model_admission.model_call_scope(**self._admission_ctx()):
+            return await super()._agenerate(*args, **kwargs)
+
+    async def _astream(self, *args, **kwargs):
+        await self._check_quota_before_llm()
+        async with model_admission.model_call_scope(**self._admission_ctx()):
+            async for chunk in super()._astream(*args, **kwargs):
+                yield chunk
+
+
 async def build_agent() -> None:
     """在应用启动时调用一次。Mock 模式下只登记工具名。"""
     # 启动即打印压缩配置（评审 P3：阈值配错/忘配时在日志一眼可见，不必等触发）
@@ -197,45 +239,6 @@ async def build_agent() -> None:
         _rebuild_graph()
         logger.info("[agent] MOCK_LLM=true，使用 Mock 模式（不连接模型）")
         return
-
-    from langchain_core.messages import AIMessageChunk
-    from langchain_openai import ChatOpenAI
-
-    class _ReasoningChatOpenAI(ChatOpenAI):
-        """ChatOpenAI + DeepSeek 风格思维链透传（v0.17.7）。
-        langchain-openai 的通用转换器会丢弃 delta.reasoning_content（其文档明示
-        「reasoning 字段不提取，请用 provider 专属子类」），而思维链是前端
-        「💭 思考过程」展示的数据来源。这里以最小侵入把该字段挂回
-        AIMessageChunk.additional_kwargs，供 agent 流式管线透出 reasoning 事件。
-        覆盖的是私有转换方法：升级 langchain-openai 后需复核签名。"""
-
-        def _convert_chunk_to_generation_chunk(self, chunk, default_chunk_class,
-                                               base_generation_info) -> Any:
-            gen = super()._convert_chunk_to_generation_chunk(
-                chunk, default_chunk_class, base_generation_info)
-            if gen is not None and isinstance(gen.message, AIMessageChunk):
-                choices = chunk.get("choices") or []
-                delta = (choices[0].get("delta") or {}) if choices else {}
-                rc = delta.get("reasoning_content")
-                if rc:
-                    gen.message.additional_kwargs["reasoning_content"] = rc
-            return gen
-
-        async def _check_quota_before_llm(self) -> None:
-            try:
-                await asyncio.to_thread(
-                    limits.check_quota, usage.current_user.get() or "anonymous")
-            except db.DatabaseUnavailable as exc:
-                raise limits.QuotaExceeded("quota store unavailable") from exc
-
-        async def _agenerate(self, *args, **kwargs):
-            await self._check_quota_before_llm()
-            return await super()._agenerate(*args, **kwargs)
-
-        async def _astream(self, *args, **kwargs):
-            await self._check_quota_before_llm()
-            async for chunk in super()._astream(*args, **kwargs):
-                yield chunk
 
     STATE.llm = _ReasoningChatOpenAI(
         model=config.MODEL_NAME,

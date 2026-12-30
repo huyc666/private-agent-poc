@@ -6,6 +6,7 @@ SQLite 仅支持本地单实例开发测试。22.2 只提供准入模块，不�
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import logging
 import random
 import threading
@@ -21,6 +22,13 @@ logger = logging.getLogger(__name__)
 
 PG_ADVISORY_LOCK_KEY = 670069
 VALID_KINDS = ("interactive", "background")
+
+current_kind: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "model_admission_kind", default="interactive")
+last_wait_ms: contextvars.ContextVar[float] = contextvars.ContextVar(
+    "model_admission_last_wait_ms", default=0.0)
+_in_model_call: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "model_admission_in_call", default=False)
 
 _schema_lock = threading.Lock()
 _schema_ready_key: tuple[str, str] = ("", "")
@@ -316,3 +324,84 @@ def acquire(kind: str, session_id: str = "", run_id: str = "",
     return ModelAdmissionGrant(
         kind=kind, session_id=session_id, run_id=run_id,
         timeout=timeout, owner_prefix=owner_prefix)
+
+
+@contextlib.contextmanager
+def call_kind(kind: str):
+    _validate_kind(kind)
+    token = current_kind.set(kind)
+    try:
+        yield
+    finally:
+        current_kind.reset(token)
+
+
+@contextlib.asynccontextmanager
+async def model_call_scope(session_id: str = "", run_id: str = "", timeout: float | None = None):
+    """模型单次生成/流租约作用域；嵌套重入不重复占槽。"""
+    if not config.MODEL_ADMISSION_ENABLED or _in_model_call.get():
+        yield None
+        return
+    kind = current_kind.get()
+    async with acquire(kind, session_id=session_id, run_id=run_id, timeout=timeout) as grant:
+        last_wait_ms.set(grant.wait_ms)
+        logger.debug("[model_admission] kind=%s wait_ms=%.1f lease=%s",
+                     kind, grant.wait_ms, grant.lease_id)
+        tok = _in_model_call.set(True)
+        try:
+            yield grant
+        finally:
+            _in_model_call.reset(tok)
+
+
+class _SyncGrant:
+    def __init__(self, lease_id: str, kind: str, owner: str, acquired: bool, wait_ms: float):
+        self.lease_id = lease_id
+        self.kind = kind
+        self.owner = owner
+        self.acquired = acquired
+        self.wait_ms = wait_ms
+
+
+@contextlib.contextmanager
+def acquire_sync(kind: str = "background", session_id: str = "", run_id: str = "",
+                 timeout: float | None = None, owner_prefix: str | None = None):
+    """同步调用路径的模型准入租约（用于同步 ChatOpenAI.invoke）。"""
+    _validate_kind(kind)
+    if not config.MODEL_ADMISSION_ENABLED:
+        yield _SyncGrant("", kind, "", False, 0.0)
+        return
+    wait_timeout = float(config.MODEL_ADMISSION_WAIT_TIMEOUT if timeout is None else timeout)
+    owner = f"{owner_prefix or instance.INSTANCE_ID}:{uuid.uuid4().hex[:8]}"
+    start = time.monotonic()
+    deadline = start + max(0.0, wait_timeout)
+    lease_id = None
+    while True:
+        lease_id = acquire_lease(kind, owner, session_id, run_id)
+        if lease_id is not None:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ModelAdmissionTimeout()
+        time.sleep(min(random.uniform(0.05, 0.15), remaining))
+    stop = threading.Event()
+
+    def _renew_loop() -> None:
+        interval = max(0.05, float(config.MODEL_ADMISSION_HEARTBEAT_INTERVAL))
+        while not stop.wait(interval):
+            try:
+                renew_lease(lease_id, owner)
+            except Exception:
+                logger.debug("[model_admission] 同步租约续租异常")
+
+    th = threading.Thread(target=_renew_loop, name="model-adm-renew", daemon=True)
+    th.start()
+    try:
+        yield _SyncGrant(lease_id, kind, owner, True, (time.monotonic() - start) * 1000.0)
+    finally:
+        stop.set()
+        th.join(timeout=2.0)
+        try:
+            release_lease(lease_id, owner)
+        except Exception as exc:
+            logger.warning("[model_admission] 同步租约释放失败: %s", type(exc).__name__)

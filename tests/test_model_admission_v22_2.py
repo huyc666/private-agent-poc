@@ -355,7 +355,7 @@ def test_ac7_pg_sql_contract_and_docs(sqlite_env, monkeypatch):
 
     root = Path(__file__).resolve().parent.parent
     readme = (root / "README.md").read_text(encoding="utf-8")
-    assert "**版本：v0.101**" in readme and "PLAN 22.2" in readme
+    assert ("**版本：v0.101**" in readme or "**版本：v0.102**" in readme) and "PLAN 22.2" in readme
     plan = (root / "docs/PLAN.md").read_text(encoding="utf-8")
     line = next(l for l in plan.splitlines() if l.startswith("| 22.2"))
     assert "22.2 ✅" in line

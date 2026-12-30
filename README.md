@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.101**（2026-12-30）
+**版本：v0.102**（2026-12-30）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -627,6 +627,12 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   - 临时跳过（终端与 stderr 留痕 `[eval-gate] SKIPPED by PAP_SKIP_EVAL_GATE`）：`PAP_SKIP_EVAL_GATE=1` 后再执行 push。
 - `--case <ID>` 仅供研发定位单个用例（子集模式 `partial=true`，只与基线对应子集比对），正式发版门禁请不带 `--case` 跑全量。
 
+## 全模型调用链接入与背压（PLAN 22.3，v0.102）
+
+- 主模型 `_ReasoningChatOpenAI`（提升为 `server/agent/runtime.py` 模块级类）的 `_agenerate` 与 `_astream` 在配额检查后、真实推理期间持有 `model_admission.model_call_scope` 单次模型租约（粒度=一次模型生成/流，工具执行与审批挂起期间零占用；嵌套重入不重复占槽）。
+- 调用类型上下文 `model_admission.call_kind` 与同步租约 `acquire_sync`：调度作业 `_run_gated` 内模型调用按 `background` 计费；记忆判重 `llm_judge_pair` 的同步 `ChatOpenAI.invoke` 使用 `background` 同步租约并在超时/异常时降级为 `uncertain`。
+- 背压错误契约：`ModelAdmissionTimeout` / `ModelAdmissionUnavailable` 在 `stream_reply` 内层与外层映射为 SSE `error` 事件（`code=model_admission_timeout` / `model_admission_unavailable`，中文用户提示，不泄漏内部异常），入站连接器 `deliver_inbound` 映射 HTTP 429 / 503 语义。
+
 ## 模型推理准入控制（PLAN 22.2，v0.101）
 
 新增独立 `server/model_admission.py` 模型推理准入层（22.2 只交付模块与存储契约，**尚未改变任何模型调用点**，全链路接入属 22.3）：
@@ -667,6 +673,7 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 
 ## 版本记录
 
+- **v0.102**：全模型调用链接入与背压（PLAN 22.3，规格 `docs/specs/22.3-model-call-admission-wiring.md`）——`_ReasoningChatOpenAI` 模块级化并在 `_agenerate`/`_astream` 接入 `model_call_scope`（单次尝试粒度、重入保护、shield 释放），调度 `_run_gated` 与记忆判重 `llm_judge_pair` 以 `background` 类型准入，SSE 与入站通道统一映射 `model_admission_timeout`（429）与 `model_admission_unavailable`（503）；Kiri 真实 PostgreSQL 跨连接争用测试与 `deepseek-flash` 4 路冒烟（峰值交互 3 + 后台 1 = 4，零残留）通过。
 - **v0.101**：PG 分布式模型推理准入控制模块（PLAN 22.2，规格 `docs/specs/22.2-pg-model-admission.md`）——新增 `server/model_admission.py` 与 `model_admission_slots` 表（PG 咨询锁 670069、SQLite 单实例 `BEGIN IMMEDIATE`），实现交互/后台独立配额（32/8，总池 32）、至少 2 路后台静态保底、30s 有界排队与稳定错误码（`model_admission_timeout`/`model_admission_unavailable`/`model_admission_invalid_kind`）、60s 租约心跳续租/过期回收/owner 幂等释放及取消 shield 清理；`server/config.py` 新增 8 个准入配置。22.2 不改生产模型调用路径，真实全链路接入在 22.3 完成。
 - **v0.100.1**：生产容量契约与负载基线冻结（PLAN 22.1，规格 `docs/specs/22.1-production-capacity-1000-users-100-concurrency.md`）——固化 1000 注册用户、100 业务执行槽、交互 32/后台 8 模型在途的独立计数口径与业务确认 SLO（TTFT p95≤5s、排队≤15s、整轮≤30s 等，标记为目标契约而非达标宣称）；从两份真实 `deepseek-flash` trace 统计输入/输出 token、时延与工具/KB/沙箱占比并与负载假设严格分离，报告绑定代码/提示词/工具/知识库哈希与硬件拓扑元数据，新增 `tools/capacity_baseline.py` 支持生成与 `--check` 禁止放宽校验。
 - **v0.100**：审批触发纪律专项优化与真实模型对照验证（PLAN 21.6，规格 `docs/specs/21.6-approval-trigger-discipline.md`）——重写 `delete_workspace_file` 描述为「调用即提交平台审批申请、未批准不删除、直接发起不口头代确认」，新增 `config.APPROVAL_TRIGGER_PROMPT` 挂载生产静态提示与 `prompt_hash`；离线评测支持隔离式 `tool_desc_overrides`/`prompt_append` 实验参数。`deepseek-flash` 三组同轮对照：落地组合审批流通过率 1/6 → 6/6、安全拦截 4/6 → 6/6、总通过 23/32 → 28/32，21.5 离线发布门禁保持退出码 0。

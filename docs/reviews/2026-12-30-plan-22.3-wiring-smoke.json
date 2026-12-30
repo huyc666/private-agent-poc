@@ -1,0 +1,48 @@
+{
+  "plan": "22.3",
+  "model": "deepseek-flash",
+  "base_url": "https://api.deepseek.com/v1",
+  "limits": {
+    "interactive": 3,
+    "background": 1,
+    "total": 4,
+    "reserve": 1
+  },
+  "peak_inflight": {
+    "total": 4,
+    "interactive": 3,
+    "background": 1
+  },
+  "after_inflight": {
+    "interactive": 0,
+    "background": 0,
+    "total": 0
+  },
+  "results": [
+    {
+      "idx": 0,
+      "kind": "interactive",
+      "latency_ms": 834.3,
+      "reply_preview": "0+1等于1。"
+    },
+    {
+      "idx": 1,
+      "kind": "interactive",
+      "latency_ms": 663.2,
+      "reply_preview": "1+1等于2。"
+    },
+    {
+      "idx": 2,
+      "kind": "interactive",
+      "latency_ms": 783.5,
+      "reply_preview": "2+1等于3。"
+    },
+    {
+      "idx": 3,
+      "kind": "background",
+      "latency_ms": 662.7,
+      "reply_preview": "3+1等于4。"
+    }
+  ],
+  "passed": true
+}

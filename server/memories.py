@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 
-from . import audit, config, db
+from . import audit, config, db, model_admission
 
 logger = logging.getLogger(__name__)
 
@@ -377,7 +377,8 @@ def llm_judge_pair(content_a: str, content_b: str) -> str:
             timeout=config.MEMORY_DEDUP_TIMEOUT,
             max_retries=0,
         )
-        resp = llm.invoke(_JUDGE_PROMPT.format(a=content_a, b=content_b))
+        with model_admission.acquire_sync(kind="background"):
+            resp = llm.invoke(_JUDGE_PROMPT.format(a=content_a, b=content_b))
         text = resp.content if hasattr(resp, "content") else str(resp)
         import json as _json
         import re as _re

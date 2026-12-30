@@ -15,7 +15,7 @@ import anyio
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from .. import (approval, config, connectors, context_summary, custom_tools,
-                db, limits, packs, sessions, skills, telemetry, usage,
+                db, limits, model_admission, packs, sessions, skills, telemetry, usage,
                 tools_admin, ui_cards)
 from ..state import STATE
 
@@ -275,6 +275,17 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
                 yield {"type": "error", "code": "quota_exceeded",
                        "content": "费用配额已用尽，请联系管理员"}
                 return
+            except model_admission.ModelAdmissionTimeout as e:
+                await _record_run(usage._mono(), "error")
+                yield {"type": "error", "code": e.code,
+                       "content": "当前模型繁忙，请稍后重试",
+                       "retry_after": e.retry_after_seconds}
+                return
+            except model_admission.ModelAdmissionUnavailable as e:
+                await _record_run(usage._mono(), "error")
+                yield {"type": "error", "code": e.code,
+                       "content": "模型准入服务暂不可用，请稍后重试"}
+                return
             except TimeoutError:
                 await _record_run(usage._mono(), "error")
                 yield {"type": "error", "code": "model_timeout",
@@ -366,6 +377,15 @@ async def stream_reply(messages: list[dict], session_id: str = "default",
         await _record_run(usage._mono(), "error")
         yield {"type": "error", "code": "quota_exceeded",
                "content": "费用配额已用尽，请联系管理员"}
+    except model_admission.ModelAdmissionTimeout as e:
+        await _record_run(usage._mono(), "error")
+        yield {"type": "error", "code": e.code,
+               "content": "当前模型繁忙，请稍后重试",
+               "retry_after": e.retry_after_seconds}
+    except model_admission.ModelAdmissionUnavailable as e:
+        await _record_run(usage._mono(), "error")
+        yield {"type": "error", "code": e.code,
+               "content": "模型准入服务暂不可用，请稍后重试"}
     except asyncio.CancelledError:
         if timed_out:
             if current_task is not None and hasattr(current_task, "uncancel"):

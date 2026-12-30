@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import audit, auth, config, custom_tools, db, instance
+from .. import audit, auth, config, custom_tools, db, instance, model_admission
 from .. import orchestration as orch, usage
 from ..state import STATE
 
@@ -54,7 +54,8 @@ async def _run_gated(job: dict) -> None:
     try:
         async with _gate():
             started = True
-            await _executor.execute_job(job)
+            with model_admission.call_kind("background"):
+                await _executor.execute_job(job)
     except asyncio.CancelledError:
         if not started:
             # 排队期间停机：作业从未执行，主动落终态，避免留成

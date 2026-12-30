@@ -5,7 +5,7 @@ import logging
 import os
 import secrets
 
-from . import (agent, approval, config, connectors, db, limits, session_lock,
+from . import (agent, approval, config, connectors, db, limits, model_admission, session_lock,
                sessions, usage)
 
 logger = logging.getLogger(__name__)
@@ -101,6 +101,8 @@ async def _deliver_inbound_with_slot(
     collected: list[str] = []
     approval_id = ""
     status = "ok"
+    err_code = ""
+    err_http = 0
     try:
         async with asyncio.timeout(config.CONNECTOR_INBOUND_TIMEOUT):
             async with agent.session_lock(sid):
@@ -127,7 +129,7 @@ async def _deliver_inbound_with_slot(
                             session_id=sid, user_id=owner, run_id=run_id,
                             generation=gen, identity=identity)) as agen:
                         async for ev in agen:
-                            if lease.lost:
+                            if getattr(lease, "lost", False):
                                 status = "error"
                                 break
                             if ev["type"] == "token":
@@ -138,6 +140,9 @@ async def _deliver_inbound_with_slot(
                                 break
                             elif ev["type"] == "error":
                                 status = "error"
+                                err_code = str(ev.get("code") or "")
+                                if ev.get("http_status"):
+                                    err_http = int(ev["http_status"])
                                 collected.append(str(ev.get("content") or ""))
                                 break
                     reply = "".join(collected).strip()
@@ -147,6 +152,13 @@ async def _deliver_inbound_with_slot(
                             "assistant", reply)
                 finally:
                     await lease.__aexit__()
+    except model_admission.ModelAdmissionTimeout as e:
+        return {"status": "error", "code": e.code, "http_status": 429,
+                "retry_after": e.retry_after_seconds,
+                "error": "当前模型繁忙，请稍后重试", "reply": ""}
+    except model_admission.ModelAdmissionUnavailable as e:
+        return {"status": "error", "code": e.code, "http_status": 503,
+                "error": "模型准入服务暂不可用，请稍后重试", "reply": ""}
     except TimeoutError:
         return {"status": "error", "error": "连接器入站处理超时"}
     except Exception as e:
@@ -155,6 +167,9 @@ async def _deliver_inbound_with_slot(
 
     reply = "".join(collected).strip()
     result = {"status": status, "session_id": sid, "reply": reply}
+    if status == "error" and err_code in ("model_admission_timeout", "model_admission_unavailable"):
+        result["code"] = err_code
+        result["http_status"] = err_http or (429 if err_code == "model_admission_timeout" else 503)
     if approval_id:
         result["approval_id"] = approval_id
     if status == "ok":
