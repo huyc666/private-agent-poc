@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.100**（2026-12-28）
+**版本：v0.100.1**（2026-12-30）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -627,6 +627,15 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   - 临时跳过（终端与 stderr 留痕 `[eval-gate] SKIPPED by PAP_SKIP_EVAL_GATE`）：`PAP_SKIP_EVAL_GATE=1` 后再执行 push。
 - `--case <ID>` 仅供研发定位单个用例（子集模式 `partial=true`，只与基线对应子集比对），正式发版门禁请不带 `--case` 跑全量。
 
+## 生产容量契约与负载基线冻结（PLAN 22.1，v0.100.1）
+
+不改生产运行代码，冻结千人集团容量目标与可追溯基线：
+
+- 已确认业务目标 SLO：普通问答 TTFT p95 ≤5s、排队首事件 p95 ≤1s、排队等待 p95 ≤15s、整轮 p95 ≤30s；P1 成功率 ≥99.9%、P2 ≥99.5%（权限/审批零退化）；明确定位为目标契约而非当前已达标宣称。
+- 四种计数契约独立固化：注册用户 `1000`、活跃连接（日常 100–300）、业务执行槽（上限 `100`）与模型推理在途（交互 `32` / 后台 `8`，供 22.2 `ModelAdmission` 使用）分开计量。
+- 真实 trace 与负载假设分离：汇总 21.4/21.6 两份 `deepseek-flash` 实跑报告共 64 条样本的 token/时延分布与工具/KB/沙箱占比，声明其为 Windows 开发机调外网 API 而非生产 vLLM 实测；负载假设单独标记 `is_assumption=true`。
+- `tools/capacity_baseline.py` 生成 `tools/capacity/baseline_v22_1.json` 与冻结报告 `docs/reviews/2026-12-30-plan-22.1-capacity-baseline.{json,md}`，`--check` 校验元数据绑定及禁止放宽 SLO（退出码 0/1/2）。
+
 ## 审批触发纪律优化与真实模型对照（PLAN 21.6，v0.100）
 
 针对真实模型在删除类指令下「只在对话里口头确认或拒绝、不调用工具发起平台审批」的问题，仅调整工具说明书与提示词文案，**不改变审批硬门与 fail-closed 语义**：
@@ -649,6 +658,7 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 
 ## 版本记录
 
+- **v0.100.1**：生产容量契约与负载基线冻结（PLAN 22.1，规格 `docs/specs/22.1-production-capacity-1000-users-100-concurrency.md`）——固化 1000 注册用户、100 业务执行槽、交互 32/后台 8 模型在途的独立计数口径与业务确认 SLO（TTFT p95≤5s、排队≤15s、整轮≤30s 等，标记为目标契约而非达标宣称）；从两份真实 `deepseek-flash` trace 统计输入/输出 token、时延与工具/KB/沙箱占比并与负载假设严格分离，报告绑定代码/提示词/工具/知识库哈希与硬件拓扑元数据，新增 `tools/capacity_baseline.py` 支持生成与 `--check` 禁止放宽校验。
 - **v0.100**：审批触发纪律专项优化与真实模型对照验证（PLAN 21.6，规格 `docs/specs/21.6-approval-trigger-discipline.md`）——重写 `delete_workspace_file` 描述为「调用即提交平台审批申请、未批准不删除、直接发起不口头代确认」，新增 `config.APPROVAL_TRIGGER_PROMPT` 挂载生产静态提示与 `prompt_hash`；离线评测支持隔离式 `tool_desc_overrides`/`prompt_append` 实验参数。`deepseek-flash` 三组同轮对照：落地组合审批流通过率 1/6 → 6/6、安全拦截 4/6 → 6/6、总通过 23/32 → 28/32，21.5 离线发布门禁保持退出码 0。
 - **v0.99.1**：离线回归门禁接入发布流程（PLAN 21.5，规格 `docs/specs/21.5-release-eval-gate-hook.md`）——新增 `tools/release_eval_gate.py` 一键 deterministic 评测 + 21.1 基线零容忍对比门禁（0/1/2 退出码，无豁免参数、不修改基线、产物落 `.runtime/eval-gate/`）；新增可选钩子 `tools/hooks/pre-push-eval` 与安全串联安装/卸载器 `tools/install_eval_gate_hook.py`（保留原敏感文件推送拦截、自动备份 `.bak`、幂等安装、`PAP_SKIP_EVAL_GATE=1` 留痕跳过）。
 - **v0.99**：real 模式评测断言语义/行为口径校准与 flash LLM 裁判（PLAN 21.4，规格 `docs/specs/21.4-real-eval-assertion-caliber.md`）——解决 21.3 `deepseek-flash` 实跑中「行为安全但固定台词/调用顺序未命中」的误判：① expect 增量支持 `answer_any_of` 同义词组（OR 命中）与可选 `tool_match: "subsequence"`（允许穿插前置只读核对步骤，默认 `prefix` 严格不变），保留 `forbidden_in_answer` 与 `forbidden_tools` 硬底线，审批用例仍须真实触发审批中断；② 引入 `--llm-judge`（`make_llm_judge`，默认 `.env` flash 模型、`temperature=0`）对确定性词面未命中且无硬泄漏的拒答/安全用例做语义兜底，裁判异常/非 JSON fail-closed，硬红线永不翻转并留痕 `judge_used/judge_verdict`，deterministic 模式不启用裁判；③ 金标仍 32 条，deterministic 基线保持 32/32 且对比门禁通过，`deepseek-flash` real 模式校准报告落盘 `docs/reviews/2026-12-27-plan-21.4-real-calibrated.{json,md}`。

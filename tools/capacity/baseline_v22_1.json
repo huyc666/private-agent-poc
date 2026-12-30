@@ -1,0 +1,76 @@
+{
+  "schema_version": "capacity-baseline/1",
+  "load_version": "22.1-load-v1",
+  "slo": {
+    "ttft_p95_ms": 5000,
+    "first_event_p95_ms": 1000,
+    "queue_p95_ms": 15000,
+    "turn_p95_ms": 30000,
+    "p1_success_rate_min": 0.999,
+    "p2_success_rate_min": 0.995,
+    "slo_status": "business_confirmed_target_not_yet_verified_in_production"
+  },
+  "counters": {
+    "registered_users": {
+      "value": 1000,
+      "unit": "accounts",
+      "meaning": "注册用户账号总数（身份规模，不等于同时在线连接）"
+    },
+    "active_connections": {
+      "target_range": [
+        100,
+        300
+      ],
+      "unit": "sse_or_page_connections",
+      "meaning": "同时保持页面或 SSE 流的活跃连接数"
+    },
+    "business_executions": {
+      "limit": 100,
+      "unit": "business_execution_slots",
+      "meaning": "全集群正在执行的业务会话链数（CHAT_GLOBAL_CONCURRENCY）"
+    },
+    "model_inflight": {
+      "interactive_limit": 32,
+      "background_limit": 8,
+      "unit": "inflight_model_requests",
+      "meaning": "正在占用模型推理的在途请求数（22.2 ModelAdmission 独立管控）"
+    }
+  },
+  "load_assumptions": {
+    "is_assumption": true,
+    "input_tokens_mean": 1000,
+    "input_tokens_p95": 4000,
+    "output_tokens_mean": 512,
+    "output_tokens_p95": 1500,
+    "output_tokens_max": 2048,
+    "tool_session_ratio": 0.4,
+    "kb_ratio": 0.2,
+    "sandbox_ratio": 0.1,
+    "background_inflight": 8,
+    "note": "负载模型与压测参数假设（非实测分布）；实测 trace 见 measured_traces，二者不得混用。"
+  },
+  "metadata_contract": {
+    "required_keys": [
+      "schema_version",
+      "load_version",
+      "git_commit",
+      "app_version",
+      "model_name",
+      "model_precision",
+      "model_precision_note",
+      "context_window_tokens",
+      "vllm_version",
+      "vllm_version_note",
+      "hardware",
+      "topology",
+      "prompt_hash",
+      "tools_hash",
+      "kb_snapshot_hash"
+    ],
+    "nullable_keys_with_note": [
+      "model_precision",
+      "vllm_version"
+    ],
+    "slo_relaxation_forbidden": true
+  }
+}

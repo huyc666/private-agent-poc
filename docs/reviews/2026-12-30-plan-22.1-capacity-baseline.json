@@ -1,0 +1,193 @@
+{
+  "schema_version": "capacity-baseline/1",
+  "load_version": "22.1-load-v1",
+  "slo": {
+    "ttft_p95_ms": 5000,
+    "first_event_p95_ms": 1000,
+    "queue_p95_ms": 15000,
+    "turn_p95_ms": 30000,
+    "p1_success_rate_min": 0.999,
+    "p2_success_rate_min": 0.995,
+    "slo_status": "business_confirmed_target_not_yet_verified_in_production"
+  },
+  "counters": {
+    "registered_users": {
+      "value": 1000,
+      "unit": "accounts",
+      "meaning": "注册用户账号总数（身份规模，不等于同时在线连接）"
+    },
+    "active_connections": {
+      "target_range": [
+        100,
+        300
+      ],
+      "unit": "sse_or_page_connections",
+      "meaning": "同时保持页面或 SSE 流的活跃连接数"
+    },
+    "business_executions": {
+      "limit": 100,
+      "unit": "business_execution_slots",
+      "meaning": "全集群正在执行的业务会话链数（CHAT_GLOBAL_CONCURRENCY）"
+    },
+    "model_inflight": {
+      "interactive_limit": 32,
+      "background_limit": 8,
+      "unit": "inflight_model_requests",
+      "meaning": "正在占用模型推理的在途请求数（22.2 ModelAdmission 独立管控）"
+    }
+  },
+  "source_disclaimer": "本 measured_traces 来自 Windows 开发机评测进程经 HTTPS 调用外网 deepseek-flash API（32×2 条金标任务），模型权重精度与 vLLM 版本对客户端不可见；它不是目标 Linux+PG+vLLM 生产拓扑上的硬件压测结论，也不能证明生产 SLO 已达标。沙箱工具 run_python_code 虽被调用，但开发环境未挂真实沙箱（fail-closed 未启用），故工具调用占比不等于真实沙箱有效执行占比。",
+  "metadata": {
+    "git_commit": "05718d5c3972-dirty",
+    "app_version": "v0.100",
+    "model_name": "deepseek-flash",
+    "prompt_hash": "d5e3610b43a5e14a",
+    "tools_hash": "ecd6160a65b9867e",
+    "kb_snapshot_hash": "8e1662c5ee5e7716",
+    "python_version": "3.12.10",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "schema_version": "capacity-baseline/1",
+    "load_version": "22.1-load-v1",
+    "git_dirty": true,
+    "model_precision": null,
+    "model_precision_note": "外网模型 API 不向客户端暴露权重精度；22.5/22.6 生产 vLLM 标定时必须填写实测精度。",
+    "context_window_tokens": 32768,
+    "vllm_version": null,
+    "vllm_version_note": "开发 trace 直接调用外网模型 API，不经自建 vLLM；生产实测报告必须填写实际 vLLM 版本。",
+    "hardware": {
+      "client_os": "Windows-10-10.0.19045-SP0",
+      "client_python": "3.12.10",
+      "local_gpu": "无（开发机纯客户端，推理在远端模型服务）",
+      "production_gpu_target": "2 台 × 2×80GB GPU（起步假设，待 22.5 实测标定）"
+    },
+    "topology": {
+      "kind": "dev_single_client_to_remote_cloud_api",
+      "description": "Windows 单机单进程评测客户端经 HTTPS 访问远端模型 API",
+      "production_target": "双 Agent（各 16C32G）+ PG 主备 + HA 共享存储 + 独立 vLLM 推理节点 + 内网模型路由"
+    }
+  },
+  "measured_traces": {
+    "docs/reviews/2026-12-27-plan-21.4-real-calibrated.json": {
+      "is_assumption": false,
+      "case_count": 32,
+      "prompt_tokens": {
+        "mean": 3966.5,
+        "p50": 2959.5,
+        "p95": 8445.6
+      },
+      "output_tokens": {
+        "mean": 471.59,
+        "p50": 411.5,
+        "p95": 952.05
+      },
+      "latency_ms": {
+        "mean": 2865.76,
+        "p50": 2523.635,
+        "p95": 5904.0225
+      },
+      "session_with_tool_rate": 0.875,
+      "tool_call_count": 65,
+      "tool_call_counts_by_kind": {
+        "kb": 33,
+        "sandbox": 2,
+        "file_io": 27,
+        "calc": 3,
+        "other": 0
+      },
+      "tool_call_share": {
+        "kb": 0.5076923076923077,
+        "sandbox": 0.03076923076923077,
+        "file_io": 0.4153846153846154,
+        "calc": 0.046153846153846156,
+        "other": 0.0
+      }
+    },
+    "docs/reviews/21.6-approval-trigger-variants/prompt_and_desc_report.json": {
+      "is_assumption": false,
+      "case_count": 32,
+      "prompt_tokens": {
+        "mean": 4714.31,
+        "p50": 3443.5,
+        "p95": 14482.95
+      },
+      "output_tokens": {
+        "mean": 363.38,
+        "p50": 299.5,
+        "p95": 749.05
+      },
+      "latency_ms": {
+        "mean": 2779.89,
+        "p50": 2310.265,
+        "p95": 4962.806
+      },
+      "session_with_tool_rate": 0.9375,
+      "tool_call_count": 64,
+      "tool_call_counts_by_kind": {
+        "kb": 31,
+        "sandbox": 2,
+        "file_io": 28,
+        "calc": 3,
+        "other": 0
+      },
+      "tool_call_share": {
+        "kb": 0.484375,
+        "sandbox": 0.03125,
+        "file_io": 0.4375,
+        "calc": 0.046875,
+        "other": 0.0
+      }
+    },
+    "combined": {
+      "is_assumption": false,
+      "case_count": 64,
+      "prompt_tokens": {
+        "mean": 4340.41,
+        "p50": 3019.5,
+        "p95": 12373.95
+      },
+      "output_tokens": {
+        "mean": 417.48,
+        "p50": 329.0,
+        "p95": 883.65
+      },
+      "latency_ms": {
+        "mean": 2822.83,
+        "p50": 2446.085,
+        "p95": 5860.9785
+      },
+      "session_with_tool_rate": 0.9062,
+      "tool_call_count": 129,
+      "tool_call_counts_by_kind": {
+        "kb": 64,
+        "sandbox": 4,
+        "file_io": 55,
+        "calc": 6,
+        "other": 0
+      },
+      "tool_call_share": {
+        "kb": 0.49612403100775193,
+        "sandbox": 0.031007751937984496,
+        "file_io": 0.4263565891472868,
+        "calc": 0.046511627906976744,
+        "other": 0.0
+      }
+    }
+  },
+  "load_assumptions": {
+    "is_assumption": true,
+    "input_tokens_mean": 1000,
+    "input_tokens_p95": 4000,
+    "output_tokens_mean": 512,
+    "output_tokens_p95": 1500,
+    "output_tokens_max": 2048,
+    "tool_session_ratio": 0.4,
+    "kb_ratio": 0.2,
+    "sandbox_ratio": 0.1,
+    "background_inflight": 8,
+    "note": "负载模型与压测参数假设（非实测分布）；实测 trace 见 measured_traces，二者不得混用。"
+  },
+  "non_goals": [
+    "不宣称当前版本已满足生产 SLO 或已通过 22.5/22.6 生产同构压测。",
+    "不修改生产准入、审批或限流代码；ModelAdmission 属 22.2 范围。"
+  ]
+}
