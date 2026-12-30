@@ -414,8 +414,13 @@ def _mark_schema_initialized(connection: psycopg.Connection, url: str) -> None:
 def _pool(url: str) -> ConnectionPool:
     pool = _POOLS.get(url)
     if pool is None:
+        from .topology_guard import validate_pool_limits
+        pmin = getattr(config, "PG_POOL_MIN_SIZE", 1)
+        pmax = getattr(config, "PG_POOL_MAX_SIZE", 8)
+        ptimeout = getattr(config, "PG_POOL_TIMEOUT", 5.0)
+        validate_pool_limits(pmin, pmax, ptimeout)
         pool = ConnectionPool(
-            url, min_size=1, max_size=8, timeout=5, open=True,
+            url, min_size=pmin, max_size=pmax, timeout=ptimeout, open=True,
             check=ConnectionPool.check_connection)
         _POOLS[url] = pool
     return pool

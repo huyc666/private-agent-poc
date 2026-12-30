@@ -892,6 +892,22 @@ def _check_kb_index(network: bool) -> dict:
 
 
 # id → (分组, 级别, 函数)。级别只用于渲染，实际状态由函数返回。
+
+def _check_topology_multi_node(network: bool) -> dict:
+    from . import topology_guard
+    res = topology_guard.check_topology(strict=True, network=network)
+    if not getattr(config, "MULTI_NODE_MODE", False):
+        return _pass("topology.multi_node_guard", "部署拓扑", "fail",
+                     "未启用多节点模式", "MULTI_NODE_MODE=false，单机门禁不启用")
+    if res["ok"]:
+        return _pass("topology.multi_node_guard", "部署拓扑", "fail",
+                     "多节点拓扑门禁通过", f"{len(res['checks'])} 项检查全部通过")
+    bad = [c["id"] for c in res["checks"] if not c["ok"]]
+    return _fail("topology.multi_node_guard", "部署拓扑",
+                 "多节点拓扑门禁未通过", ",".join(bad),
+                 "核对 PG 三件套、PG KB 索引、共享目录 marker/volume_id 与连接预算")
+
+
 CHECKS = [
     ("llm.mock", "模型", "fail", _check_llm_mock),
     ("llm.base_url", "模型", "fail", _check_llm_base_url),
@@ -935,6 +951,7 @@ CHECKS = [
     ("supply.lock", "供应链", "fail", _check_supply_lock),
     ("images.pins", "供应链", "fail", _check_images_pins),
     ("kb.index", "知识库", "fail", _check_kb_index),
+    ("topology.multi_node_guard", "部署拓扑", "fail", _check_topology_multi_node),
 ]
 
 CHECK_IDS = tuple(c[0] for c in CHECKS)

@@ -22,6 +22,8 @@
 {"required": true, "status": "ok"}
 ```
 
+当 `MULTI_NODE_MODE=true` 时额外追加第 9 项 `topology_guard`（多节点拓扑、共享卷 marker 与连接预算 fail-closed，失败返回 503）；单机默认仍为上述 8 项。
+
 `status` 只有 `ok` / `unavailable` / `disabled`；`required=false` 的项不影响
 整体 200。按现有配置推导，不新增部署 profile：
 

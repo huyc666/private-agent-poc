@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-30",
+  "is_production_capacity_acceptance": false,
+  "consistency": {
+    "session_cross_node": {
+      "passed": true,
+      "ok": true,
+      "count": 2
+    },
+    "approval_cross_node": {
+      "passed": true,
+      "start": {
+        "ok": true,
+        "aid": "d7e2befe4c07",
+        "types": [
+          "tool",
+          "approval_required",
+          "approval_pending"
+        ]
+      },
+      "resume": {
+        "ok": true,
+        "resolve": "ok",
+        "worker": "done",
+        "row": [
+          {
+            "status": "approved"
+          }
+        ],
+        "file_exists": false
+      }
+    },
+    "file_cross_node": {
+      "passed": true,
+      "sha256": "060811c4eea4f8a25cf9fae714a980e7cf3ea04961e093402eb1342994d79fc9"
+    },
+    "kb_cross_node": {
+      "passed": true,
+      "snippet": "{\"kb\": \"eval_kb\", \"query\": \"差旅报销 工作日\", \"terms\": [\"差旅\", \"旅报\", \"报销\", \"工作\", \"作日\"], \"mode\": \"hybrid\", \"top_k\": 3, \"fused\": [{\"rowid\": 1, \"doc\": \"travel.md\", \"headin"
+    },
+    "scheduler_no_duplicate": {
+      "passed": true,
+      "attempt_rows": 1,
+      "claimed_jobs_ag1": 0,
+      "claimed_jobs_ag2": 0,
+      "pg_streaming_replicas": 1
+    }
+  },
+  "fail_closed": {
+    "missing_shared_marker": {
+      "passed": true,
+      "failed_checks": [
+        "shared_marker"
+      ]
+    },
+    "local_kb_path": {
+      "passed": true,
+      "failed_checks": [
+        "shared_marker",
+        "shared_paths"
+      ]
+    },
+    "sqlite_multi_node": {
+      "passed": true,
+      "failed_checks": [
+        "multi_node_pg_backends"
+      ]
+    },
+    "connection_budget_exceeded": {
+      "passed": true,
+      "failed_checks": [
+        "pg_connection_budget"
+      ]
+    },
+    "sandbox_token_configured": {
+      "passed": true,
+      "failed_checks": [
+        "sandbox_token_configured"
+      ]
+    }
+  },
+  "faults": {
+    "sandbox_down_fail_closed": {
+      "passed": true,
+      "msg": "沙箱调用失败（URLError），请检查沙箱服务状态"
+    },
+    "model_outage_no_cloud_fallback": {
+      "passed": true,
+      "up_ok": true,
+      "down_ok": false,
+      "cloud_fallback_used": false,
+      "gateway_fallbacks": []
+    },
+    "agent_kill": {
+      "passed": true,
+      "rto_seconds": 0.156,
+      "rpo_lost_committed": 0,
+      "meets_reference_target": true,
+      "reference_target": "RTO<=30s, RPO=0（路由/健康检查摘除外，直测存活节点接管）"
+    },
+    "pg_failover": {
+      "passed": true,
+      "rto_seconds": 3.824,
+      "replication_mode": "async",
+      "rpo_lost_committed": 0,
+      "expected_committed_rows": 5,
+      "present_committed_rows": 5,
+      "meets_reference_target": true,
+      "reference_target": "RTO<=120s, RPO=0（默认异步流复制，实测为准）"
+    },
+    "backup_restore": {
+      "passed": true,
+      "files_verified": true,
+      "database_rows_verified": true,
+      "file_count": 2,
+      "restored_approvals": 1,
+      "source_approvals": 1
+    }
+  },
+  "gpu": {
+    "gpu_measured": false,
+    "weight_load_status": "not_run_no_gpu",
+    "note": "本机无 GPU，未实机加载 vLLM weights；容量见 sizing 测算"
+  },
+  "sizing": {
+    "schema_version": 1,
+    "is_production_purchase_commitment": false,
+    "gpu_measured": false,
+    "gpu_mem_gb_input": 80.0,
+    "replicas": 2,
+    "pg_budget": {
+      "ok": true,
+      "per_node_max": 20,
+      "replicas": 2,
+      "required_max": 40,
+      "pg_max_connections": 100,
+      "cap": 0.8,
+      "ceiling": 80
+    },
+    "vllm_sizing": {
+      "model_params_b": 27.0,
+      "quant": "fp16",
+      "bytes_per_param": 2.0,
+      "weights_gib": 50.29,
+      "weights_bytes": 54000000000.0,
+      "source": "formula",
+      "kv_source": "assumption",
+      "kv_bytes_per_token": 262144,
+      "kv_assumption": {
+        "layers": 64,
+        "kv_heads": 8,
+        "head_dim": 128,
+        "dtype_bytes": 2
+      },
+      "estimated_total_kv_tokens": 113494,
+      "note": "weights 由参数公式计算；KV 为假设参数测算，须结合现场模型 config.json 与压测复核"
+    },
+    "model_admission": {
+      "interactive_limit": 32,
+      "total_limit": 32,
+      "bg_reserve": 2,
+      "usable_interactive_slots": 30
+    },
+    "baseline_trace_summary": {
+      "present": true,
+      "source_kind": null
+    }
+  },
+  "original_containers_untouched": true,
+  "summary": {
+    "all_required_passed": true,
+    "consistency_passed": 5,
+    "fail_closed_passed": 5,
+    "faults_passed": 5,
+    "note": "本机单宿主容器模拟演练，非生产采购或生产容量验收（is_production_capacity_acceptance=false）"
+  }
+}

@@ -1008,7 +1008,7 @@ def test_ac15_rerank_config_docs_and_sandbox_assets():
     pre = (ROOT / "server/preflight.py").read_text(encoding="utf-8")
     assert "启用 rerank 需模型服务就绪" in pre
     from server import preflight
-    assert len(preflight.CHECK_IDS) == 42
+    assert len(preflight.CHECK_IDS) == 43
 
     guide = (ROOT / "docs/KB_GUIDE.md").read_text(encoding="utf-8")
     assert "rerank" in guide.lower() or "精排" in guide

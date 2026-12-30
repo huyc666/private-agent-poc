@@ -47,7 +47,7 @@ REGISTRY_ENDPOINTS = {
     "quay.io": "https://quay.io",
 }
 
-LOCAL_BUILDS = ("poc-sandbox",)
+LOCAL_BUILDS = ("poc-sandbox", "pap-agent")
 
 # 替代来源记录（spec D2）：pgsty/minio 为项目长期采用的镜像，不回切官方；
 # 该映射只在 pins 缺 replaces 字段时兜底写入，不参与摘要解析。

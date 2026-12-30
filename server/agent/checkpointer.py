@@ -28,8 +28,12 @@ async def _open_postgres_checkpointer(url: str):
     from psycopg_pool import AsyncConnectionPool
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
+    from server.topology_guard import validate_pool_limits
+    cmin = getattr(config, "PG_CHECKPOINTER_POOL_MIN", 1)
+    cmax = getattr(config, "PG_CHECKPOINTER_POOL_MAX", 8)
+    validate_pool_limits(cmin, cmax, 1.0)
     pool = AsyncConnectionPool(
-        url, min_size=1, max_size=8, open=False,
+        url, min_size=cmin, max_size=cmax, open=False,
         kwargs={"autocommit": True, "prepare_threshold": 0,
                 "row_factory": dict_row},
         check=AsyncConnectionPool.check_connection)

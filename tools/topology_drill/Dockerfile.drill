@@ -1,0 +1,10 @@
+FROM pap-topo225:local
+WORKDIR /workspace
+COPY server /workspace/server
+COPY tools /workspace/tools
+COPY packs /workspace/packs
+COPY gateway /workspace/gateway
+COPY tools/topology_drill/drill_node.py /drill/drill_node.py
+COPY tools/topology_drill/stub_gateway.py /drill/stub_gateway.py
+ENV PYTHONPATH=/workspace PYTHONDONTWRITEBYTECODE=1
+ENTRYPOINT []

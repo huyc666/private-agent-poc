@@ -154,6 +154,14 @@ async def snapshot() -> tuple[int, dict]:
 
     # 保持固定字段顺序，便于探针与人工排查。
     ordered = {name: checks[name] for name in CHECK_NAMES}
+    if getattr(config, "MULTI_NODE_MODE", False):
+        from . import topology_guard
+        tg_ok = False
+        try:
+            tg_ok = bool(topology_guard.check_topology(network=False)["ok"])
+        except Exception:
+            tg_ok = False
+        ordered["topology_guard"] = _item(True, "ok" if tg_ok else "unavailable")
     ready = all(
         item["status"] == "ok" for item in ordered.values()
         if item["required"])

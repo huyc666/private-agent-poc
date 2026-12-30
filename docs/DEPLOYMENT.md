@@ -444,7 +444,7 @@ python tools/capacity_probe.py --users 4 --requests-per-user 6 --model-delay 0.2
 
 **① PostgreSQL 连接预算**
 
-每个应用实例固定持有三个连接池，单池上限均为 8：
+每个应用实例固定持有三个连接池，单池上限均为 8（默认保持，v0.104 起支持 `PG_POOL_MIN_SIZE` / `PG_POOL_MAX_SIZE` / `PG_CHECKPOINTER_POOL_MAX` 环境变量覆盖，非法组合 `min>max` 启动即拒绝；多节点模式须保证 `实例数 × 单实例峰值 ≤ PG max_connections × PG_CONNECTION_UTILIZATION_CAP(默认0.8)`）：
 
 | 池 | 配置来源 | 上限 |
 |---|---|---|

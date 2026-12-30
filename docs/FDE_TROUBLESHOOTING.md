@@ -18,7 +18,7 @@ curl -s http://127.0.0.1:7100/api/liveness
 # 2) 依赖齐吗（免认证，8 项）
 curl -s http://127.0.0.1:7100/api/readiness
 
-# 3) 配置对不对（只读，42 项）
+# 3) 配置对不对（只读，43 项）
 .venv\Scripts\python.exe tools\preflight.py
 
 # 4) 日志里有什么
@@ -261,7 +261,9 @@ curl -s http://127.0.0.1:7100/api/approvals -H "Authorization: Bearer <approver-
 
 401 与 503 的区别很重要：401 是「配了但算错了」，503 是「压根没配」。
 
-## 4. preflight 42 项按组处理
+## 4. preflight 43 项按组处理
+
+> 第 43 项 `topology.multi_node_guard`（部署拓扑组）：仅 `MULTI_NODE_MODE=true` 时严格校验 PostgreSQL 状态/用量/检查点/KB 索引后端、共享存储根与 `.pap-shared-marker.json`、沙箱令牌与 PG 连接预算；失败时多节点 `/api/ready` 同样不就绪。单机模式自动通过。
 
 `python tools/preflight.py --json` 输出
 `{"checks":[{"id","group","level","status","title","detail","hint"}]}`。

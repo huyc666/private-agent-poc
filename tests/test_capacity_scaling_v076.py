@@ -224,7 +224,9 @@ def test_ac1_deployment_pool_limits_match_code():
     db_src = (ROOT / "server/db.py").read_text(encoding="utf-8")
     cp_src = (ROOT / "server/agent/checkpointer.py").read_text(
         encoding="utf-8")
-    assert "max_size=8" in db_src and "max_size=8" in cp_src
+    from server import config as _cfg
+    assert "max_size=" in db_src and "max_size=" in cp_src
+    assert _cfg.PG_POOL_MAX_SIZE == 8 and _cfg.PG_CHECKPOINTER_POOL_MAX == 8
     assert "24" in section and "16" in section   # 三池 / 两池峰值
 
 

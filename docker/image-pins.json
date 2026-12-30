@@ -147,6 +147,12 @@
       "reference": "poc-sandbox:latest",
       "image_id": "sha256:e505443e59506d1faa2c00dfa85659241ddb2eaac74324818b091a80d1c14ef8",
       "resolved_at": "2026-12-16T14:35:58+00:00"
+    },
+    {
+      "reference": "pap-agent:local",
+      "image_id": "sha256:aeb0a6aa6580b0efde69bc5163d52047a3d9294a321b95ad87a9b8e136f867e8",
+      "resolved_at": "2026-12-30T00:00:00+00:00",
+      "note": "PAP 内网构建镜像示例引用（pap-topo225 核验镜像 ID）；生产发布前由发布流水线替换为内网 registry 摘要固定镜像"
     }
   ]
 }

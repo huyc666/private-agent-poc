@@ -431,11 +431,11 @@ def test_docs_record_v079():
     console = _read("docs/CONSOLE_GUIDE.md")
     assert "全部 19 个" in console
     assert "## 8. 知识库" in console
-    assert "42 项" in console
+    assert "43 项" in console
     assert "8 个弹窗" in console
     assert "PUT /api/admin/packs/{name}/scope" in console
     fde = _read("docs/FDE_TROUBLESHOOTING.md")
-    assert "preflight 42 项" in fde and "### 4.10 知识库" in fde and "`kb.index`" in fde
+    assert "preflight 43 项" in fde and "### 4.10 知识库" in fde and "`kb.index`" in fde
     plan = _read("docs/PLAN.md")
     assert "## P14 知识库管理面" in plan
     section = plan.split("## P14", 1)[1].split("## 关键依赖链", 1)[0]

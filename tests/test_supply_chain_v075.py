@@ -251,9 +251,10 @@ def test_ac4_pinned_images_match_compose():
 
     refs = bundle._pinned_images()
     assert len(refs) >= 10
+    local = {b["reference"] for b in _pins().get("local_builds") or []}
     assert any(r.startswith("poc-sandbox:") for r in refs)
     for ref in refs:
-        assert "@sha256:" in ref or ref.startswith("poc-sandbox:")
+        assert "@sha256:" in ref or ref in local
 
 
 def test_ac4_verify_detects_missing_and_tampered(tmp_path):

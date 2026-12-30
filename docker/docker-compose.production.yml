@@ -1,0 +1,154 @@
+# PAP 生产多节点拓扑参考编排（Kiri / Docker Compose v2 兼容）
+# 部署前复制 .env.production.example 为 .env.production 并填写全部必填变量。
+name: pap-prod
+
+x-common-agent-env: &common-agent-env
+  STATE_BACKEND: postgres
+  USAGE_BACKEND: postgres
+  KB_INDEX_BACKEND: postgres
+  CHECKPOINTER: postgres
+  MULTI_NODE_MODE: "true"
+  SHARED_STORAGE_ROOT: /data/pap-shared
+  EXPECTED_SHARED_VOLUME_ID: ${EXPECTED_SHARED_VOLUME_ID:?}
+  STATE_DATABASE_URL: ${STATE_DATABASE_URL:?}
+  USAGE_DATABASE_URL: ${USAGE_DATABASE_URL:?}
+  DATABASE_URL: ${STATE_DATABASE_URL:?}
+  PG_POOL_MIN_SIZE: ${PG_POOL_MIN_SIZE:-1}
+  PG_POOL_MAX_SIZE: ${PG_POOL_MAX_SIZE:-8}
+  PG_CHECKPOINTER_POOL_MAX: ${PG_CHECKPOINTER_POOL_MAX:-8}
+  SANDBOX_URL: http://sandbox:8080
+  SANDBOX_TOKEN: ${SANDBOX_TOKEN:?}
+  LLM_BASE_URL: http://gateway:4000/v1
+  LLM_API_KEY: ${LITELLM_MASTER_KEY:?}
+  MODEL_NAME: local-default
+  SCHEDULER_ENABLED: "true"
+
+services:
+  postgres-primary:
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    restart: unless-stopped
+    command: >
+      postgres -c max_connections=${PG_MAX_CONNECTIONS:-100}
+      -c wal_level=replica -c synchronous_commit=on
+      -c archive_mode=on -c archive_timeout=60
+    environment:
+      POSTGRES_USER: ${PG_SUPERUSER:?}
+      POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD:?}
+      POSTGRES_DB: pap
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - pg_primary_data:/var/lib/postgresql/data
+      - ./pg-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d pap"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [pg-net]
+    # 数据库不发布宿主端口，仅内部 pg-net 可达
+
+  postgres-standby:
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${PG_REPL_PASSWORD:?}
+    command: >
+      bash -c "pg_basebackup -h postgres-primary -U replicator -D /var/lib/postgresql/data -P -R -X stream
+      && exec postgres"
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    volumes:
+      - pg_standby_data:/var/lib/postgresql/data
+    networks: [pg-net]
+    # 备库不发布宿主端口；流复制账号 replicator 由 docker/pg-init 初始化脚本创建
+
+  gateway:
+    image: ghcr.io/berriai/litellm:main-stable@sha256:929120feb76d45552a9514f1b22a30a18d1ba1fbd0518a70dae63be5dc956759
+    restart: unless-stopped
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "2"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+      VLLM_API_KEY: ${VLLM_API_KEY:?}
+      LITELLM_DATABASE_URL: ${LITELLM_DATABASE_URL:?}
+    volumes:
+      - ../gateway/litellm.production.yaml:/app/config.yaml:ro
+    networks: [app-net]
+    ports:
+      - "127.0.0.1:${GATEWAY_BIND_PORT:-4000}:4000"
+
+  agent-1:
+    image: pap-agent:local
+    restart: unless-stopped
+    environment:
+      <<: *common-agent-env
+      INSTANCE_ID: agent-1
+    volumes:
+      - pap_shared:/data/pap-shared
+      - pap_logs_1:/app/logs
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+    networks: [app-net, pg-net]
+    ports:
+      - "127.0.0.1:${AGENT1_PORT:-18001}:8000"
+
+  agent-2:
+    image: pap-agent:local
+    restart: unless-stopped
+    environment:
+      <<: *common-agent-env
+      INSTANCE_ID: agent-2
+    volumes:
+      - pap_shared:/data/pap-shared
+      - pap_logs_2:/app/logs
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+    networks: [app-net, pg-net]
+    ports:
+      - "127.0.0.1:${AGENT2_PORT:-18002}:8000"
+
+  sandbox:
+    image: poc-sandbox:latest
+    restart: unless-stopped
+    environment:
+      SANDBOX_AUTH_TOKEN: ${SANDBOX_TOKEN:?}
+    networks: [app-net]
+    # 沙箱不发布宿主端口
+
+  vllm:
+    image: vllm/vllm-openai:latest@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    profiles: ["gpu"]
+    restart: unless-stopped
+    command: ["--model", "${VLLM_MODEL_PATH:?}", "--served-model-name", "local-model", "--port", "8000"]
+    volumes:
+      - ${VLLM_WEIGHTS_DIR:?}:/models:ro
+    networks: [app-net]
+    # vLLM 仅内部网络暴露，禁止绑定公网端口
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+networks:
+  pg-net:
+    internal: true
+  app-net:
+    driver: bridge
+
+volumes:
+  pg_primary_data:
+  pg_standby_data:
+  pap_shared:
+    external: true
+    name: ${PAP_SHARED_VOLUME:?}
+  pap_logs_1:
+  pap_logs_2:

@@ -1,0 +1,29 @@
+# Production LiteLLM gateway: local vLLM endpoints only, NO cloud fallbacks.
+# Pure ASCII by design so secrets never get mangled across locales.
+model_list:
+  - model_name: local-default
+    litellm_params:
+      model: openai/local-model
+      api_base: http://vllm:8000/v1
+      api_key: os.environ/VLLM_API_KEY
+      timeout: 60
+  - model_name: local-fast
+    litellm_params:
+      model: openai/local-fast-model
+      api_base: http://vllm:8000/v1
+      api_key: os.environ/VLLM_API_KEY
+      timeout: 60
+
+router_settings:
+  fallbacks: []
+  num_retries: 1
+  allowed_fails: 1
+  cooldown_time: 5
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/LITELLM_DATABASE_URL
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 60

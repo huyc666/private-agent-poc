@@ -1,6 +1,6 @@
 # Private Agent Platform — 私有化企业智能助手
 
-**版本：v0.103**（2026-12-30）
+**版本：v0.104**（2026-12-30）
 
 > 项目代号：PAP（Private Agent Platform）。
 
@@ -627,6 +627,14 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
   - 临时跳过（终端与 stderr 留痕 `[eval-gate] SKIPPED by PAP_SKIP_EVAL_GATE`）：`PAP_SKIP_EVAL_GATE=1` 后再执行 push。
 - `--case <ID>` 仅供研发定位单个用例（子集模式 `partial=true`，只与基线对应子集比对），正式发版门禁请不带 `--case` 跑全量。
 
+
+## 生产同构拓扑、连接预算与故障演练（PLAN 22.5，v0.104）
+
+- 新增生产模板 `docker/docker-compose.production.yml`（2 Agent、PG 主备、本地 OpenAI 兼容模型网关、沙箱、共享卷，密钥全部 `${VAR:?}` 强制注入、数据库与沙箱默认不映射宿主端口）、`gateway/litellm.production.yaml`（纯内网模型、`fallbacks: []`、无云端默认回退）、`.env.production.example` 与运维手册 `docs/ops/production-topology.md`。
+- `server/config.py` / `db.py` / `checkpointer.py` 支持 PG 业务池与 checkpointer 池 min/max/timeout 参数化；新增 `server/topology_guard.py`（多节点 PG 后端校验、共享卷 marker 与读写探针、沙箱令牌检查、PG `max_connections` 预算核算），接入 preflight（`topology.multi_node_guard`）与 readiness（`MULTI_NODE_MODE=True` 时启用 `topology_guard` 硬门禁）。
+- 新增 `tools/capacity_sizing.py`：PG 连接预算、模型准入可用额度（考虑后台保底）与 vLLM 权重/KV 显存测算（严格区分实测与假设，本机无 GPU 如实记 `gpu_measured=false`、`weight_load_status=not_run_no_gpu`），并提供现场 vLLM `/models` 与流式吞吐探测 `probe_vllm`。
+- 演练脚本 `tools/run_topology_drill.py --run` 在独立 Kiri 容器/网络/卷中实测 2 Agent 跨节点会话/审批/文件/KB/调度一致性（5/5）、5 类非法拓扑 fail-closed（5/5）及 Agent 摘除、PG 主备 promote、备份恢复文件 SHA-256 与库行核验、模型断供不切云端、沙箱不可达 fail-closed（报告 `docs/reviews/2026-12-30-plan-22.5-topology-sizing.{json,md}`，`is_production_capacity_acceptance=false`，全程未改动现役 `poc-postgres` / `poc-sandbox`）。
+
 ## 容量指标、追踪与扩容判据（PLAN 22.4，v0.103）
 
 - 新增 `server/capacity_metrics.py` 与只读端点 `GET /api/admin/capacity/metrics`（管理员校验，`?run_id=` 查最近 256 轮阶段账本）和 `GET /metrics`（回环直连或 `METRICS_SCRAPE_TOKEN` Bearer 鉴权的 Prometheus 文本，零第三方依赖）。
@@ -679,6 +687,7 @@ B 类真实环境验收证据（多节点故障演练、滚动升级/回滚、�
 
 ## 版本记录
 
+- **v0.104**：生产同构拓扑、PG 连接预算与资源标定（PLAN 22.5，规格 `docs/specs/22.5-production-topology-sizing.md`）——交付生产 compose 与纯内网网关模板（禁云端 fallback）、多节点拓扑 fail-closed 守卫与连接池参数化、vLLM 显存/吞吐测算与现场探测工具；独立 Kiri 容器实测跨节点一致性 5/5、fail-closed 5/5 与故障恢复演练，落盘 RTO/RPO 与备份恢复核验报告（非生产容量验收）。
 - **v0.103**：容量指标、阶段账本与扩容判据（PLAN 22.4，规格 `docs/specs/22.4-capacity-metrics-scaling.md`）——上线管理员 JSON 快照与回环/token 保护的 `/metrics` 端点、最近 256 run 六阶段账本与慢请求日志、PG/loop lag/工具/精排/调度采集与默认关闭的 vLLM 抓取、7 类扩容降载建议规则及运维手册；`deepseek-flash` 4 路真实小冒烟账本落盘。
 - **v0.102**：全模型调用链接入与背压（PLAN 22.3，规格 `docs/specs/22.3-model-call-admission-wiring.md`）——`_ReasoningChatOpenAI` 模块级化并在 `_agenerate`/`_astream` 接入 `model_call_scope`（单次尝试粒度、重入保护、shield 释放），调度 `_run_gated` 与记忆判重 `llm_judge_pair` 以 `background` 类型准入，SSE 与入站通道统一映射 `model_admission_timeout`（429）与 `model_admission_unavailable`（503）；Kiri 真实 PostgreSQL 跨连接争用测试与 `deepseek-flash` 4 路冒烟（峰值交互 3 + 后台 1 = 4，零残留）通过。
 - **v0.101**：PG 分布式模型推理准入控制模块（PLAN 22.2，规格 `docs/specs/22.2-pg-model-admission.md`）——新增 `server/model_admission.py` 与 `model_admission_slots` 表（PG 咨询锁 670069、SQLite 单实例 `BEGIN IMMEDIATE`），实现交互/后台独立配额（32/8，总池 32）、至少 2 路后台静态保底、30s 有界排队与稳定错误码（`model_admission_timeout`/`model_admission_unavailable`/`model_admission_invalid_kind`）、60s 租约心跳续租/过期回收/owner 幂等释放及取消 shield 清理；`server/config.py` 新增 8 个准入配置。22.2 不改生产模型调用路径，真实全链路接入在 22.3 完成。

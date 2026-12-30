@@ -456,6 +456,18 @@ CHECKPOINTER = os.environ.get("CHECKPOINTER", "memory").lower()
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:5432/agent_poc")
 
+# ---- 22.5 生产拓扑与 PG 连接预算（默认与历史硬编码一致） ----
+PG_POOL_MIN_SIZE = _env_num("PG_POOL_MIN_SIZE", 1, int, minimum=0)
+PG_POOL_MAX_SIZE = _env_num("PG_POOL_MAX_SIZE", 8, int, minimum=1)
+PG_POOL_TIMEOUT = _env_finite("PG_POOL_TIMEOUT", 5.0, float, minimum=0.1)
+PG_CHECKPOINTER_POOL_MIN = _env_num("PG_CHECKPOINTER_POOL_MIN", 1, int, minimum=0)
+PG_CHECKPOINTER_POOL_MAX = _env_num("PG_CHECKPOINTER_POOL_MAX", 8, int, minimum=1)
+PG_ADMIN_CONN_RESERVE = _env_num("PG_ADMIN_CONN_RESERVE", 4, int, minimum=0)
+PG_CONNECTION_UTILIZATION_CAP = _env_finite("PG_CONNECTION_UTILIZATION_CAP", 0.8, float, minimum=0.1)
+MULTI_NODE_MODE = os.environ.get("MULTI_NODE_MODE", "false").strip().lower() in ("1", "true", "yes", "on")
+SHARED_STORAGE_ROOT = os.environ.get("SHARED_STORAGE_ROOT", "")
+EXPECTED_SHARED_VOLUME_ID = os.environ.get("EXPECTED_SHARED_VOLUME_ID", "")
+
 # ---- 审批异步化（v0.35.0，spec approval-async）----
 # pending 审批保留期：审批人可能数小时甚至数天后才处理，120 秒是「等待协程
 # 存活期」而非「审批人思考期」，两者语义分开。到期由 cleanup_stale 置 expired。
