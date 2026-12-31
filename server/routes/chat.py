@@ -15,6 +15,8 @@ from starlette.background import BackgroundTask
 
 from server import (agent, approval, auth, config, db, limits, session_lock,
                     sessions, usage)
+from server.contracts.chat import CHAT_SSE_OPENAPI, ChatEvent
+from server.contracts.common import ErrorResponse
 from server.webdeps import ChatRequest
 
 logger = logging.getLogger(__name__)
@@ -73,7 +75,17 @@ def _chat_session_verdict(identity: dict, session_id: str) -> bool:
     return owner == identity["username"]
 
 
-@router.post("/api/chat")
+@router.post("/api/chat", response_model=ChatEvent,
+             response_model_exclude_unset=True,
+             response_class=StreamingResponse,
+             openapi_extra=CHAT_SSE_OPENAPI,
+             responses={
+                 401: {"model": ErrorResponse},
+                 403: {"model": ErrorResponse},
+                 413: {"model": ErrorResponse},
+                 429: {"model": ErrorResponse},
+                 503: {"model": ErrorResponse},
+             })
 async def chat(req: ChatRequest, request: Request) -> Any:
     # 服务端生成不可预测会话 ID（P0-1，v0.17.37）：token_hex(8)=16 位 hex，
     # 替代 uuid4().hex[:8]（可预测且空间小）；客户端自报 ID 仍兼容（续聊既有会话）

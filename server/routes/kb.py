@@ -17,6 +17,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from server import (auth, file_assets, html_sanitize, kb_access, kb_admin,
                     kb_doc_acl, kb_search_audit)
+from server.contracts.common import ErrorResponse
+from server.contracts.kb import VisibleKbResponse
 from server.webdeps import KbSanitizeRequest, _acl_identity
 from tools import kb_parsers  # 定位端点按锚点重解析文档（服务器侧，不进包）
 
@@ -300,7 +302,9 @@ def _esc(s: str) -> str:
             .replace("'", "&#39;"))
 
 
-@router.get("/api/kb/mine")
+@router.get("/api/kb/mine", response_model=VisibleKbResponse,
+            response_model_exclude_unset=True,
+              responses={401: {"model": ErrorResponse}})
 async def kb_mine(request: Request) -> Any:
     """当前身份可见的知识库清单（v0.81，任何登录角色可用）。
 

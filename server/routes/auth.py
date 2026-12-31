@@ -6,6 +6,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from server import audit, auth, config
+from server.contracts.auth import LoginResponse
+from server.contracts.common import ErrorResponse, OkResponse
 from server.webdeps import LoginRequest, _bearer_token
 
 logger = logging.getLogger(__name__)
@@ -13,7 +15,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.post("/api/auth/login")
+@router.post(
+    "/api/auth/login",
+    response_model=LoginResponse,
+    response_model_exclude_unset=True,
+    responses={
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+    },
+)
 async def login_endpoint(req: LoginRequest, request: Request) -> JSONResponse:
     """账号密码登录（v0.15.0）：签发 pat- 短期令牌。
     成功失败都走同一路径，不区分「用户不存在」与「密码错误」（防枚举）。
@@ -39,7 +49,8 @@ async def login_endpoint(req: LoginRequest, request: Request) -> JSONResponse:
     return resp
 
 
-@router.post("/api/auth/logout")
+@router.post("/api/auth/logout", response_model=OkResponse,
+             response_model_exclude_unset=True)
 async def logout_endpoint(request: Request) -> JSONResponse:
     """注销：使当前 pat- 登录令牌立即失效（pak- Key 请用吊销/轮换）。
     v0.17.37 P0-2：按 Bearer 或 pap_token Cookie 注销（cookie 登录态同样

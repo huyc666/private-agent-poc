@@ -1,0 +1,100 @@
+{
+  "changes": [
+    {
+      "code": "response_schema_refined",
+      "message": "Unspecified legacy object gained a descriptive response schema",
+      "path": "GET /api/admin/capacity/metrics 200 application/json",
+      "severity": "compatible"
+    },
+    {
+      "code": "response_schema_refined",
+      "message": "Unspecified legacy object gained a descriptive response schema",
+      "path": "GET /api/admin/kb 200 application/json",
+      "severity": "compatible"
+    },
+    {
+      "code": "response_schema_refined",
+      "message": "Unspecified legacy object gained a descriptive response schema",
+      "path": "POST /api/admin/kb 200 application/json",
+      "severity": "compatible"
+    },
+    {
+      "code": "response_schema_refined",
+      "message": "Unspecified legacy object gained a descriptive response schema",
+      "path": "GET /api/admin/kb/{name}/search 200 application/json",
+      "severity": "compatible"
+    },
+    {
+      "code": "response_schema_refined",
+      "message": "Unspecified legacy object gained a descriptive response schema",
+      "path": "GET /api/approvals 200 application/json",
+      "severity": "compatible"
+    },
+    {
+      "code": "response_schema_refined",
+      "message": "Unspecified legacy object gained a descriptive response schema",
+      "path": "POST /api/approvals/{aid}/retry 200 application/json",
+      "severity": "compatible"
+    },
+    {
+      "code": "error_codes_changed",
+      "message": "Error codes changed: None -> ['forbidden', 'not_retryable']",
+      "path": "POST /api/approvals/{aid}/retry",
+      "severity": "review"
+    },
+    {
+      "code": "response_schema_refined",
+      "message": "Unspecified legacy object gained a descriptive response schema",
+      "path": "POST /api/approve 200 application/json",
+      "severity": "compatible"
+    },
+    {
+      "code": "error_codes_changed",
+      "message": "Error codes changed: None -> ['forbidden', 'conflict', 'not_found_or_decided']",
+      "path": "POST /api/approve",
+      "severity": "review"
+    },
+    {
+      "code": "media_type_corrected",
+      "message": "Unspecified JSON placeholder replaced by the actual SSE contract",
+      "path": "POST /api/chat 200 application/json",
+      "severity": "review"
+    },
+    {
+      "code": "media_type_added",
+      "message": "Media type added",
+      "path": "POST /api/chat 200 text/event-stream",
+      "severity": "review"
+    },
+    {
+      "code": "sse_events_changed",
+      "message": "SSE event vocabulary changed: None -> ['session', 'reasoning', 'token', 'tool', 'progress', 'citations', 'ui_card', 'approval_required', 'approval_pending', 'done', 'error']",
+      "path": "POST /api/chat",
+      "severity": "review"
+    },
+    {
+      "code": "error_codes_changed",
+      "message": "Error codes changed: None -> ['database_unavailable', 'quota_exceeded', 'model_admission_unavailable', 'model_admission_timeout', 'model_admission_invalid_kind', 'model_timeout', 'turn_timeout']",
+      "path": "POST /api/chat",
+      "severity": "review"
+    },
+    {
+      "code": "response_schema_refined",
+      "message": "Unspecified legacy object gained a descriptive response schema",
+      "path": "GET /api/health 200 application/json",
+      "severity": "compatible"
+    },
+    {
+      "code": "response_schema_refined",
+      "message": "Unspecified legacy object gained a descriptive response schema",
+      "path": "GET /api/kb/mine 200 application/json",
+      "severity": "compatible"
+    }
+  ],
+  "counts": {
+    "breaking": 0,
+    "compatible": 9,
+    "review": 6
+  },
+  "status": "review"
+}

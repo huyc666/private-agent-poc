@@ -8,12 +8,17 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from server import capacity_metrics
+from server.contracts.capacity import CapacityLedgerResponse, CapacityMetricsResponse
+from server.contracts.common import ErrorResponse
 from server.webdeps import _admin_guard
 
 router = APIRouter()
 
 
-@router.get("/api/admin/capacity/metrics")
+@router.get("/api/admin/capacity/metrics",
+             response_model=CapacityMetricsResponse | CapacityLedgerResponse,
+             response_model_exclude_unset=True,
+             responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}})
 async def get_capacity_metrics(request: Request, run_id: str = "") -> Any:
     if err := _admin_guard(request):
         return err

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from server import approval, approval_worker, audit, kb_collab
+from server.contracts.approval import ApprovalDecisionResponse, ApprovalListResponse
 from server.webdeps import ApproveRequest, _acl_identity
 
 logger = logging.getLogger(__name__)
@@ -14,7 +15,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/api/approvals")
+@router.get("/api/approvals", response_model=ApprovalListResponse,
+            response_model_exclude_unset=True)
 async def approval_list(request: Request, limit: int = 50) -> dict:
     """最近审批记录（审计）：工具、参数摘要、状态（pending/approved/rejected/
     expired/abandoned，abandoned = 已批准但执行丢失，见 approval.mark_abandoned）。
@@ -42,7 +44,11 @@ async def approval_list(request: Request, limit: int = 50) -> dict:
     return {"approvals": approval.list_recent(limit=lim, user_id="")}
 
 
-@router.post("/api/approve")
+@router.post("/api/approve", response_model=ApprovalDecisionResponse,
+              response_model_exclude_unset=True,
+              responses={403: {"model": ApprovalDecisionResponse},
+                         409: {"model": ApprovalDecisionResponse}},
+              openapi_extra={"x-error-codes": ["forbidden", "conflict", "not_found_or_decided"]})
 async def approve(req: ApproveRequest, request: Request) -> Any:
     """前端提交危险操作审批决定。
     决议权限（v0.17.9 收紧）：仅 admin/approver 可决议任何 pending——此前
@@ -70,7 +76,11 @@ async def approve(req: ApproveRequest, request: Request) -> Any:
     return {"ok": False, "error": "not_found_or_decided"}
 
 
-@router.post("/api/approvals/{aid}/retry")
+@router.post("/api/approvals/{aid}/retry", response_model=ApprovalDecisionResponse,
+              response_model_exclude_unset=True,
+              responses={403: {"model": ApprovalDecisionResponse},
+                         404: {"model": ApprovalDecisionResponse}},
+              openapi_extra={"x-error-codes": ["forbidden", "not_retryable"]})
 async def approval_retry(aid: str, request: Request) -> Any:
     """人工重试「后台执行失败」的审批（v0.36.0）。
 

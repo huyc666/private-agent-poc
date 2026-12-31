@@ -20,6 +20,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from server import agent, audit, config, kb_admin, kb_members, kb_search_audit
+from server.contracts.common import ErrorResponse
+from server.contracts.kb import (
+    KbCreateResponse, KbInventoryResponse, KbSearchPreviewResponse)
 from server.webdeps import (KbCreateRequest, PackScopeRequest, _admin_guard,
                             _kb_maintain_guard)
 from tools import build_kb
@@ -46,7 +49,8 @@ def _operator(request: Request) -> tuple[str, str]:
     return user.get("username", ""), user.get("role", "")
 
 
-@router.get("/api/admin/kb")
+@router.get("/api/admin/kb", response_model=KbInventoryResponse,
+             responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}})
 async def admin_list_kb(request: Request) -> Any:
     """知识库盘点：库清单、文档、索引状态、声明包与授权。"""
     if err := _admin_guard(request):
@@ -55,7 +59,9 @@ async def admin_list_kb(request: Request) -> Any:
     return data
 
 
-@router.post("/api/admin/kb")
+@router.post("/api/admin/kb", response_model=KbCreateResponse,
+              responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse},
+                         403: {"model": ErrorResponse}})
 async def admin_create_kb(request: Request, req: KbCreateRequest) -> Any:
     """新建空知识库。"""
     if err := _admin_guard(request):
@@ -169,7 +175,10 @@ async def admin_delete_kb_doc(request: Request, name: str, doc: str) -> Any:
     return {"ok": True, "name": name, "doc": safe, "rebuild": rebuild}
 
 
-@router.get("/api/admin/kb/{name}/search")
+@router.get("/api/admin/kb/{name}/search", response_model=KbSearchPreviewResponse,
+             responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse},
+                        403: {"model": ErrorResponse}, 404: {"model": ErrorResponse},
+                        500: {"model": ErrorResponse}})
 async def admin_search_kb(request: Request, name: str, q: str = "",
                           top_k: int = 5, as_role: str = "",
                           as_department: str = "") -> Any:

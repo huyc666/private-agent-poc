@@ -29,6 +29,7 @@ from server import (agent, approval, approval_worker, audit, auth, config, db,
                     connectors, custom_tools, errorlog, file_assets, instance,
                     ldap_auth, limits, memories, pack_market, packs, readiness,
                     telemetry)
+from server.contracts.auth import HealthResponse, PublicHealthResponse
 from server.webdeps import _bearer_token
 
 logger = logging.getLogger(__name__)
@@ -375,7 +376,8 @@ async def frontend_asset(path: str) -> Any:
                         headers={"Cache-Control": "no-store"})
 
 
-@app.get("/api/health")
+@app.get("/api/health", response_model=PublicHealthResponse | HealthResponse,
+         response_model_exclude_unset=True)
 async def health(request: Request) -> dict:
     file_ok = await asyncio.to_thread(file_assets.check_roots)
     bad_asset = next(

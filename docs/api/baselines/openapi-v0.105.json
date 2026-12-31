@@ -1,0 +1,4184 @@
+{
+  "components": {
+    "schemas": {
+      "AdminDepartmentSet": {
+        "properties": {
+          "department": {
+            "default": "",
+            "title": "Department",
+            "type": "string"
+          }
+        },
+        "title": "AdminDepartmentSet",
+        "type": "object"
+      },
+      "AdminPasswordSet": {
+        "properties": {
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "AdminPasswordSet",
+        "type": "object"
+      },
+      "AdminRoleSet": {
+        "properties": {
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "AdminRoleSet",
+        "type": "object"
+      },
+      "AdminUserCreate": {
+        "properties": {
+          "days": {
+            "default": 0,
+            "maximum": 3650.0,
+            "minimum": 0.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "department": {
+            "default": "",
+            "title": "Department",
+            "type": "string"
+          },
+          "role": {
+            "default": "user",
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "title": "AdminUserCreate",
+        "type": "object"
+      },
+      "AdminUserOption": {
+        "properties": {
+          "days": {
+            "default": 0,
+            "maximum": 3650.0,
+            "minimum": 0.0,
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "title": "AdminUserOption",
+        "type": "object"
+      },
+      "ApproveRequest": {
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approval_id",
+          "approve"
+        ],
+        "title": "ApproveRequest",
+        "type": "object"
+      },
+      "ChatRequest": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "user_id": {
+            "default": "anonymous",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ChatRequest",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "KbCreateRequest": {
+        "description": "新建知识库（v0.79，PLAN P14）。",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "KbCreateRequest",
+        "type": "object"
+      },
+      "LdapSyncRequest": {
+        "properties": {
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "LdapSyncRequest",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "properties": {
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "PackInstallRequest": {
+        "description": "包市场安装（v0.36.0）。version 留空取索引里最高版本。",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PackInstallRequest",
+        "type": "object"
+      },
+      "PackScopeRequest": {
+        "description": "领域包授权编辑（v0.79）。None = 不改动；空列表 = 删除该字段（不限制）。",
+        "properties": {
+          "allowed_departments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Departments"
+          },
+          "allowed_roles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Roles"
+          },
+          "knowledge_bases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Bases"
+          }
+        },
+        "title": "PackScopeRequest",
+        "type": "object"
+      },
+      "PreflightRequest": {
+        "description": "生产就绪自检（v0.30.0）。skip_network 默认 False：含网络探测。",
+        "properties": {
+          "skip_network": {
+            "default": false,
+            "title": "Skip Network",
+            "type": "boolean"
+          }
+        },
+        "title": "PreflightRequest",
+        "type": "object"
+      },
+      "SandboxRebuildRequest": {
+        "description": "沙箱镜像重建（PLAN 7.4）。dry_run 默认 True：只汇总并写依赖清单。",
+        "properties": {
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "recreate": {
+            "default": true,
+            "title": "Recreate",
+            "type": "boolean"
+          }
+        },
+        "title": "SandboxRebuildRequest",
+        "type": "object"
+      },
+      "SessionClaimRequest": {
+        "properties": {
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          }
+        },
+        "title": "SessionClaimRequest",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Private Agent Platform",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "index__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Index"
+      }
+    },
+    "/api/admin/capacity/metrics": {
+      "get": {
+        "operationId": "get_capacity_metrics_api_admin_capacity_metrics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Capacity Metrics Api Admin Capacity Metrics Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Capacity Metrics"
+      }
+    },
+    "/api/admin/kb": {
+      "get": {
+        "description": "知识库盘点：库清单、文档、索引状态、声明包与授权。",
+        "operationId": "admin_list_kb_api_admin_kb_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin List Kb Api Admin Kb Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin List Kb"
+      },
+      "post": {
+        "description": "新建空知识库。",
+        "operationId": "admin_create_kb_api_admin_kb_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KbCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Create Kb Api Admin Kb Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Create Kb"
+      }
+    },
+    "/api/admin/kb/search-audit": {
+      "get": {
+        "description": "知识库检索审计流水（admin 专属，倒序）。",
+        "operationId": "admin_kb_search_audit_api_admin_kb_search_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Actor",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kb",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Kb",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Until",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Kb Search Audit Api Admin Kb Search Audit Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Kb Search Audit"
+      }
+    },
+    "/api/admin/kb/search-audit/export": {
+      "get": {
+        "description": "导出知识库检索审计 CSV（UTF-8 BOM，列不含正文）。",
+        "operationId": "admin_kb_search_audit_export_api_admin_kb_search_audit_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Actor",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kb",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Kb",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Until",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Kb Search Audit Export Api Admin Kb Search Audit Export Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Kb Search Audit Export"
+      }
+    },
+    "/api/admin/kb/{name}/chunks": {
+      "get": {
+        "description": "文档分块明细：核对切分边界、锚点与向量覆盖情况（只读）。",
+        "operationId": "admin_kb_chunks_api_admin_kb__name__chunks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "doc",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Doc",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Kb Chunks Api Admin Kb  Name  Chunks Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Kb Chunks"
+      }
+    },
+    "/api/admin/kb/{name}/doc-acl": {
+      "delete": {
+        "description": "清除单篇文档的可见范围规则（恢复继承）。",
+        "operationId": "admin_kb_clear_doc_acl_api_admin_kb__name__doc_acl_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "doc",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Doc",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Kb Clear Doc Acl Api Admin Kb  Name  Doc Acl Delete"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Kb Clear Doc Acl"
+      },
+      "get": {
+        "description": "查看知识库文档级可见范围规则（admin 或该库负责人）。",
+        "operationId": "admin_kb_get_doc_acl_api_admin_kb__name__doc_acl_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Kb Get Doc Acl Api Admin Kb  Name  Doc Acl Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Kb Get Doc Acl"
+      },
+      "put": {
+        "description": "设置单篇文档的密级/白名单可见范围。",
+        "operationId": "admin_kb_set_doc_acl_api_admin_kb__name__doc_acl_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Kb Set Doc Acl Api Admin Kb  Name  Doc Acl Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Kb Set Doc Acl"
+      }
+    },
+    "/api/admin/kb/{name}/docs": {
+      "post": {
+        "description": "上传文档到知识库（raw body，非 multipart）并自动重建索引。",
+        "operationId": "admin_upload_kb_doc_api_admin_kb__name__docs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "doc",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Doc",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Upload Kb Doc Api Admin Kb  Name  Docs Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Upload Kb Doc"
+      }
+    },
+    "/api/admin/kb/{name}/docs/{doc}": {
+      "delete": {
+        "description": "删除知识库文档并自动重建索引。",
+        "operationId": "admin_delete_kb_doc_api_admin_kb__name__docs__doc__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "doc",
+            "required": true,
+            "schema": {
+              "title": "Doc",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Delete Kb Doc Api Admin Kb  Name  Docs  Doc  Delete"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Delete Kb Doc"
+      }
+    },
+    "/api/admin/kb/{name}/import": {
+      "post": {
+        "description": "ZIP 批量导入（raw body）：解包校验后逐个写盘，再统一重建一次索引。",
+        "operationId": "admin_import_kb_zip_api_admin_kb__name__import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "overwrite",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Overwrite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Import Kb Zip Api Admin Kb  Name  Import Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Import Kb Zip"
+      }
+    },
+    "/api/admin/kb/{name}/rebuild": {
+      "post": {
+        "description": "重建知识库索引（阻塞操作放线程池，事件循环不被卡住）。",
+        "operationId": "admin_rebuild_kb_api_admin_kb__name__rebuild_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Rebuild Kb Api Admin Kb  Name  Rebuild Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Rebuild Kb"
+      }
+    },
+    "/api/admin/kb/{name}/search": {
+      "get": {
+        "description": "检索预览：返回 BM25 / 向量两通道明细与 RRF 融合结果（只读）。\n\nas_role / as_department（v0.81）：按模拟身份附带一段 RBAC 判定明细，\n用来核对「这个角色/部门能不能检索到该库」；不传则只返回检索结果。",
+        "operationId": "admin_search_kb_api_admin_kb__name__search_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "top_k",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "title": "Top K",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_role",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "As Role",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_department",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "As Department",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Search Kb Api Admin Kb  Name  Search Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Search Kb"
+      }
+    },
+    "/api/admin/ldap/sync": {
+      "post": {
+        "description": "批量同步目录用户：默认 dry_run（只报告不落库），实跑需显式 dry_run=false。\n只增不删：已吊销账号跳过，角色不覆盖（授权仍在本平台）。",
+        "operationId": "admin_ldap_sync_api_admin_ldap_sync_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LdapSyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Ldap Sync Api Admin Ldap Sync Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Ldap Sync"
+      }
+    },
+    "/api/admin/logs": {
+      "get": {
+        "description": "查询系统日志（PLAN 6.9）：level 为最低级别（如 ERROR），since/until\n为毫秒时间戳，q 为关键字（大小写不敏感子串），page/size 分页\n（size 收敛 [1,200]）。拒绝路径复用 _admin_guard。",
+        "operationId": "admin_logs_api_admin_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Until",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Logs Api Admin Logs Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Logs"
+      }
+    },
+    "/api/admin/pack-market/install": {
+      "post": {
+        "description": "从包市场安装一个包（写入 packs/ 并热加载）。version 留空取最高版本。",
+        "operationId": "admin_pack_market_install_api_admin_pack_market_install_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackInstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Pack Market Install Api Admin Pack Market Install Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Pack Market Install"
+      }
+    },
+    "/api/admin/packs": {
+      "get": {
+        "description": "包全量清单（AC1）：口径与 packs.list_packs 管理视图一致，含平台包。",
+        "operationId": "admin_list_packs_api_admin_packs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin List Packs Api Admin Packs Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin List Packs"
+      }
+    },
+    "/api/admin/packs/{name}/delete": {
+      "post": {
+        "description": "删除整个领域包目录（不可恢复）。平台包在 packs.delete_pack 之外不受保护，\n因此这里额外拦截 platform=true 的包，避免误删核心包。",
+        "operationId": "admin_pack_delete_api_admin_packs__name__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Pack Delete Api Admin Packs  Name  Delete Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Pack Delete"
+      }
+    },
+    "/api/admin/packs/{name}/disable": {
+      "post": {
+        "description": "停用领域包（AC2/AC3）：立即生效并持久化（STATE_DB disabled_packs 表）。\n平台包拒停（400，前端按钮隐藏只是体验层，服务端是防线）。",
+        "operationId": "admin_disable_pack_api_admin_packs__name__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Disable Pack Api Admin Packs  Name  Disable Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Disable Pack"
+      }
+    },
+    "/api/admin/packs/{name}/enable": {
+      "post": {
+        "description": "启用领域包（AC2/AC3）：status≠ok 拒启（400，不把故障包引进运行时）。",
+        "operationId": "admin_enable_pack_api_admin_packs__name__enable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Enable Pack Api Admin Packs  Name  Enable Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Enable Pack"
+      }
+    },
+    "/api/admin/packs/{name}/scope": {
+      "put": {
+        "description": "编辑领域包授权字段（文本级改写 pack.yaml，保留注释）。",
+        "operationId": "admin_pack_scope_api_admin_packs__name__scope_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackScopeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Pack Scope Api Admin Packs  Name  Scope Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Pack Scope"
+      }
+    },
+    "/api/admin/packs/{name}/sign": {
+      "post": {
+        "description": "为手工放入的包签名（需配置 PACK_SIGNING_KEY）。",
+        "operationId": "admin_pack_sign_api_admin_packs__name__sign_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Pack Sign Api Admin Packs  Name  Sign Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Pack Sign"
+      }
+    },
+    "/api/admin/preflight": {
+      "post": {
+        "description": "运行上线自检：只读探测，不修改任何配置与运行状态。\n\n结果体固定为 {\"ok\", \"counts\", \"checks\"}——自检失败不是 HTTP 错误，\n因此始终 200，由调用方按 ok/counts 判定。非 dry-run 概念不适用。",
+        "operationId": "admin_preflight_api_admin_preflight_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreflightRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Preflight Api Admin Preflight Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Preflight"
+      }
+    },
+    "/api/admin/sandbox/rebuild": {
+      "post": {
+        "description": "按已启用包的 requires_modules 重建沙箱镜像。\n\n默认 dry_run：只汇总依赖并写 sandbox/requirements.pack.txt，不调用 docker。\n真实构建需显式 dry_run=false（会拉取 pip 依赖并重启沙箱容器）。\n构建完成后清理包扫描缓存，使依赖检查按新镜像重新判定。",
+        "operationId": "admin_sandbox_rebuild_api_admin_sandbox_rebuild_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxRebuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Sandbox Rebuild Api Admin Sandbox Rebuild Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Sandbox Rebuild"
+      }
+    },
+    "/api/admin/schedules": {
+      "get": {
+        "description": "调度列表 + 最近尝试 + 连续失败计数（admin only）。",
+        "operationId": "admin_schedules_api_admin_schedules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Schedules Api Admin Schedules Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin Schedules"
+      }
+    },
+    "/api/admin/schedules/{schedule_id}/attempts": {
+      "get": {
+        "description": "单个调度的触发尝试明细（admin only）；调度不存在返回 404。",
+        "operationId": "admin_schedule_attempts_api_admin_schedules__schedule_id__attempts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "title": "Schedule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Schedule Attempts Api Admin Schedules  Schedule Id  Attempts Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Schedule Attempts"
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "description": "用户全量清单（AC2）：口径与 CLI list 一致，状态判定（正常/已过期/已吊销）\n由前端按 revoked / expires_at 呈现。",
+        "operationId": "admin_list_users_api_admin_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin List Users Api Admin Users Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin List Users"
+      },
+      "post": {
+        "description": "建用户（AC3）：响应携带一次性明文 Key，服务端不落日志不复存。",
+        "operationId": "admin_create_user_api_admin_users_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Create User Api Admin Users Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Create User"
+      }
+    },
+    "/api/admin/users/{username}/department": {
+      "post": {
+        "description": "设部门（AC7）：空串清除；调岗即时生效（报表/知识库分库权限按新部门）。",
+        "operationId": "admin_set_department_api_admin_users__username__department_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDepartmentSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Set Department Api Admin Users  Username  Department Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Set Department"
+      }
+    },
+    "/api/admin/users/{username}/password": {
+      "post": {
+        "description": "重置密码（AC5）：长度服务端强校验，明文不落日志。",
+        "operationId": "admin_reset_password_api_admin_users__username__password_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasswordSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Reset Password Api Admin Users  Username  Password Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Reset Password"
+      }
+    },
+    "/api/admin/users/{username}/revoke": {
+      "post": {
+        "description": "吊销账号（AC8）：pak- Key 与 pat- 令牌立即失效，不可恢复（无解禁）。",
+        "operationId": "admin_revoke_user_api_admin_users__username__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Revoke User Api Admin Users  Username  Revoke Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Revoke User"
+      }
+    },
+    "/api/admin/users/{username}/role": {
+      "post": {
+        "description": "设角色（AC6）：立即生效；admin 不能把自己的角色改为非 admin\n（防最后一个管理员自锁，端点层判定——CLI 保持原行为）。",
+        "operationId": "admin_set_role_api_admin_users__username__role_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRoleSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Set Role Api Admin Users  Username  Role Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Set Role"
+      }
+    },
+    "/api/admin/users/{username}/rotate": {
+      "post": {
+        "description": "轮换 Key（AC4）：旧 Key 立即失效。已吊销用户拒绝轮换——rotate 会清\n吊销位，须封死「借轮换复活」的口子（吊销不可恢复，spec 澄清 4）。",
+        "operationId": "admin_rotate_key_api_admin_users__username__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserOption"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Admin Rotate Key Api Admin Users  Username  Rotate Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Rotate Key"
+      }
+    },
+    "/api/approvals": {
+      "get": {
+        "description": "最近审批记录（审计）：工具、参数摘要、状态（pending/approved/rejected/\nexpired/abandoned，abandoned = 已批准但执行丢失，见 approval.mark_abandoned）。\nuser 角色看自己创建的（全部状态）+ 待自己决议的共享知识库审批（v0.86）；\napprover/admin 看全部。",
+        "operationId": "approval_list_api_approvals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Approval List Api Approvals Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approval List"
+      }
+    },
+    "/api/approvals/{aid}/retry": {
+      "post": {
+        "description": "人工重试「后台执行失败」的审批（v0.36.0）。\n\n只把 resume_state='failed' 重置为待执行并唤醒 worker；绝不自动触发——\n失败可能已产生部分副作用，重放是人的决定，且必须留审计。\n只有 approved + failed 才可重试（pending/rejected/done/resuming 一律 404）。",
+        "operationId": "approval_retry_api_approvals__aid__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "title": "Aid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Approval Retry Api Approvals  Aid  Retry Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approval Retry"
+      }
+    },
+    "/api/approve": {
+      "post": {
+        "description": "前端提交危险操作审批决定。\n决议权限（v0.17.9 收紧）：仅 admin/approver 可决议任何 pending——此前\n「user 可决议自己创建的」存在自审自批漏洞（发起者自己批准即可放行\n危险操作）；user 角色发起的审批等待 approver/admin 决议。\nok=false 时 error 区分 forbidden（无权限）与 not_found（不存在/已决议）。",
+        "operationId": "approve_api_approve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Approve Api Approve Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve"
+      }
+    },
+    "/api/audit": {
+      "get": {
+        "description": "审计流水查询（PLAN 6.3，AC5）：admin 专属。过滤：操作人/动作/起始时间\n（毫秒）；limit 收敛 [1,1000]（防全表拉取）。拒绝路径复用 _admin_guard。",
+        "operationId": "audit_query_api_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Actor",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Audit Query Api Audit Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Audit Query"
+      }
+    },
+    "/api/audit/export": {
+      "get": {
+        "description": "审计流水导出 CSV（AC5）：admin 专属；含 UTF-8 BOM 保证 Excel 中文不乱码。",
+        "operationId": "audit_export_api_audit_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Actor",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Audit Export Api Audit Export Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Audit Export"
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "description": "账号密码登录（v0.15.0）：签发 pat- 短期令牌。\n成功失败都走同一路径，不区分「用户不存在」与「密码错误」（防枚举）。\nPLAN 6.3：登录成败均落审计（who/when/what + 来源 IP）。",
+        "operationId": "login_endpoint_api_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login Endpoint"
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "description": "注销：使当前 pat- 登录令牌立即失效（pak- Key 请用吊销/轮换）。\nv0.17.37 P0-2：按 Bearer 或 pap_token Cookie 注销（cookie 登录态同样\n可登出），并以 Max-Age=0 清除浏览器侧 Cookie。logout 豁免 CSRF 校验\n（登出本身无破坏性，且 cookie 过期后登出不应被拦）。",
+        "operationId": "logout_endpoint_api_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout Endpoint"
+      }
+    },
+    "/api/chat": {
+      "post": {
+        "operationId": "chat_api_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Chat Api Chat Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat"
+      }
+    },
+    "/api/connectors": {
+      "get": {
+        "operationId": "list_connectors_api_connectors_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response List Connectors Api Connectors Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Connectors"
+      }
+    },
+    "/api/connectors/inbound/{name}": {
+      "post": {
+        "operationId": "inbound_api_connectors_inbound__name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Inbound Api Connectors Inbound  Name  Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inbound"
+      }
+    },
+    "/api/files/{name}": {
+      "get": {
+        "description": "下载模型输出的文件（仅限 OUTPUTS_DIR 目录内，即 save_output_file 落盘处；\n不开放 uploads/ 与工作区其余路径——下载面只暴露模型主动产出的结果文件）。\n多用户按身份分域：user 角色只能访问自己域的文件；approver/admin/开放模式\n可带 <域>/ 前缀访问任意域；单段文件名按请求身份路由到本域。\n认证由全局中间件强制（/api/*）。附件下载语义（Content-Disposition: attachment）。",
+        "operationId": "download_output_file_api_files__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Download Output File Api Files  Name  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Output File"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Health Api Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/kb/mine": {
+      "get": {
+        "description": "当前身份可见的知识库清单（v0.81，任何登录角色可用）。\n\n判定复用 kb_access.kb_allowed（与 /api/kb/source、检索工具同一链路），\n只返回库名、文档数、索引状态与声明包名——不含授权细节与文档清单。\n开放模式（未启用认证）返回全部库，与既有开放部署行为一致。",
+        "operationId": "kb_mine_api_kb_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Kb Mine Api Kb Mine Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Kb Mine"
+      }
+    },
+    "/api/kb/sanitize": {
+      "post": {
+        "description": "Mammoth 输出消毒通道（v0.17.37 P0-2，spec 4.3）：docx 原文页前端还原后\n不再直写 innerHTML，先提交服务端白名单消毒（html_sanitize）再入页。\n认证由中间件统一管（开放模式与 source 端点同口径）；cookie 身份的\nPOST 自带 X-Requested-With（前端 authHdr 统一附加，过 CSRF 校验）。\n评审 #1 修复：Content-Length 前置预检（对齐上传端点 _check_body_limit\n先例）——超限直接 413，不把恶意超大 body 全量读进内存（无该头的\nchunked 请求读完后再兜底校验）。",
+        "operationId": "kb_sanitize_api_kb_sanitize_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Kb Sanitize Api Kb Sanitize Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Kb Sanitize"
+      }
+    },
+    "/api/kb/source": {
+      "get": {
+        "description": "知识库原文定位视图（只读）：出处卡片点击后按锚点打开对应格式。\n\n分流（spec 2.2 澄清 2 分层排版还原）：\n- kind=page 且 pdf → 原始 pdf 流（浏览器原生查看器 #page=N 跳页，真实排版）\n- kind=para 且 docx → raw=1 返回原始二进制（mammoth 前端还原语义排版）；\n  否则返回渲染页（本地 vendor mammoth + 服务端文本片段作降级兜底）\n- kind=line/sheet/slide（md/txt/html/xlsx/pptx）→ 文本片段页\n  （命中行 ±5 上下文、高亮标记）\n- kind=full（v0.81）→ 全文预览：范围放宽到全文后按扩展名走上面三条分流\n- kind=raw（v0.81）→ 原始文件下载（FileResponse，中文名按 RFC 5987 编码）\n权限：认证开启时须登录，可见性先查 kb_members 成员表（v0.86 / PLAN 18.2：\nactive 成员放行含未声明共享库、removed 成员拒绝），无成员记录时回退声明包的\nallowed_roles + allowed_departments（两维 AND，PLAN 2.3；部门取请求身份——\nSSO 部门头优先，与请求级 ACL 同口径）；kb 未声明/无成员且包 RBAC 拒绝/文档名\n非法/文件不存在一律 404（不区分「不存在」与「无权」，不暴露库清单）。逻辑路径\nkb/<库名>/<文档名>，错误信息不含服务器绝对路径。",
+        "operationId": "kb_source_api_kb_source_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kb",
+            "required": true,
+            "schema": {
+              "title": "Kb",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "doc",
+            "required": true,
+            "schema": {
+              "title": "Doc",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "line",
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "A",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "B",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sheet",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Sheet",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "raw",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Raw",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Kb Source Api Kb Source Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kb Source"
+      }
+    },
+    "/api/liveness": {
+      "get": {
+        "description": "轻量存活探针（v0.65）：不查 DB/文件/模型/沙箱。",
+        "operationId": "liveness_api_liveness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Liveness"
+      }
+    },
+    "/api/memories": {
+      "get": {
+        "description": "查询记忆列表：user 只见本人；admin 见全量。",
+        "operationId": "list_memories_api_memories_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "enabled",
+            "required": false,
+            "schema": {
+              "title": "Enabled",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "title": "Category",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Memories",
+        "tags": [
+          "memories"
+        ]
+      },
+      "post": {
+        "description": "创建记忆（当前用户）。",
+        "operationId": "create_memory_api_memories_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Memory",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
+    "/api/memories/merge": {
+      "post": {
+        "description": "合并记忆（PLAN 8.3）：保留 keep_id，删除 merge_from_ids。",
+        "operationId": "merge_memories_api_memories_merge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge Memories",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
+    "/api/memories/similar": {
+      "get": {
+        "description": "合并建议（PLAN 8.5）：返回 LLM 裁决为 uncertain 的相似记忆对。\nuser 只见本人；admin 见全量。",
+        "operationId": "similar_memories_api_memories_similar_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Similar Memories",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
+    "/api/memories/{memory_id}": {
+      "delete": {
+        "description": "删除记忆（user 仅能删除本人；admin 可删除任意）。",
+        "operationId": "delete_memory_api_memories__memory_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Memory",
+        "tags": [
+          "memories"
+        ]
+      },
+      "patch": {
+        "description": "编辑记忆（user 仅能编辑本人；admin 可编辑任意）。",
+        "operationId": "update_memory_api_memories__memory_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Memory",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
+    "/api/orchestration-drafts": {
+      "get": {
+        "description": "草稿清单：user 仅本域本人草稿；approver/admin 全部域（他人草稿只读）。\n字段白名单与 can_confirm/can_discard 由编排层判定（前端不推断权限）。",
+        "operationId": "draft_list_api_orchestration_drafts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Draft List Api Orchestration Drafts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Draft List"
+      }
+    },
+    "/api/orchestration-drafts/{draft_id}": {
+      "get": {
+        "description": "草稿详情：owner 本人或 approver/admin 可读；他人/跨域 404。\n返回元数据 + YAML 原文 + 角色/工具矩阵（前端以 textContent 渲染）。",
+        "operationId": "draft_detail_api_orchestration_drafts__draft_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Draft Detail Api Orchestration Drafts  Draft Id  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft Detail"
+      }
+    },
+    "/api/orchestration-drafts/{draft_id}/confirm": {
+      "post": {
+        "description": "确认草稿：pending → confirmed 并写入可用定义；global 域必须走审批。\nbody 中的 owner/scope 一律忽略（归属只取自服务端身份与元数据）。",
+        "operationId": "draft_confirm_api_orchestration_drafts__draft_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Draft Confirm Api Orchestration Drafts  Draft Id  Confirm Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft Confirm"
+      }
+    },
+    "/api/orchestration-drafts/{draft_id}/discard": {
+      "post": {
+        "description": "丢弃草稿：pending 置 discarded 并删 YAML；confirmed 只清草稿资产，\n已启用定义不受影响。",
+        "operationId": "draft_discard_api_orchestration_drafts__draft_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Draft Discard Api Orchestration Drafts  Draft Id  Discard Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft Discard"
+      }
+    },
+    "/api/outputs": {
+      "get": {
+        "description": "模型产出文件清单（相对名/大小/修改时间）。与 uploads 同构：user 角色\n只列自己域，approver/admin/开放模式列全部域（相对名带 <域>/ 前缀）。\n只读：产出文件是交付物，不提供删除；下载仍走 GET /api/files/{name:path}。",
+        "operationId": "outputs_list_api_outputs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Outputs List Api Outputs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Outputs List"
+      }
+    },
+    "/api/pack-drafts": {
+      "get": {
+        "description": "包草稿清单：user 仅本人；approver/admin 全部。",
+        "operationId": "pack_draft_list_api_pack_drafts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Pack Draft List Api Pack Drafts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pack Draft List"
+      }
+    },
+    "/api/pack-drafts/update": {
+      "post": {
+        "description": "管理员从文档生成既有包更新草稿。\n\n运行时包提示词可能自带「不得放宽阈值」等约束，会阻止对话内模型主动调用\n更新工具；包更新属于后台管理动作，控制台由管理员直接触发生成流水线，\n再交由审批人代批，避免运行时角色自行决定自身规则变更。",
+        "operationId": "pack_draft_update_api_pack_drafts_update_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Pack Draft Update Api Pack Drafts Update Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pack Draft Update"
+      }
+    },
+    "/api/pack-drafts/{draft_id}": {
+      "get": {
+        "description": "草稿详情：元数据 + gaps/五道门 + Markdown 预览文本 + can_* 按钮位。",
+        "operationId": "pack_draft_detail_api_pack_drafts__draft_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Pack Draft Detail Api Pack Drafts  Draft Id  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pack Draft Detail"
+      }
+    },
+    "/api/pack-drafts/{draft_id}/confirm": {
+      "post": {
+        "description": "控制台确认落包（审批人/管理员代批，禁自审自批）。\n\n请求体可选：{\"acknowledged_gaps\": [\"gap-...\"], \"reason\": \"...\"}。\n阻断级缺口返回 409；提示级缺口未逐项确认或未填理由返回 409/400。",
+        "operationId": "pack_draft_confirm_api_pack_drafts__draft_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Pack Draft Confirm Api Pack Drafts  Draft Id  Confirm Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pack Draft Confirm"
+      }
+    },
+    "/api/pack-drafts/{draft_id}/discard": {
+      "post": {
+        "description": "放弃草稿（仅创建人）。",
+        "operationId": "pack_draft_discard_api_pack_drafts__draft_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Pack Draft Discard Api Pack Drafts  Draft Id  Discard Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pack Draft Discard"
+      }
+    },
+    "/api/pack-drafts/{draft_id}/edit": {
+      "post": {
+        "description": "编辑 pending 草稿 spec（仅创建人），保存后复检门禁。",
+        "operationId": "pack_draft_edit_api_pack_drafts__draft_id__edit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Pack Draft Edit Api Pack Drafts  Draft Id  Edit Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pack Draft Edit"
+      }
+    },
+    "/api/pack-drafts/{draft_id}/fields": {
+      "post": {
+        "description": "按字段路径批量编辑 pending 草稿（创建人）。",
+        "operationId": "pack_draft_edit_fields_api_pack_drafts__draft_id__fields_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Pack Draft Edit Fields Api Pack Drafts  Draft Id  Fields Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pack Draft Edit Fields"
+      }
+    },
+    "/api/pack-market/files/{filename}": {
+      "get": {
+        "description": "下载索引目录内 zip。文件名基名白名单校验（防路径穿越）。",
+        "operationId": "pack_market_file_api_pack_market_files__filename__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pack Market File"
+      }
+    },
+    "/api/pack-market/index": {
+      "get": {
+        "description": "返回内置索引目录的合规条目列表。远端索引不走此端点——端点只服务\n内置索引目录（远端由安装工具消费侧按 spec 2.4 选源，fail-closed）。\n索引读取不记审计（只读元数据）。",
+        "operationId": "pack_market_index_api_pack_market_index_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pack Market Index"
+      }
+    },
+    "/api/packs": {
+      "get": {
+        "operationId": "list_packs_api_packs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Packs Api Packs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Packs"
+      }
+    },
+    "/api/readiness": {
+      "get": {
+        "description": "就绪探针（v0.65）：按部署形态并发检查关键依赖，失败返回 503。",
+        "operationId": "readiness_endpoint_api_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Readiness Endpoint"
+      }
+    },
+    "/api/sessions": {
+      "get": {
+        "description": "会话列表（对话记录来自 SQLite，重启后仍在）。\nuser/approver 只列自己的会话；admin 列全部，并可用 owner=anonymous +\noffset 分页发现未认领存量会话（v0.62）。",
+        "operationId": "session_list_api_sessions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "owner",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Owner",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Session List Api Sessions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Session List"
+      }
+    },
+    "/api/sessions/{session_id}": {
+      "delete": {
+        "description": "删除会话（隐私/治理，v0.17.37 P0-1 语义升级：删除 = 不可逆终局）。\n覆盖全存储面（_purge_session）：展示记录 + checkpointer 模型上下文 +\n压缩摘要缓存 + 挂起审批（fail-closed）+ 会话租约，并写 tombstone\n永久封禁该 ID——删除后任何人（含原属主）不得以该 ID 接续旧上下文。\nuser/approver 限本人会话；admin 全局视图。",
+        "operationId": "session_delete_api_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Session Delete Api Sessions  Session Id  Delete"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Session Delete"
+      }
+    },
+    "/api/sessions/{session_id}/claim": {
+      "post": {
+        "description": "显式认领匿名会话（v0.62）：普通用户认领给自己，admin 可代认领。",
+        "operationId": "session_claim_api_sessions__session_id__claim_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SessionClaimRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Session Claim Api Sessions  Session Id  Claim Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Session Claim"
+      }
+    },
+    "/api/sessions/{session_id}/history": {
+      "get": {
+        "description": "一个会话的最近 N 条消息（默认 SESSION_MAX_HISTORY）。user 角色限本人\n会话；tombstone 会话（非 admin）按不存在处理（404，v0.17.37 P0-1）。",
+        "operationId": "session_history_api_sessions__session_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Session History Api Sessions  Session Id  History Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Session History"
+      }
+    },
+    "/api/sessions/{session_id}/notifications": {
+      "get": {
+        "description": "查询会话未读通知（PLAN 8.4，仅归属用户可见）。",
+        "operationId": "get_session_notifications_api_sessions__session_id__notifications_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Session Notifications"
+      }
+    },
+    "/api/sessions/{session_id}/notifications/{notification_id}/read": {
+      "post": {
+        "description": "标记通知已读（PLAN 8.4）。",
+        "operationId": "mark_notification_read_api_sessions__session_id__notifications__notification_id__read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "title": "Notification Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Notification Read"
+      }
+    },
+    "/api/skillpacks": {
+      "post": {
+        "description": "上传技能包 zip：服务端安全解包直接挂载（多文件技能：SKILL.md +\nreferences/ 等）。存储按角色分流（v0.17.9）：user 角色导入本人专属域\nskills_personal/<域>/（仅本人可见），approver/admin/开放模式导入通用\nskills/（全员共享）。安全校验：条目路径防穿越（zip-slip）、条目数与\n解压后总量上限（防 zip 炸弹）、扩展名白名单；技能名取 SKILL.md\nfrontmatter，与 create_skill 同一命名白名单与冲突语义；覆盖导入先解包\n临时目录校验后原子换名（失败不损坏原技能）。通用层导入成功后重建图使\n技能立即可发现；专属技能索引动态注入，无需重建图。",
+        "operationId": "upload_skillpack_api_skillpacks_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "overwrite",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Overwrite",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Upload Skillpack Api Skillpacks Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Skillpack"
+      }
+    },
+    "/api/uploads": {
+      "get": {
+        "description": "已上传文档清单（相对名/大小/修改时间）。user 角色只列自己域，\napprover/admin/开放模式列全部域（相对名带 <域>/ 前缀）。",
+        "operationId": "uploads_list_api_uploads_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Uploads List Api Uploads Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Uploads List"
+      },
+      "post": {
+        "description": "上传文档（raw body，免 python-multipart 依赖）：存 TOOL_WORKSPACE/uploads/\n<用户域>/（落在 read_text_file 工作区边界内，模型直接可读分析）。.docx 解包\n提取为文本落盘（<原名>.docx.md）。多用户按身份分域（开放模式 shared）。",
+        "operationId": "upload_doc_api_uploads_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Upload Doc Api Uploads Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Doc"
+      }
+    },
+    "/api/uploads/{name}": {
+      "delete": {
+        "description": "删除一个已上传文档（相对名寻址）。user 角色只能删除自己域的文档。",
+        "operationId": "upload_delete_api_uploads__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Upload Delete Api Uploads  Name  Delete"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Delete"
+      }
+    },
+    "/api/usage": {
+      "get": {
+        "description": "Token 消耗聚合：总量 + 按用户 / 按会话 / 按运行（run_id）/\n按流程实例（task_id）分组。\ndays>0 时只统计最近 N 天。user 角色强制只统计本人（查询参数不可越权）。",
+        "operationId": "usage_stats_api_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Usage Stats Api Usage Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage Stats"
+      }
+    },
+    "/api/usage/departments": {
+      "get": {
+        "description": "部门维度用量报表（含 6.5 金额列）：按 api_users 当前部门映射聚合，\n无部门用户计入「未分配」。days>0 只统计最近 N 天。",
+        "operationId": "usage_departments_api_usage_departments_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Usage Departments Api Usage Departments Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage Departments"
+      }
+    },
+    "/api/usage/departments.csv": {
+      "get": {
+        "description": "部门成本报表 CSV 导出（UTF-8 带 BOM，Excel 直开不乱码）。",
+        "operationId": "usage_departments_csv_api_usage_departments_csv_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Usage Departments Csv Api Usage Departments Csv Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage Departments Csv"
+      }
+    },
+    "/api/workflow-tasks/instances": {
+      "get": {
+        "description": "列出当前用户参与过（或发起/admin 可见）的流程实例。",
+        "operationId": "list_instances_api_workflow_tasks_instances_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Instances",
+        "tags": [
+          "workflow-tasks"
+        ]
+      }
+    },
+    "/api/workflow-tasks/instances/{instance_id}": {
+      "get": {
+        "description": "查看单个流程实例的节点处理情况（发起人/参与者/admin）。",
+        "operationId": "get_instance_api_workflow_tasks_instances__instance_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance_id",
+            "required": true,
+            "schema": {
+              "title": "Instance Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Instance",
+        "tags": [
+          "workflow-tasks"
+        ]
+      }
+    },
+    "/api/workflow-tasks/pending": {
+      "get": {
+        "description": "查询当前用户的待办人工任务列表。\n返回 [{task_id, instance_id, step_id, role_id, step_description,\nworkflow_name, created_at, assigned, request, params, prior_steps,\nattachments}]。\nrequest/params/prior_steps/attachments 用于在处理人的对话里直接展示\n「申请单到当前进度」。",
+        "operationId": "list_pending_tasks_api_workflow_tasks_pending_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Pending Tasks",
+        "tags": [
+          "workflow-tasks"
+        ]
+      }
+    },
+    "/api/workflow-tasks/{task_id}/cancel": {
+      "post": {
+        "description": "取消人工任务（仅流程发起者或 admin 可取消）。",
+        "operationId": "cancel_task_api_workflow_tasks__task_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Task",
+        "tags": [
+          "workflow-tasks"
+        ]
+      }
+    },
+    "/api/workflow-tasks/{task_id}/complete": {
+      "post": {
+        "description": "完成人工任务（用户在对话中提交操作结果）。\nresult 格式：{\"action\": \"approve\" | \"reject\" | \"submit\",\n              \"comment\": \"审批意见（可选）\",\n              \"attachments\": [\"file1\", \"file2\"]（可选）}",
+        "operationId": "complete_task_api_workflow_tasks__task_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Result",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Task",
+        "tags": [
+          "workflow-tasks"
+        ]
+      }
+    },
+    "/assets/{path}": {
+      "get": {
+        "description": "前端 ES Module / CSS 白名单资源（v0.68）：只读 web/assets 下常规\n.js/.css 文件，拒绝穿越、目录、未知后缀与符号链接逃逸，不做目录列举。",
+        "operationId": "frontend_asset_assets__path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Frontend Asset Assets  Path  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Frontend Asset"
+      }
+    },
+    "/console": {
+      "get": {
+        "description": "管理控制台页面（v0.17.29，PLAN 3.1）。页面级路径不受认证中间件拦截\n（与 / 同口径），登录态由页面自行经 /api/health 判定后展示遮罩或跳转。",
+        "operationId": "console_page_console_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Console Page"
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "prometheus_metrics_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Prometheus Metrics Metrics Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Prometheus Metrics"
+      }
+    },
+    "/tokens.css": {
+      "get": {
+        "description": "共享设计 token（v0.17.28 快赢体系落盘，聊天页与控制台共用单一来源）。\n白名单式静态文件，不做任意路径文件服务。",
+        "operationId": "tokens_css_tokens_css_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tokens Css"
+      }
+    },
+    "/vendor/{name}": {
+      "get": {
+        "description": "本地 vendor 静态资源（离线前端约束：mammoth 等第三方库 vendor 到\nweb/vendor/，内网断网可用，不引 CDN）。仅纯文件名，防穿越。",
+        "operationId": "vendor_file_vendor__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Vendor File Vendor  Name  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Vendor File"
+      }
+    }
+  }
+}
