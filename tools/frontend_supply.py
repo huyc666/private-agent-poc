@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""P24.2 前端供应链门禁与证据生成。
+"""P24.2/P24.3 前端供应链门禁与证据生成。
 
 用法（在项目根目录）：
     python tools/frontend_supply.py --check              # 离线校验 lock 与构建产物
@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import re
@@ -32,10 +33,31 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST_DIR = Path("web/assets/dist")
 MANIFEST = DIST_DIR / "manifest.json"
 LEGACY_SSE = Path("web/assets/chat/sse.js")
+MEMORY_JS = Path("web/assets/dist/memory.js")
+MAIN_JS = Path("web/assets/console/main.js")
+CONSOLE_CSS = Path("web/assets/console/console.css")
+MEMORY_SOURCES_DIR = Path("web/ui/memory")
 EXACT_VERSION = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 SEVERITIES = {"info", "low", "moderate", "high", "critical"}
 BLOCKING_TRANSITIVE = {"high", "critical"}
 BAD_SOURCE_PREFIXES = ("http://", "git+", "git:", "github:", "file:", "link:")
+REQUIRED_FILES = ("sse.js", "memory.js")
+MEMORY_RAW_BUDGET = 480 * 1024
+MEMORY_GZIP_BUDGET = 150 * 1024
+MAIN_JS_BASELINE = 151092
+CSS_BASELINE = 31551
+CSS_INCREASE_BUDGET = 8 * 1024
+BARE_VUE_IMPORT = re.compile(
+    r"""(?:from\s*|import\s*\(\s*|import\s+)['"]vue['"]""")
+# Vue runtime 自带的非网络字符串字面量：w3.org 的 XML 命名空间标识符
+# （createElementNS 使用）与生产错误提示里的文档链接（只拼进错误文案，从不请求）。
+# 除这些字面量外，memory.js 中出现任何外部 URL 仍然失败。
+FRAMEWORK_NON_NETWORK_LITERALS = (
+    "http://www.w3.org/2000/svg",
+    "http://www.w3.org/1998/Math/MathML",
+    "http://www.w3.org/1999/xlink",
+    "https://vuejs.org/error-reference/#runtime-",
+)
 
 
 def _sha256(path: Path) -> str:
@@ -128,15 +150,21 @@ def check_artifacts(root: Path) -> list[str]:
         manifest = _load_json(manifest_path)
     except (OSError, ValueError) as exc:
         return [f"产物清单不可解析: {exc}"]
-    if manifest.get("version") != 1:
-        errors.append("产物清单 version 必须为 1")
+    if manifest.get("version") != 2:
+        errors.append("产物清单 version 必须为 2")
     files = manifest.get("files")
-    sources = manifest.get("sources")
-    if not isinstance(files, dict) or "sse.js" not in files:
-        errors.append("产物清单必须登记运行时资产 sse.js")
-        files = files if isinstance(files, dict) else {}
+    if not isinstance(files, dict):
+        errors.append("产物清单 files 必须是对象")
+        files = {}
+    for name in REQUIRED_FILES:
+        if name not in files:
+            errors.append(f"产物清单必须登记运行时资产 {name}")
+    for name in sorted(files):
+        if name not in REQUIRED_FILES:
+            errors.append(f"产物清单登记了未许可的产物: {name}")
     if "manifest.json" in files:
         errors.append("产物清单不得登记自身哈希: manifest.json")
+    sources = manifest.get("sources")
     if not isinstance(sources, dict) or not sources:
         errors.append("产物清单必须登记源码哈希")
         sources = sources if isinstance(sources, dict) else {}
@@ -167,8 +195,54 @@ def check_artifacts(root: Path) -> list[str]:
         text = target.read_text(encoding="utf-8", errors="replace")
         if "sourceMappingURL" in text:
             errors.append(f"产物含 sourcemap 引用: {name}")
-        if re.search(r"https?://", text):
+        external_text = text
+        for literal in FRAMEWORK_NON_NETWORK_LITERALS:
+            external_text = external_text.replace(literal, "")
+        if re.search(r"https?://", external_text):
             errors.append(f"产物含外部 URL: {name}")
+    if "web/ui/sse.ts" not in sources:
+        errors.append("产物清单必须登记源码 web/ui/sse.ts")
+    if "web/ui/memory/main.ts" not in sources:
+        errors.append("产物清单必须登记源码 web/ui/memory/main.ts")
+    memory_dir = root / MEMORY_SOURCES_DIR
+    actual_sources: set[str] = set()
+    if memory_dir.is_dir():
+        for item in memory_dir.rglob("*"):
+            if item.is_file():
+                actual_sources.add(item.relative_to(root).as_posix())
+    listed_sources = {key for key in sources if key.startswith("web/ui/memory/")}
+    if actual_sources != listed_sources:
+        errors.append(
+            "memory 源码清单不一致: 未登记="
+            + repr(sorted(actual_sources - listed_sources))
+            + " 多余=" + repr(sorted(listed_sources - actual_sources)))
+    memory_path = root / MEMORY_JS
+    if memory_path.is_file():
+        raw = memory_path.read_bytes()
+        if len(raw) > MEMORY_RAW_BUDGET:
+            errors.append(
+                f"memory.js 原始体积预算超限: {len(raw)} > {MEMORY_RAW_BUDGET}")
+        gzipped = len(gzip.compress(raw, compresslevel=9))
+        if gzipped > MEMORY_GZIP_BUDGET:
+            errors.append(
+                f"memory.js gzip 体积预算超限: {gzipped} > {MEMORY_GZIP_BUDGET}")
+        text = raw.decode("utf-8", errors="replace")
+        if BARE_VUE_IMPORT.search(text):
+            errors.append("memory.js 不得含未打包的 vue 裸导入")
+    main_js = root / MAIN_JS
+    if not main_js.is_file():
+        errors.append("缺少 web/assets/console/main.js")
+    elif main_js.stat().st_size >= MAIN_JS_BASELINE:
+        errors.append(
+            f"web/assets/console/main.js 未小于 24.2 基线: "
+            f"{main_js.stat().st_size} >= {MAIN_JS_BASELINE}")
+    css = root / CONSOLE_CSS
+    if not css.is_file():
+        errors.append("缺少 web/assets/console/console.css")
+    elif css.stat().st_size > CSS_BASELINE + CSS_INCREASE_BUDGET:
+        errors.append(
+            f"web/assets/console/console.css 增幅预算超限: {css.stat().st_size} > "
+            f"{CSS_BASELINE + CSS_INCREASE_BUDGET}")
     legacy = root / LEGACY_SSE
     if not legacy.is_file() or "'/assets/dist/sse.js'" not in legacy.read_text(encoding="utf-8"):
         errors.append("web/assets/chat/sse.js 必须保留兼容路径并 re-export /assets/dist/sse.js")

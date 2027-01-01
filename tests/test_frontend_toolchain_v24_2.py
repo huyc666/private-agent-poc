@@ -22,10 +22,16 @@ def _supply():
 def _copy_project(tmp_path: Path) -> Path:
     for rel in ("package.json", ".nvmrc", "package-lock.json", "web/ui/sse.ts",
                 "web/assets/chat/sse.js", "web/assets/dist/sse.js",
-                "web/assets/dist/manifest.json"):
+                "web/assets/dist/memory.js", "web/assets/dist/manifest.json",
+                "web/assets/console/main.js", "web/assets/console/console.css"):
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, target)
+    for source in (ROOT / "web/ui/memory").rglob("*"):
+        if source.is_file():
+            target = tmp_path / source.relative_to(ROOT)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
     return tmp_path
 
 
@@ -89,10 +95,11 @@ def test_ac3_real_artifacts_are_deterministic_and_free_of_external_links():
     assert supply.check_artifacts(ROOT) == []
     dist = ROOT / "web/assets/dist"
     assert sorted(item.name for item in dist.rglob("*") if item.is_file()) == [
-        "manifest.json", "sse.js"]
+        "manifest.json", "memory.js", "sse.js"]
     manifest = json.loads((dist / "manifest.json").read_text(encoding="utf-8"))
     assert set(manifest) == {"version", "files", "sources"}
-    assert set(manifest["files"]) == {"sse.js"}
+    assert manifest["version"] == 2
+    assert set(manifest["files"]) == {"sse.js", "memory.js"}
     assert "manifest.json" not in manifest["files"]
     assert not any(part in json.dumps(manifest) for part in ("2026-", ":\\", "temp"))
     text = (dist / "sse.js").read_text(encoding="utf-8")
@@ -175,6 +182,11 @@ def test_ac3_fastapi_serves_artifact_and_rejects_traversal(client_factory):
     legacy = client.get("/assets/chat/sse.js")
     assert legacy.status_code == 200
     assert "/assets/dist/sse.js" in legacy.text
+    memory = client.get("/assets/dist/memory.js")
+    assert memory.status_code == 200
+    assert "javascript" in memory.headers["content-type"]
+    assert memory.headers["cache-control"] == "no-store"
+    assert "createMemoryApp" in memory.text
     for path in ("/assets/%2e%2e/chat/main.js", "/assets/%2e%2e/%2e%2e/server/main.py",
                  "/assets/..%2f..%2fserver/main.py", "/assets/dist/manifest.json",
                  "/assets/dist/missing.js"):
@@ -190,7 +202,7 @@ def test_ac4_browser_matrix_is_real_and_does_not_mock_apis():
     e2e_dir = ROOT / "web/tests/e2e"
     specs = sorted(item.name for item in e2e_dir.glob("f*.spec.ts"))
     assert specs == ["f1-auth.spec.ts", "f2-chat.spec.ts", "f3-approval.spec.ts",
-                     "f4-document.spec.ts", "f5-rbac.spec.ts"]
+                     "f4-document.spec.ts", "f5-rbac.spec.ts", "f6-memory.spec.ts"]
     for spec in e2e_dir.glob("*.ts"):
         text = spec.read_text(encoding="utf-8")
         assert ".route(" not in text, spec
@@ -358,9 +370,10 @@ def test_ac6_audit_non_json_output_fails_and_preserves_raw_evidence(tmp_path, mo
 
     monkeypatch.setattr(supply, "_run", fake_run)
     assert supply.run_audit(tmp_path) == 1
-    raw = tmp_path / "docs/sbom/frontend-audit-0.106.0.raw.txt"
+    version = json.loads((tmp_path / "package.json").read_text(encoding="utf-8"))["version"]
+    raw = tmp_path / f"docs/sbom/frontend-audit-{version}.raw.txt"
     assert raw.is_file() and "gateway error" in raw.read_text(encoding="utf-8")
-    assert not (tmp_path / "docs/sbom/frontend-audit-0.106.0.json").exists()
+    assert not (tmp_path / f"docs/sbom/frontend-audit-{version}.json").exists()
 
     def offline(cmd, root, timeout=300):
         raise OSError("network unreachable")

@@ -1,9 +1,19 @@
 {
-  "version": 1,
+  "version": 2,
   "files": {
+    "memory.js": "047695b29bd5bc5934385e2b39602183bf8965ac38c2d818f79da196e4fd39f0",
     "sse.js": "df384abda0cae37eeeaa684dfb0a2c53a95416c7331b7e05064574f3c2e830d3"
   },
   "sources": {
-    "web/ui/sse.ts": "ccab95640e00194a456021c2775994767fc40646e076b9074d18232d1b0ab0da"
+    "web/ui/sse.ts": "ccab95640e00194a456021c2775994767fc40646e076b9074d18232d1b0ab0da",
+    "web/ui/memory/MemoryFilters.vue": "1f7a519b0a1c812dde91cb2523878565cf2ccc3e08a9d554ef8f6ef4965abeb3",
+    "web/ui/memory/MemoryMergeHints.vue": "7df5d5ff02e6d603ff46455ca9c91e51913c8cdd096b083ea40886fe9db1a3ac",
+    "web/ui/memory/MemoryTable.vue": "68b6a7efde6b649bb30c0bc48d1ca7fafe47a6efb9c8ed2de16d1ff0d44e61f0",
+    "web/ui/memory/MemoryView.vue": "1bfdb9cdc03f658ac41d50660a78c63949648d3260a922dc1ed7b4d34bcdbadb",
+    "web/ui/memory/api.ts": "ebfa94beeb74aca178f9f76d455540cd76f07681769907497629417c77df8df9",
+    "web/ui/memory/format.ts": "a29165c3451937f12f33f3a6ddb2006e8f2ec957038a08af11e96da483132181",
+    "web/ui/memory/main.ts": "467dcc024fc0e8955a546d83efaae5c97e8734d7c7013ae3fbc583afe87a311a",
+    "web/ui/memory/state.ts": "2841c8a71496da0ddfd4370035aeaabb45f1654918e9ea89f84ac9a88c236cea",
+    "web/ui/memory/types.ts": "8a71b131d9de512e9ae1ec0efe1a0dbb8fbdaa235053629dba6eff419617198a"
   }
 }

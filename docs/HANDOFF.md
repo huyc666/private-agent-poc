@@ -3,7 +3,9 @@
 ## 1. 分支与边界（长期有效）
 - 当前分支 `local/domain-packs`；边界约定：只提交 local/domain-packs、不推送、不触碰 master/.sync-master（除非用户当轮明确要求同步 master 或直连推送）。
 - 24.1 已本地提交为 `efa20cb`，并按用户指令同步到 `.sync-master` 的 `master` 提交 `0cc70a6`；未推送远端。
-- 24.2（v0.106）已完成实现、自动验收与人工签收，按用户指令本地提交到 `local/domain-packs`；是否同步 master、推送远端以用户当轮指令为准。
+- 24.2（v0.106）已完成实现、自动验收与人工签收，按用户指令本地提交到 `local/domain-packs` 为 `7908761`，并 cherry-pick 同步到 `.sync-master` 的 `master` 为 `29d91c3`（父 `0cc70a6`，ahead origin/master 3）；随后按用户指令直连 `git push origin master` 失败（`Recv failure: Connection was reset`），已停止，未改用代理/SSH/重试，`origin/master` 仍为 `cce4bed`，待网络恢复后用户另行要求「重试推送」。
+- 24.3（v0.107，控制台记忆管理 Vue 垂直切片）已完成实现、自动验收（AC1–AC6）与人工签收（2027-01-01，验收人：用户，F6 链路全部通过）；已本地提交（v0.107）。
+- 24.3 之后按用户指令执行提交/同步 master/直连推送并分别取得授权；敏感包仍只允许本地提交。
 - 历史锚点（保留兼容断言）：v0.84、v0.90、v0.92（含 19.4 OCR/表格加固）、v0.93、v0.94、v0.95、v0.99.1。
 - master 历史同步哈希锚点：`05718d5`（21.6 v0.100）、`d5beaef`（master 推送基线）、`a63cf9f`（22.1 本地提交）。
 - 22.7（v0.105）已实现、文档同步并本地提交为 `187cf5d`。
@@ -26,12 +28,19 @@
 - 不提交 `node_modules`、浏览器缓存、trace、截图或凭据；生产无需 Node、npm 或网络，`web/assets/dist/` 随源码交付。
 
 ## 4. 验证与下一步
-- 全量 pytest（锁定 `.venv`，按既有流程把 `.sync-master` 临时移出仓库并在 `finally` 恢复）：2845 passed / 45 skipped / 78 warnings，678.22s，无失败；其后仅加强 E2E 用例并复跑工具链测试 15 passed，详见 `docs/reviews/24.2-frontend-build-browser-acceptance.md`。
-- 测试基础设施小修（人工签收后）：`tests/source_tree.py::main_worktree_files` 只扫描主工作树并跳过自带 `.git` 的嵌套 worktree / 克隆 / 子模块；`test_kb_offline_models_v19_5.py::test_ac8_sandbox_assets_and_allowlist` 与 `test_kb_rerank.py::test_ac14_shared_module_single_source_importable_and_pure` 改用它，新增 `tests/test_source_tree.py`（2 例）。`.sync-master` 留在仓库根内时 `tests/test_kb_offline_models_v19_5.py`、`tests/test_kb_rerank.py`、`tests/test_source_tree.py` 共 66 passed；该小修后未重跑全量 pytest。
+- 24.2 时的全量 pytest（锁定 `.venv`，按既有流程把 `.sync-master` 临时移出仓库并在 `finally` 恢复）：2845 passed / 45 skipped / 78 warnings，678.22s，无失败；其后仅加强 E2E 用例并复跑工具链测试 15 passed，详见 `docs/reviews/24.2-frontend-build-browser-acceptance.md`。
+- 24.3 全量 pytest（同流程，`.sync-master` 已还原为 `master @ 29d91c3`）：**2863 passed / 45 skipped / 78 warnings，515.22s，exit 0，无失败**；较 2845 新增 18 例 = 24.2 交付后补的控制台美化/滚动/弹窗/导航/卡片与 `source_tree` 回归 8 例 + `tests/test_frontend_toolchain_v24_3.py` 10 例。结果见 `docs/reviews/24.3-console-memory-vue-slice-acceptance.md` §3.1。
+- 测试基础设施小修（人工签收后）：`tests/source_tree.py::main_worktree_files` 只扫描主工作树并跳过自带 `.git` 的嵌套 worktree / 克隆 / 子模块；`test_kb_offline_models_v19_5.py::test_ac8_sandbox_assets_and_allowlist` 与 `test_kb_rerank.py::test_ac14_shared_module_single_source_importable_and_pure` 改用它，新增 `tests/test_source_tree.py`（2 例）。`.sync-master` 留在仓库根内时 `tests/test_kb_offline_models_v19_5.py`、`tests/test_kb_rerank.py`、`tests/test_source_tree.py` 共 66 passed；该小修之后的首轮全量重跑即上面的 24.3 全量（2863 passed）。
 - OpenAPI 自比较 0 breaking / 0 review；`tools/lock_deps.py --check` runtime/dev 一致；`tools/frontend_supply.py --check` 通过。
 - 连续构建字节一致：`sse.js` sha256 `df384abd…`、`manifest.json` `acdc7b41…`；SBOM 重建字节一致：`be0c9e92…`。
 - 自动 E2E 是 Mock LLM + 隔离环境的 Chromium 基线，不代表真实模型质量、生产同构或容量验收；Mock 仅位于模型边界。
-- 待用户决定：是否同步 `master`、是否推送远端；24.3 记忆管理 Vue 切片须另立规格并另行批准。
+- 24.3 已按用户当轮指令本地提交（v0.107）；是否同步 `master`、是否推送远端以用户当轮指令逐步执行（24.2 的推送曾因连接重置暂停，重试需用户明确指令）。
+- 24.3 记忆管理 Vue 垂直切片（v0.107，已实现、自动验收通过、人工签收通过）：规格 `docs/specs/24.3-console-memory-vue-slice.md`（Q1–Q6 全 A，用户 2027-01-01 批准「全部按照你的推荐执行」）；验收 `docs/reviews/24.3-console-memory-vue-slice-acceptance.md`。新切片 `web/ui/memory/`（`types/api/format/state/main.ts` + `MemoryView/MemoryFilters/MemoryTable/MemoryMergeHints.vue`，薄模板、无 `<style>`/`v-html`/内联事件）+ `web/ui/shims-vue.d.ts`；桥接 `web/assets/console/memory-bridge.js`（`initMemoryView`/`enterMemoryView`/`refreshMemoryView`，首次进入才动态 `import('/assets/dist/memory.js')`，失败 `console.warn` + `toast('记忆管理加载失败')` + 静态兜底）；`main.js` 删除旧记忆块（147,029 B < 151,092 基线）、`console.html` 记忆区只剩 `<div id="memoryApp"></div>`、`console.css` 追加 `#memoryApp` 限定合并建议样式（31,992 B，+441）；原生 `prompt()`/`confirm()` 与文案逐字保留；不新增 npm 依赖。
+- 24.3 构建与门禁：`vite.config.ts` 双入口 (`"sse.js"`/`"memory.js"`)、`vue()`、`define` 编译期常量、manifest `version: 2`（`files` 恰含 `sse.js`+`memory.js`，`sources` = `web/ui/sse.ts` + `web/ui/memory/**` 9 文件）；`tools/frontend_supply.py` 校验 v2 清单、源码集合一致、裸 `vue` 导入、4 个 Vue 非网络字面量之外无 `http(s)://`、预算（`memory.js` 原始 ≤491,520 且 gzip ≤153,600、`main.js` <151,092、`console.css` ≤31,551+8,192）；`tools/frontend_test_server.py` 增 `LLM_BASE_URL=http://127.0.0.1:9/v1`、`LLM_API_KEY=EMPTY`、`MEMORY_DEDUP_TIMEOUT=1` 使判重 1 秒超时按 `uncertain` 兜底且无外呼；`package.json`/lock 升 0.107.0；新 `docs/sbom/frontend-0.107.0.cdx.json`（119 个 `pkg:npm`）与 `frontend-audit-0.107.0.json`（官方 registry，total=0），0.106 证据保留。
+- 24.3 自动验收结果：`tsc --noEmit` 0；`npx vitest run` 4 files / 29 passed；`npx playwright test` **8 passed（37.6s）**（F1–F6，无重试，含 monitor；F6 3 例：admin 全流程、user 隔离、401 回登录遮罩）；`pytest tests/test_frontend_toolchain_v24_3.py tests/test_frontend_toolchain_v24_2.py` 25 passed（10+15）；相关 15 个测试文件 194 passed / 1 skipped；`frontend_supply.py --check` 通过；`lock_deps.py --check`、`api_contract.py check` 通过（0 breaking / 0 review）；连续 2 次 `npm run build` 字节一致：`sse.js` 540 B `df384abd…30d3`（与 24.2 一致）、`memory.js` 149,560 B `047695b2…39f0`（gzip 36,182 B）、`manifest.json` 1,225 B `07e6486a…21b6`。
+- 24.3 用例修正：F4 因 24.2 导航分组默认折叠 `knowledge` 分类而直接点 `[data-view="view-kb"]` 超时，用例先点 `.cgroup[data-group="knowledge"]`；F6 第 2 例 `logout` 仅存在于聊天页，改为先 `goto('/')` 登出再进 `/console`；`v24_2` 的 audit 原始文件名按项目版本推导、`_copy_project` 适配 v2 清单。
+- 24.3 回退演练（AC6）：在仓库外 detached 工作树（基线 `7908761`）复制改动提交为 `90d9f84`、`git revert` 得 `415fef1`，与 `7908761` diff 为空、`npm run build` 复原 24.2 的 `sse.js`+v1 `manifest.json`、`frontend_supply.py --check` 通过、`pytest tests/test_frontend_toolchain_v24_2.py` 15 passed；工作树与 junction 已清理，主线历史未改。
+- 24.3 人工签收已完成（2027-01-01，验收人：用户，口头确认「我已全部操作，符合签收要求」，未回传截图）：在 `tools/frontend_test_server.py --port 7100` 隔离真实服务（全新临时根 `%TEMP%\pap-manual-24.3-20270101-2212`，`MOCK_LLM=true`、`AUTH_ENABLED=true`）上，admin 记忆管理新建（默认 `fact`）/筛选/合并建议与合并/编辑/删除、user 默认落记忆管理仅见本人且无管理分类、清除 `pap_token` 后查询回登录遮罩「凭据无效，请重新登录」全部通过；隔离库旁证验收后剩 1 条 admin 的 `fact` 记忆。记录已回填验收报告 §8 与 `docs/E2E-ACCEPTANCE.md`。24.3 已按用户当轮指令本地提交，并随后同步 `master` 与直连推送（结果见本节）。
 - 24.2 人工签收已于 2027-01-01 完成（F1–F5 全通过，自动通过不冒充人工签收）；E2E-5 HTTPS Secure Cookie 仍为部署期待验项。
 - 人工签收观察：Mock 剧本不会自动调用新建领域包的工具（`office-ops` 已真实落盘并热挂载 `quarter_of`，但 `MOCK_LLM=true` 下问季度只命中兜底引导语），属既有 Mock 限制，真实模型路径未在本机验证，本轮未改 `server/mock.py`。
 - 控制台页签美化：`.ctabs` 改为整枚圆角胶囊换行、`.ctab` 加 `white-space: nowrap`，窄屏/移动端保持单行横向滚动并在 `switchTab` 自动把当前页签滚入视野；`tests/test_human_centered_ui.py` 新增 1 例，相关 5 个测试文件 129 passed / 1 skipped。

@@ -2,7 +2,7 @@
   "name": "private-agent-poc",
   "private": true,
   "type": "module",
-  "version": "0.106.0",
+  "version": "0.107.0",
   "packageManager": "npm@12.2.1",
   "engines": {
     "node": "24.22.0",

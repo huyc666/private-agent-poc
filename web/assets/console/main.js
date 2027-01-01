@@ -5,6 +5,7 @@ import { packStatusPill, packDraftStatusPill, packDraftDuration, packDraftTokenT
 import { fmtInt, fmtCost, usageDaysParam } from './usage.js';
 import { fmtMs, logParamTime } from './logs.js';
 import { initCapacityView, enterCapacityView, leaveCapacityView } from './capacity.js';
+import { initMemoryView, enterMemoryView, refreshMemoryView } from './memory-bridge.js';
 
 // ---- 凭据（v0.17.37 P0-2：pat- 登录态走 HttpOnly Cookie；pak- Key 仅 JS 内存）----
 try { localStorage.removeItem('poc_key'); } catch (e) {}   // 清历史版本残留令牌
@@ -93,7 +94,7 @@ async function checkHealth() {
     if (lastLoadedUser !== identityKey) {
       lastLoadedUser = identityKey;
       if (isAdmin) { switchTab('view-users'); loadUsers(); }
-      else if (isUser) { switchTab('view-memories'); loadMemories(); }
+      else if (isUser) { switchTab('view-memories'); refreshMemoryView(); }
       else { switchTab('view-approvals'); loadApprovals(); }
     }
     renderSandboxMode();   // 沙箱页状态随 health 轮询刷新（v0.31.0）
@@ -200,7 +201,7 @@ function switchTab(view) {
   if (view === 'view-capacity') enterCapacityView();
   if (view !== 'view-capacity') leaveCapacityView();
   if (view === 'view-approvals' && !$('approvalRows').children.length) loadApprovals();
-  if (view === 'view-memories' && !$('memoryRows').children.length) loadMemories();
+  if (view === 'view-memories') enterMemoryView();
 }
 document.querySelectorAll('.ctab').forEach(t => t.onclick = () => switchTab(t.dataset.view));
 document.querySelectorAll('.cgroup').forEach(g => g.onclick = () => {
@@ -1675,6 +1676,11 @@ function renderPreflight(d) {
 }
 $('preflightRun').onclick = runPreflight;
 initCapacityView();
+initMemoryView({
+  api,
+  toast,
+  onUnauthorized: () => { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); },
+});
 
 // ---- 审批面板（PLAN 3.2）：列表 + 决议（admin/approver，AC5-AC7）----
 const APPROVAL_PILL = {
@@ -3271,104 +3277,6 @@ $('packUpdateGenerate').onclick = generatePackUpdateDraft;
 $('packDraftRows').addEventListener('click', e => {
   const btn = e.target.closest('button[data-pack-draft-view]');
   if (btn) showPackDraftDetail(btn.dataset.packDraftView);
-});
-
-/* ================= 记忆管理（v0.20.0，PLAN 8.1） ================= */
-async function loadMemories() {
-  const enabled = $('memFilterEnabled').value;
-  const category = $('memFilterCategory').value;
-  let url = '/api/memories?';
-  if (enabled) url += `enabled=${enabled}&`;
-  if (category) url += `category=${category}&`;
-  const { ok, status, data } = await api(url.replace(/&$/, ''));
-  if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
-  if (!ok) { toast('加载记忆列表失败'); return; }
-  renderMemories(data || []);
-}
-function renderMemories(rows) {
-  const tb = $('memoryRows');
-  tb.innerHTML = '';
-  for (const r of rows) {
-    const statusPill = r.enabled
-      ? '<span class="pill ok">启用</span>'
-      : '<span class="pill">禁用</span>';
-    const ops = `<button class="btn sm" data-mem-edit="${r.id}">编辑</button>` +
-                `<button class="btn sm danger-text" data-mem-del="${r.id}">删除</button>`;
-    const tr = document.createElement('tr');
-    tr.innerHTML =
-      `<td>${r.id}</td>` +
-      `<td>${esc(r.user_id)}</td>` +
-      `<td>${esc(r.category)}</td>` +
-      `<td class="detail-cell" title="${esc(r.content)}">${esc(r.content.substring(0, 50))}${r.content.length > 50 ? '…' : ''}</td>` +
-      `<td class="nowrap">${fmtTime(r.updated)}</td>` +
-      `<td>${statusPill}</td>` +
-      `<td><div class="ops">${ops}</div></td>`;
-    tb.appendChild(tr);
-  }
-  renderMergeHints(rows);
-}
-async function renderMergeHints(rows) {
-  // PLAN 8.5：合并建议改走服务端两级判重（关键词预过滤 → LLM 裁决），
-  // 仅展示 LLM 拿不准（uncertain）的对；确定重复的已在写入时自动合并。
-  let pairs = [];
-  try {
-    const resp = await api('/api/memories/similar');
-    if (resp.ok && Array.isArray(resp.data)) pairs = resp.data;
-  } catch (e) { console.warn('合并建议加载失败', e); }
-  const box = $('mergeHints');
-  if (!pairs.length) { box.innerHTML = ''; return; }
-  box.innerHTML = '<h3>💡 合并建议（' + pairs.length + ' 对）</h3>' +
-    pairs.map(p =>
-      `<div style="padding:8px;margin:6px 0;border:1px solid #d0d7de;border-radius:4px;background:#f6f8fa;">` +
-      `<strong>建议合并：</strong>${esc(p.keep.content.substring(0, 40))}… ` +
-      `<span style="color:#57606a;">（替换 ${esc(p.drop.content.substring(0, 40))}…）</span>` +
-      `<button class="btn sm primary" style="margin-left:8px;" ` +
-      `onclick="mergeMemory(${p.keep.id}, [${p.drop.id}])">合并</button>` +
-      `</div>`
-    ).join('');
-}
-async function mergeMemory(keepId, dropIds) {
-  if (!confirm(`确认合并？保留记忆 ${keepId}，删除 ${dropIds.length} 条。`)) return;
-  const { ok } = await api('/api/memories/merge', {
-    method: 'POST',
-    body: JSON.stringify({ keep_id: keepId, merge_from_ids: dropIds })
-  });
-  if (ok) { toast('已合并'); loadMemories(); }
-  else toast('合并失败');
-}
-function showMemoryCreate() {
-  const content = prompt('输入记忆内容（如「我喜欢中文回复」）：');
-  if (!content) return;
-  const category = prompt('输入类别（preference/fact/project/context，默认 fact）：') || 'fact';
-  api('/api/memories', {
-    method: 'POST',
-    body: JSON.stringify({ content, category })
-  }).then(({ ok }) => {
-    if (ok) { toast('已创建'); loadMemories(); }
-    else toast('创建失败');
-  });
-}
-$('memoryRows').addEventListener('click', async e => {
-  const editBtn = e.target.closest('button[data-mem-edit]');
-  const delBtn = e.target.closest('button[data-mem-del]');
-  if (editBtn) {
-    const id = editBtn.dataset.memEdit;
-    const newContent = prompt('编辑记忆内容：');
-    if (newContent) {
-      const { ok } = await api(`/api/memories/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ content: newContent })
-      });
-      if (ok) { toast('已更新'); loadMemories(); }
-      else toast('更新失败');
-    }
-  } else if (delBtn) {
-    if (!confirm('确认删除该记忆？')) return;
-    const id = delBtn.dataset.memDel;
-    const { ok } = await api(`/api/memories/${id}`, { method: 'DELETE' });
-    if (ok) { toast('已删除'); loadMemories(); }
-    else toast('删除失败');
-  }
 });
 
 checkHealth();

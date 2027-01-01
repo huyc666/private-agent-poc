@@ -448,3 +448,11 @@
     .modal .btns .btn { flex: 1 1 auto; }
     #loginBox { width: calc(100% - 32px); padding: 22px; }
   }
+
+  /* ===== 记忆管理（PLAN 24.3：Vue 垂直切片，样式限定在 #memoryApp 内） ===== */
+  #memoryApp #mergeHints { margin-top: 16px; }
+  #memoryApp #mergeHints h3 { margin: 0 0 8px; font-size: 14px; }
+  #memoryApp .merge-hint { padding: 8px; margin: 6px 0; border: 1px solid #d0d7de;
+    border-radius: 4px; background: #f6f8fa; }
+  #memoryApp .merge-drop { color: #57606a; }
+  #memoryApp .merge-hint .btn { margin-left: 8px; }

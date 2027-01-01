@@ -162,6 +162,7 @@ e2e3-evil-docx.png、e2e4-self-approve-forbidden.png、e2e4-approval-resumed.png
 | F3 审批与职责分离 | E2E-4 | admin 发起、自批 403、另一 approver 批准并续跑 | 通过（自动） |
 | F4 KB/文档安全 | E2E-3 | 隔离 KB 中恶意 docx 原文页、CSP nonce | 通过（自动） |
 | F5 控制台/RBAC | 新增 | admin 与普通 user 双上下文、直接 API 403 | 通过（自动） |
+| F6 记忆管理切片（24.3） | 新增 | admin 新建（默认 `fact`）/筛选/合并建议与合并/编辑/删除；user 默认落记忆页仅见本人、无管理页签；401 回登录遮罩「凭据无效，请重新登录」不弹失败 toast | 通过（自动） |
 
 - 自动化入口：`npm run test:e2e`（`web/tests/e2e/`、`tools/frontend_test_server.py`）；不连接
   既有开发/生产服务，不写仓库内状态，不在报告中记录测试口令。
@@ -169,3 +170,22 @@ e2e3-evil-docx.png、e2e4-self-approve-forbidden.png、e2e4-approval-resumed.png
   容量验收，也不替代人工对聊天页与控制台的最终签收。
 - 部署期待验项不变：E2E-5（HTTPS Secure Cookie）仍需在 HTTPS 前置部署后补验。
 - 人工检查项已于 2027-01-01 由用户在本机按 F1–F5 手工完成并签收（见 §四）；自动结果不替代该人工记录。
+- 24.3（v0.107，记忆管理 Vue 切片）自动基线：`npx playwright test --reporter=line` **8 passed（37.6s）**、无重试；
+  同时修复 F4 用例因 24.2 导航分组默认折叠 `knowledge` 分类而直接点 `[data-view="view-kb"]` 超时的遗留缺口
+  （先点 `.cgroup[data-group="knowledge"]`，产品行为无回归）。证据与命令见
+  `docs/reviews/24.3-console-memory-vue-slice-acceptance.md`。
+
+### 2027-01-01 本机人工签收（v0.107 / 24.3，验收人：用户）
+
+环境：`tools/frontend_test_server.py --port 7100` 隔离真实 FastAPI（全新临时根 `%TEMP%\pap-manual-24.3-20270101-2212`，
+`MOCK_LLM=true`、`AUTH_ENABLED=true`、`AUTH_COOKIE_SECURE=false`、只监听 `127.0.0.1`）；账号 admin / `e2e-user`
+由临时 `fixture.json` 提供，口令不入档。用户手工操作后回复「我已全部操作，符合签收要求」；本轮为口头确认，未回传截图。
+
+| 链路 | 结论 | 人工检查内容 |
+|---|---|---|
+| admin 记忆管理全链路 | **通过** | 「会话与用量」→「记忆管理」进入切片；新建记忆（类别留空默认 `fact`，原生 `prompt` 文案与旧版一致）；按启用/类别筛选查询；下方合并建议出现并点「合并」（`confirm` 文案「确认合并？保留记忆 {id}，删除 1 条。」）；编辑与删除（`PATCH`/`DELETE` 对应 `prompt`/`confirm` 文案）；刷新后数据保持 |
+| user 隔离与 RBAC | **通过** | `e2e-user` 登录 `/console` 默认落在记忆管理，仅见本人记忆，不出现管理分类/管理页签；直接 `GET /api/admin/users` 403「需要管理员角色」 |
+| 凭据过期（401） | **通过** | 清除 `pap_token` 后点「查询」回到登录遮罩并显示「凭据无效，请重新登录」，不出现「加载记忆列表失败」toast |
+
+- 隔离环境旁证：验收后隔离库 `user_memories` 仅剩 1 条 admin 的 `fact` 记忆（新建 3 条 → 合并 2 条 fact → 编辑/删除偏好项后的剩余项），与操作路径一致。
+- 结论：人工签收已完成；详见 `docs/reviews/24.3-console-memory-vue-slice-acceptance.md` §8。E2E-5（HTTPS Secure Cookie）仍为部署期待验。

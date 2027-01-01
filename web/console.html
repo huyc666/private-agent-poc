@@ -787,40 +787,9 @@
       <div class="foot-note">审批为全局池：任何审批人/管理员可决议任何待审批单；批准后由后台继续执行并把结果写回原会话，决策动作记入审计。「执行失败」的审批单可人工重试（重试可能重复产生副作用，仅在确认未生效时使用）。</div>
     </div><!-- /view-approvals -->
 
-    <!-- 记忆管理视图（v0.20.0，PLAN 8.1） -->
+    <!-- 记忆管理视图（PLAN 24.3：Vue 垂直切片经 memory-bridge 挂载到 #memoryApp） -->
     <div class="view" id="view-memories">
-      <div class="audit-filters">
-        <div class="af">
-          <label>启用状态</label>
-          <select id="memFilterEnabled">
-            <option value="">全部</option>
-            <option value="1">启用</option>
-            <option value="0">禁用</option>
-          </select>
-        </div>
-        <div class="af">
-          <label>类别</label>
-          <select id="memFilterCategory">
-            <option value="">全部</option>
-            <option value="preference">偏好</option>
-            <option value="fact">事实</option>
-            <option value="project">项目</option>
-            <option value="context">上下文</option>
-          </select>
-        </div>
-        <button class="btn" onclick="loadMemories()">查询</button>
-        <button class="btn primary" onclick="showMemoryCreate()">新建记忆</button>
-      </div>
-      <div class="table-wrap" tabindex="0" aria-label="记忆列表，可横向滚动">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>用户</th><th>类别</th><th>内容</th><th>更新时间</th><th>状态</th><th>操作</th></tr>
-          </thead>
-          <tbody id="memoryRows"></tbody>
-        </table>
-      </div>
-      <div id="mergeHints" style="margin-top:16px;"></div>
-      <div class="foot-note">记忆按用户隔离：普通用户仅见本人；管理员见全量。对话中可说「记住…」显式写入。</div>
+      <div id="memoryApp"></div>
     </div><!-- /view-memories -->
   </div>
 

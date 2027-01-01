@@ -27,6 +27,7 @@ test('F4 恶意 DOCX 预览保持逐请求 CSP，脚本不执行', async ({ page
   }));
   const sourceResponsePromise = page.context().waitForEvent('response', response =>
     response.url().includes('/api/kb/source?') && !response.url().includes('raw=1'));
+  await page.locator('.cgroup[data-group="knowledge"]').click();
   await page.locator('[data-view="view-kb"]').click();
   await page.locator(`[data-kbdocs="${fixture.kb}"]`).click();
   const popupPromise = page.waitForEvent('popup');
