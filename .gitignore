@@ -53,6 +53,13 @@ tools/_upload.json
 # 注意：sandbox/requirements.pack.txt 必须入库（Dockerfile 会 COPY 它），
 # 默认内容只有注释；由 sandbox_build 在构建时覆盖为实际依赖清单。
 # 离线制品（v0.75：wheelhouse + 镜像 tar，数百 MB，按需生成，勿入库）
-dist/
+/dist/
+# P24.2 前端开发依赖与浏览器测试产物（构建后的 web/assets/dist 需入库）
+/node_modules/
+/test-results/
+/.cache/
+/web/test-results/
+/playwright-report/
+/.frontend-e2e/
 # 离线安装演练用的临时虚拟环境
 .tmp-offline-venv/

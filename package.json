@@ -1,9 +1,35 @@
 {
   "name": "private-agent-poc",
   "private": true,
-  "version": "0.17.1",
+  "type": "module",
+  "version": "0.106.0",
+  "packageManager": "npm@12.2.1",
+  "engines": {
+    "node": "24.22.0",
+    "npm": "12.2.1"
+  },
   "description": "私有化企业智能助手 POC：vLLM + LangGraph + MCP + Skills + 审批流 + 沙箱 + Langfuse 观测",
   "scripts": {
-    "dev": ".venv\\Scripts\\python.exe server\\main.py"
+    "dev": ".venv\\Scripts\\python.exe server\\main.py",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "supply:check": "python tools/frontend_supply.py --check",
+    "supply:sbom": "python tools/frontend_supply.py --sbom",
+    "supply:audit": "python tools/frontend_supply.py --audit"
+  },
+  "dependencies": {
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@cyclonedx/cyclonedx-npm": "7.0.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@vitejs/plugin-vue": "6.1.2",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
   }
 }

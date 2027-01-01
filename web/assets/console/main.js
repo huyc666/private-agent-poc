@@ -1,5 +1,5 @@
 import { auth, authHdr } from './auth.js';
-import { $, esc, toast, fmtTime, api } from './api.js';
+import { $, esc, toast, fmtTime, api, revealInView } from './api.js';
 import { statusOf } from './users.js';
 import { packStatusPill, packDraftStatusPill, packDraftDuration, packDraftTokenText, packDraftGapKindLabel } from './packs.js';
 import { fmtInt, fmtCost, usageDaysParam } from './usage.js';
@@ -84,6 +84,11 @@ async function checkHealth() {
            || (isUser && t.dataset.view === 'view-memories'));
       t.style.display = allowed ? '' : 'none';
     });
+    document.querySelectorAll('.cgroup').forEach(g => {
+      const panel = document.querySelector('.ctabs[data-group="' + g.dataset.group + '"]');
+      const anyVisible = panel && Array.from(panel.querySelectorAll('.ctab')).some(t => t.style.display !== 'none');
+      g.hidden = !anyVisible;
+    });
     const identityKey = me.username + ':' + me.role;   // 身份或角色变化都重建视图
     if (lastLoadedUser !== identityKey) {
       lastLoadedUser = identityKey;
@@ -143,11 +148,34 @@ async function loadUsers() {
   renderRows(data.users || []);
 }
 // ---- 页签切换（懒加载与 view-audit 同构：首次进入才拉数据）----
+const groupLastView = {};   // 每个分类记住上次停留的二级页签
 function switchTab(view) {
   document.querySelectorAll('.ctab').forEach(x => {
     x.classList.toggle('active', x.dataset.view === view);
     x.setAttribute('aria-pressed', String(x.dataset.view === view));
   });
+  const activeTab = document.querySelector('.ctab.active');
+  const panel = activeTab ? activeTab.closest('.ctabs') : null;
+  const group = panel ? panel.dataset.group : '';
+  if (group) groupLastView[group] = view;
+  document.querySelectorAll('.cnav .ctabs').forEach(p => { p.hidden = p.dataset.group !== group; });
+  document.querySelectorAll('.cgroup').forEach(g => {
+    const on = g.dataset.group === group;
+    g.classList.toggle('active', on);
+    g.setAttribute('aria-selected', String(on));
+  });
+  const groupBar = document.querySelector('.cgroups');
+  const activeGroup = groupBar ? groupBar.querySelector('.cgroup.active') : null;
+  if (activeGroup) {
+    const barRect = groupBar.getBoundingClientRect();
+    const groupRect = activeGroup.getBoundingClientRect();
+    if (groupRect.left < barRect.left || groupRect.right > barRect.right) {
+      groupBar.scrollLeft += groupRect.left - barRect.left - 12;
+    }
+  }
+  if (activeTab && activeTab.scrollIntoView) {
+    activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   document.querySelectorAll('.view').forEach(v =>
     v.classList.toggle('active', v.id === view));
   if (view === 'view-audit' && !$('auditRows').children.length) loadAudit();
@@ -175,6 +203,14 @@ function switchTab(view) {
   if (view === 'view-memories' && !$('memoryRows').children.length) loadMemories();
 }
 document.querySelectorAll('.ctab').forEach(t => t.onclick = () => switchTab(t.dataset.view));
+document.querySelectorAll('.cgroup').forEach(g => g.onclick = () => {
+  const panel = document.querySelector('.ctabs[data-group="' + g.dataset.group + '"]');
+  if (!panel) return;
+  const tabs = Array.from(panel.querySelectorAll('.ctab'));
+  const remembered = tabs.find(t => t.dataset.view === groupLastView[g.dataset.group] && t.style.display !== 'none');
+  const target = remembered || tabs.find(t => t.style.display !== 'none');
+  if (target) switchTab(target.dataset.view);
+});
 document.querySelectorAll('[role="button"]').forEach(element =>
   element.addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -721,6 +757,8 @@ $('kbRows').addEventListener('click', async e => {
     kbSelected = docsBtn.dataset.kbdocs;
     $('kbDocEmpty').textContent = '';
     renderKbDocs();
+    const docsCard = $('kbDocTitle').closest('.card');
+    if (docsCard) revealInView(docsCard);
     $('kbSearchRows').innerHTML = '';
     $('kbSearchResult').style.display = '';
     $('kbSearchResult').textContent = `在「${kbSelected}」上检索：输入问题后点击「检索」`;
@@ -870,12 +908,12 @@ async function kbShowChunks(doc) {
   body.innerHTML = '';
   for (const c of data.chunks) {
     const box = document.createElement('div');
-    box.style.cssText = 'border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fbfcff';
+    box.className = 'chunk-card';
     box.innerHTML =
-      `<div class="muted" style="font-size:12px;margin-bottom:4px">` +
+      `<div class="chunk-meta">` +
       `#${c.i} · ${esc(c.heading || '（无章节）')} · ${c.chars} 字 · ` +
       `${esc(anchorText(c.anchor))} · ${c.has_vec ? '有向量' : '无向量'}</div>` +
-      `<div style="white-space:pre-wrap;font-size:13px">${esc(c.content)}</div>`;
+      `<div class="chunk-content">${esc(c.content)}</div>`;
     body.appendChild(box);
   }
   openModal('kbChunkMask');
@@ -1311,7 +1349,7 @@ function renderFlowCard(flow) {
   }
   card.appendChild(list);
   box.appendChild(card);
-  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  revealInView(box);
 }
 async function showInstanceDetail(instanceId) {
   const { ok, status, data } = await api(
@@ -1519,10 +1557,10 @@ function renderSchedules(d) {
   $('scheduleEmpty').style.display = rows.length ? 'none' : 'block';
   $('scheduleCount').textContent = `共 ${rows.length} 个调度`;
   tb.querySelectorAll('[data-sched-attempts]').forEach(btn => {
-    btn.onclick = () => loadSchedAttempts(btn.dataset.schedAttempts);
+    btn.onclick = () => loadSchedAttempts(btn.dataset.schedAttempts, true);
   });
 }
-async function loadSchedAttempts(scheduleId) {
+async function loadSchedAttempts(scheduleId, reveal) {
   const { ok, status, data } = await api(
     '/api/admin/schedules/' + encodeURIComponent(scheduleId) + '/attempts?limit=100');
   if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
@@ -1530,6 +1568,7 @@ async function loadSchedAttempts(scheduleId) {
   if (!ok) { toast(data && data.error ? data.error : '加载触发尝试失败'); return; }
   schedAttemptSchedule = scheduleId;
   renderSchedAttempts(data);
+  if (reveal) revealInView($('scheduleAttemptCard'));
 }
 function renderSchedAttempts(d) {
   const rows = d.attempts || [];
@@ -1919,7 +1958,7 @@ async function showSessionDetail(sessionId) {
   if (status === 404) { toast('会话不存在或已被删除'); return; }
   if (!ok) { toast('加载会话内容失败'); return; }
   renderSessionDetail(data.session_id || sessionId, data.messages || []);
-  $('sessionDetail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  revealInView($('sessionDetail'));
 }
 async function deleteSession(sessionId) {
   const okConfirm = confirm(
@@ -2232,7 +2271,7 @@ function renderDraftDetail(d) {
     actions.appendChild(note);
   }
   if (actions.children.length) box.appendChild(actions);
-  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  revealInView(box);
 }
 async function confirmDraft(draftId, name) {
   if (!confirm(`确认草稿「${name || draftId}」？\n\n`
@@ -2716,6 +2755,7 @@ function renderPackDraftDetail(d) {
   }
   box.append(nav, panel);
   select('overview');
+  revealInView(box);
 }
 function openPackDraftConfirmDialog(d) {
   const items = packDraftGapItems(d);

@@ -1,0 +1,5347 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@babel/helper-string-parser@7.29.20",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b0f450a9e28d3d93e4b43ec38469b2b55c87d00cb649200cc30e5d6f5f0495a1d262379000953ab03b5e05048d44af6527238c3d17950f9033b050c0136be17b"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@babel/helper-string-parser/-/helper-string-parser-7.29.20.tgz"
+        }
+      ],
+      "group": "@babel",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "helper-string-parser",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@babel/helper-string-parser"
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helper-string-parser@7.29.20",
+      "scope": "required",
+      "type": "library",
+      "version": "7.29.20"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@babel/helper-validator-identifier@7.29.20",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9359297bf9fe97ca505b7a60c6345941b9deb1f9350d2429555ee943df1511ed04b4ae0b0fbf5c160e7beb3e9ea7303fe56b0abf91a6f3ae930f6b641f6fa4bc"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.20.tgz"
+        }
+      ],
+      "group": "@babel",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "helper-validator-identifier",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@babel/helper-validator-identifier"
+        }
+      ],
+      "purl": "pkg:npm/%40babel/helper-validator-identifier@7.29.20",
+      "scope": "required",
+      "type": "library",
+      "version": "7.29.20"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@babel/parser@7.29.21",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3c10f8b75cffcb2b619932b1a5fa8c073a082eb8bde867d688693fa01f4de83f5d45d5fef0c460bfb496b92d89286320ab33eff0e9824634277716b4cbd926ed"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@babel/parser/-/parser-7.29.21.tgz"
+        }
+      ],
+      "group": "@babel",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "parser",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@babel/parser"
+        }
+      ],
+      "purl": "pkg:npm/%40babel/parser@7.29.21",
+      "scope": "required",
+      "type": "library",
+      "version": "7.29.21"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@babel/types@7.29.20",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "05affa94e7f7a303d465d3192f67b6f0cf1544227d3130bc2a78b4b087530277a286fa7e7eb3d122e54304c92d9a9c765a993be191fb39843e499abe28de7c2a"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@babel/types/-/types-7.29.20.tgz"
+        }
+      ],
+      "group": "@babel",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "types",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@babel/types"
+        }
+      ],
+      "purl": "pkg:npm/%40babel/types@7.29.20",
+      "scope": "required",
+      "type": "library",
+      "version": "7.29.20"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@cyclonedx/cyclonedx-library@10.5.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a88f523f7b343a611a45d35b75cbf02773ce297b4a5fc10925d994aa18a5d93ad4340df1376d1873cb0cef72dc9f34477e215c255118d163a67cd8fd664b5eb0"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@cyclonedx/cyclonedx-library/-/cyclonedx-library-10.5.1.tgz"
+        }
+      ],
+      "group": "@cyclonedx",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "cyclonedx-library",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@cyclonedx/cyclonedx-library"
+        }
+      ],
+      "purl": "pkg:npm/%40cyclonedx/cyclonedx-library@10.5.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "10.5.1"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@cyclonedx/cyclonedx-npm@7.0.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "69df53c73f63f1c0eb77396a9ea88d12eddac470f2fe9bf74639ee698938b17bed65d97418cb6cdd39ca384f64b60fa80c7422623ac8799823c646910ead67b8"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@cyclonedx/cyclonedx-npm/-/cyclonedx-npm-7.0.1.tgz"
+        }
+      ],
+      "group": "@cyclonedx",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "cyclonedx-npm",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@cyclonedx/cyclonedx-npm"
+        }
+      ],
+      "purl": "pkg:npm/%40cyclonedx/cyclonedx-npm@7.0.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.0.1"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@jridgewell/resolve-uri@3.1.3",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9614ed8eda0402b5818e2b26b5f4bbeb54bd1e5ca7fa7219a8e6556286755e7f363cc34c56793e8e3fcd842e1f017193b3bc9d38d709891e6fc90053303bb6ee"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz"
+        }
+      ],
+      "group": "@jridgewell",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "resolve-uri",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@jridgewell/resolve-uri"
+        }
+      ],
+      "purl": "pkg:npm/%40jridgewell/resolve-uri@3.1.3",
+      "scope": "optional",
+      "type": "library",
+      "version": "3.1.3"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@jridgewell/sourcemap-codec@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4fb8dffb9ce0b191f0349e25bd0eff69ecdbca4d27357fb32555a998703b558b04c7b6bbaabe5183921bb4916a920cdee58dacaeeab545463c43cdfb39dee217"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz"
+        }
+      ],
+      "group": "@jridgewell",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "sourcemap-codec",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@jridgewell/sourcemap-codec"
+        }
+      ],
+      "purl": "pkg:npm/%40jridgewell/sourcemap-codec@1.6.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@jridgewell/trace-mapping@0.3.31",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "cf3351f9275048327373c8e869e3fc410a0242bf0db98c76748232b65d507811191c9f6e5ba85e6ecad881bcfc849c1441aa374d608cb667d5f0dbb5b7038b03"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz"
+        }
+      ],
+      "group": "@jridgewell",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "trace-mapping",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@jridgewell/trace-mapping"
+        }
+      ],
+      "purl": "pkg:npm/%40jridgewell/trace-mapping@0.3.31",
+      "scope": "optional",
+      "type": "library",
+      "version": "0.3.31"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@oxc-project/types@0.164.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d498c470fef41dec56c2ac95729ac09639267ae3ee5f8e796b2894aea9db5c4b7735e37f374faac429259f71b2c1c73277adb94df9aba98de7c282f228eeabea"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@oxc-project/types/-/types-0.164.0.tgz"
+        }
+      ],
+      "group": "@oxc-project",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "types",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@oxc-project/types"
+        }
+      ],
+      "purl": "pkg:npm/%40oxc-project/types@0.164.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "0.164.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@playwright/test@1.66.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "24356416f18900e1b2a1df290b0eadb3f5f3fc859a2f4ce8f5514b311c1986b1e872ada31288662c9a35bab6414c84878f6386a1d6895fdcbe3b92698bce5380"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@playwright/test/-/test-1.66.1.tgz"
+        }
+      ],
+      "group": "@playwright",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "test",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@playwright/test"
+        }
+      ],
+      "purl": "pkg:npm/%40playwright/test@1.66.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.66.1"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-android-arm-eabi@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "60c8cc826a9ffe793eb73a36b8a3e682076e1b8129f4f539e50f67785a68d5bdb6a6d2c4974f8e8f0c38a4f87db85688ec49fbca57d7fd1521f5653a4411aaeb"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-android-arm-eabi",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-android-arm-eabi"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-android-arm-eabi@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-android-arm64@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "02ba7f43bdca0a09cace8aff998c497bbf84bf777a68efa17642b5f037482cd440349fb5dccb84e465ba6f59ac3dae7a1a5b1e96bf9620830882f5acc1b1ae32"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-android-arm64/-/binding-android-arm64-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-android-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-android-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-android-arm64@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-darwin-arm64@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "91472b96beb4d774c5ce390ce2d7197cf1511114e7d91b0682b3a37710823eba75427c750d73777f00100c0b5f3bb8b62b3a7372755cf74612788dfff0a1c685"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-darwin-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-darwin-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-darwin-arm64@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-darwin-x64@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "df234f4f6153c221017647af1dd5cab4ff1ad10eafa0852b49014f1289632923c9604519c9b18a916335b0ec5b9290bb33118a11fc7b42321937416377529058"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-darwin-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-darwin-x64"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-darwin-x64@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-freebsd-x64@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "efa933f3dfa224073906c081f7f975fae0f4fce713004b36b1f603e5c86a673608f0d769b7ca26458ae1e4f9177f1ed91ad74b8ffd1000f392bcc10a8939d560"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-freebsd-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-freebsd-x64"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-freebsd-x64@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-arm-gnueabihf@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f1c2a1491a01c7e95996c482db02e6c4561165376114bf62da76e65fb5fcef2577ab4ebce0b26e57f0462d77de81e2eae540d8e08e1a68488c931de145a66197"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-linux-arm-gnueabihf",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-linux-arm-gnueabihf"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-linux-arm-gnueabihf@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-arm64-gnu@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "52a414e7e49bd4fcfaf4ec25d1a3963c5cb47759f71c028ce5a5404f0da71f7229a1991f322f7aa79bc946d8c9c443df3d1680defe4a764bb51316de33b946d0"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-linux-arm64-gnu",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-linux-arm64-gnu"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-linux-arm64-gnu@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-arm64-musl@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "8b51731c0ff3634dd18b4d5ec4e54e8df0c41a7d9a81b24559c56351daf5ddd1877e82e4e8be0efec37fddec81061b452643da98a62896ce59d9f20593b1a89c"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-linux-arm64-musl",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-linux-arm64-musl"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-linux-arm64-musl@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-ppc64-gnu@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d988fd6898576545e383cdf678b81dab1d4c16ab0b58b0b4dbce5b24e3c393cc72c0d68332a528fa10e1825c03034fec8f6e54d11cc1ef01990716c71962b1ba"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-linux-ppc64-gnu",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-linux-ppc64-gnu"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-linux-ppc64-gnu@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-s390x-gnu@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b7750b5309a230e9c263f83b165a8624c6e388d6742f425cc03f4b2907e8f94395802d84612b5ba6d4bb1340a4caab8d02fd51b952127cb82390bc8da3d28897"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-linux-s390x-gnu",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-linux-s390x-gnu"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-linux-s390x-gnu@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-x64-gnu@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "63d45eedee1a55f03f95f81531b6cc6fdf83d9de24673aa7233d44a5f337f1a9c8bb3d9f1354e426dfb5e37a1763baaf3a4fa5c9507196305759a5917546650a"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-linux-x64-gnu",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-linux-x64-gnu"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-linux-x64-gnu@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-x64-musl@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3b17a126ffaf2b52660fde7468327ad1276e9f3456817b37084bb42fb4d239b10df4a2df2ba8afb33376b7b53e632779a052bb96d9247dddc801d8a8e6dae227"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-linux-x64-musl",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-linux-x64-musl"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-linux-x64-musl@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-openharmony-arm64@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "45ac4464eea2e76ba2c29c92c8fb47b6dfb9a62cb1086b8afb7c0a891efdad8a446bc4b4ff8724438e7cf66f3285166e456b99a3c26c99f853fcb0c5f066cb08"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-openharmony-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-openharmony-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-openharmony-arm64@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-wasm32-wasi@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "60d6c27d1b729403044247e59ab4285179a4989d65511bbf166ed2587c373dbdd94619c588e73831afb9effa87185dad8907ce5bfdc9ee0524eb11e9cf0d4c6b"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-wasm32-wasi",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-wasm32-wasi"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-wasm32-wasi@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-win32-arm64-msvc@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f2c145052ce1ff51ce1f7d662b696f8d52ac581fe7592f12a7157f5a668912cbe1af6c50e2e98f9276ad636bc354f96afcbf289bae5d199c910e59f3e60c03d5"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-win32-arm64-msvc",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-win32-arm64-msvc"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-win32-arm64-msvc@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/binding-win32-x64-msvc@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2d05b275e432a5891d5e415e395aa1cefa9a8c0b225466947703926b89688f062fd7b48d0a97a520f84b793899b77b2ea9ef12124d6da2295b030efb837a5103"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.6.0.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "binding-win32-x64-msvc",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/binding-win32-x64-msvc"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/binding-win32-x64-msvc@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@rolldown/pluginutils@1.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f6bd5c0ed0f44f134117d955a16dd78f6f71cbe2beeb9f35c3848dfbec29a820e9f8f1bb8ba84bd6253a1f7a71cb450b900a402da867e2cf2ebcdfc0b0a00858"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz"
+        }
+      ],
+      "group": "@rolldown",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "pluginutils",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@rolldown/pluginutils"
+        }
+      ],
+      "purl": "pkg:npm/%40rolldown/pluginutils@1.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@types/chai@5.2.3",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "330e79f28780f5f15bbfae7fcb8987b570ecf5b3e714c6402ff8f174f154a4e1c72175fdd667201076d2e4b6a1afea7064547c03b19095e456788e9c1850b650"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@types/chai/-/chai-5.2.3.tgz"
+        }
+      ],
+      "group": "@types",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "chai",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@types/chai"
+        }
+      ],
+      "purl": "pkg:npm/%40types/chai@5.2.3",
+      "scope": "optional",
+      "type": "library",
+      "version": "5.2.3"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@types/deep-eql@4.0.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "73d87d75554c8a030f7386f04ef0b9771aada8967040f78fb168cf96948e9e88dba2bea91aa764e78d657c0ec0a8542be6907505176ad23b98f5d6fcd41c3217"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@types/deep-eql/-/deep-eql-4.0.2.tgz"
+        }
+      ],
+      "group": "@types",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "deep-eql",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@types/deep-eql"
+        }
+      ],
+      "purl": "pkg:npm/%40types/deep-eql@4.0.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "4.0.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@types/estree@1.0.11",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "60174d7b925c8d8474b0f8495b54087910a6235d58858bda46e182b3df9609e4d36fe6216f6044d9731ee7fc00a85d7414ae60dfeab53c38500017d3eda5f482"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@types/estree/-/estree-1.0.11.tgz"
+        }
+      ],
+      "group": "@types",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "estree",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@types/estree"
+        }
+      ],
+      "purl": "pkg:npm/%40types/estree@1.0.11",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.0.11"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@types/node@24.19.5",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "79cfeb159a805198bf102ed42e50b3fb93c0d4b855c8946e2a8b0d5b1230c6a993065dacdc7acd7c778fc496e83cacf38cf9783cea12a756f46d2cab8f3dac45"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@types/node/-/node-24.19.5.tgz"
+        }
+      ],
+      "group": "@types",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "node",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@types/node"
+        }
+      ],
+      "purl": "pkg:npm/%40types/node@24.19.5",
+      "scope": "optional",
+      "type": "library",
+      "version": "24.19.5"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-aix-ppc64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "62c36065af86ce7a94e38a8b799822c51edcc120893bd587b88d1b7fb0ad3d5f19d649dfcf2e64214fc8f8fe5be012ed34d2f2cfa3806c31cbcc214dfa324ba6"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-aix-ppc64/-/typescript-aix-ppc64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-aix-ppc64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-aix-ppc64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-aix-ppc64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-android-arm64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9f63f254e9e526d538bea5718b65370e49c870a8ee1b01a05c188e8e8dd43a61768ac2b76b5e226464de3418d465219c99a536b7c381b845ceb6ade83efe48ab"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-android-arm64/-/typescript-android-arm64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-android-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-android-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-android-arm64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-darwin-arm64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "44e56087c76d8a9a1910f17ff624f42978e649862a12f264134959d38842397b8933b69a664fdcaa8ae48d34f14e0e5f94d3668139229c830a2eca3bc6ca9000"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-darwin-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-darwin-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-darwin-arm64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-darwin-x64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "33a958a8ffd1464fd1eea842d7fd70e76f536bd8fec4f98f0b4ed556a25f7cf443712795ea06a916edf3ea4a63bfca6de43dee9238e89c6ece67eea569ae00f5"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-darwin-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-darwin-x64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-darwin-x64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-freebsd-arm64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1f05ea9e822a199c394ea920eab12b39fb362d2b2f403275f90c283d5555952e5423d99421cd3f87ec803ba82ebd29f8820f51a9f72fc4fda4708215e02c461b"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-freebsd-arm64/-/typescript-freebsd-arm64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-freebsd-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-freebsd-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-freebsd-arm64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-freebsd-x64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "aeb6f46fa74f020aaf2c2bbafddcfbfaeaf09a78a4a5695ba3b7fbe468d94cbd726733342938831f7a3edae2a8ad65b4536f84a141e7cc3c4c28a58e15707fd0"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-freebsd-x64/-/typescript-freebsd-x64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-freebsd-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-freebsd-x64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-freebsd-x64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-arm64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "cead246047890b6dc37e01aa87c9aec4e2440213716d6a6c1e98f3d6249ec7bb0eee65f9b4666c2cf9881903bb22424f41834bc524115f8147a6f1f4f78b93d7"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-linux-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-linux-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-linux-arm64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-arm@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1726a71f8fbf49aae1a8710a0e04c439b7cac68216025c8c0b0537ee0028658f52dc5cfa20eb6da974332f841669cda11998256cbc3c456c8d883714f6018ed1"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-linux-arm/-/typescript-linux-arm-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-linux-arm",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-linux-arm"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-linux-arm@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-loong64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d0a486c1faa26d3b0b32f599ed8ee3a9935e1982e98bc72471b5bd51c9bdfe7bb222b6e8df4e537107290f0d02afe32ae7e2cd9c22f26018c0b2ab4e6fdab5df"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-linux-loong64/-/typescript-linux-loong64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-linux-loong64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-linux-loong64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-linux-loong64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-mips64el@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5ce381b298477ddb13962e8ded813b36390456299d10006794cd6e79b808ee79263c97c936359cc7dfb2f7452728bfef63ac3ce17ae256d0a56724936f85544d"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-linux-mips64el/-/typescript-linux-mips64el-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-linux-mips64el",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-linux-mips64el"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-linux-mips64el@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-ppc64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "dfdaa9e2fd0dc4be173264e9164b3a20c4a0b039899d7297085ed7fd041abf7b1a45d1130c8a9dd8254dfb3df3aff87dc72c25c12b77fddf967fb966727dd8a3"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-linux-ppc64/-/typescript-linux-ppc64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-linux-ppc64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-linux-ppc64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-linux-ppc64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-riscv64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0cba1988b2c6db4c743e28d227a74dcf1aebcf24cd452cf1839b49422b4fd64529ee7a0db9a660551d8b1819efd3fc19433bd3349659d4963901c72cbb918b5d"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-linux-riscv64/-/typescript-linux-riscv64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-linux-riscv64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-linux-riscv64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-linux-riscv64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-s390x@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "40cdaac34afa8a90249e318ff8c02e74bcfc03a0163b2f8e9b2d0c23bb051917cfe17a9c1ce4ad64b4b82106b6e30c9f07a222944a348c19c4701a6621c470c9"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-linux-s390x/-/typescript-linux-s390x-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-linux-s390x",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-linux-s390x"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-linux-s390x@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-x64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2d2bff26d3793961426e9b51381525aa019a605d5fee817c8c30afad988621440965911f09623a40f5735772ffa3c6add0f6af3d2ceb8d585f50f76926f83472"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-linux-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-linux-x64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-linux-x64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-netbsd-arm64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "48875e941337133ee09ca44a5fb13e1b76a6459c4e7c53973411b5f9cb50da8d56c17bb5c6ff6f15425930db44a6198003e5ff927d6a3080ab6b712b7bac6707"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-netbsd-arm64/-/typescript-netbsd-arm64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-netbsd-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-netbsd-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-netbsd-arm64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-netbsd-x64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d8045cd11715d82e19324e48198d85ec2c31406d74f61683a8a856fe2a6372ac1ca62ac103a1ec728f3415dd4112612c119671442351b0e4d80e6af2e219af8e"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-netbsd-x64/-/typescript-netbsd-x64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-netbsd-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-netbsd-x64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-netbsd-x64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-openbsd-arm64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ee318983838d4b9e440d9d5733d363021f0a333b35d9df19e43f5f3665d908435457dc3d0ec6d38bafadb89919cfe76ebffdaac06e0337fb808e5fc78e577f9b"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-openbsd-arm64/-/typescript-openbsd-arm64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-openbsd-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-openbsd-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-openbsd-arm64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-openbsd-x64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f5e57181659b1582a2b63d50756a281ae1ad9118bdfc6d2fa1191abf30d2a1f9c278a93ae9f193467a65efb268790beb414450bb635d6c4e96fb58223ba3299f"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-openbsd-x64/-/typescript-openbsd-x64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-openbsd-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-openbsd-x64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-openbsd-x64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-sunos-x64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a37f23ba95031fc43e244d62f02299538428e782d39a9c1779cd336a343d2ff871491fc2ffd3516166b5a1333928e0480223ca4e1c79cc258db3450d11f21e2e"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-sunos-x64/-/typescript-sunos-x64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-sunos-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-sunos-x64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-sunos-x64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-win32-arm64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ad7d38ca087227f8fe307793678b45f94106c49779a2edef37cfcc8443f51f2886c310f1f9d8ba016bfb8df429a415b92f7d5df5e22b68882423ae120f062214"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-win32-arm64/-/typescript-win32-arm64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-win32-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-win32-arm64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-win32-arm64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@typescript/typescript-win32-x64@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "48d55d19a20eab526edc3c206c5a7a6603b798b8d1d8695abfc55991355c7e5df2ad55675395d72872c7cd236eb90ce1fde07bd80ffe7a4a9e277bebf287ef81"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.1.2.tgz"
+        }
+      ],
+      "group": "@typescript",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript-win32-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@typescript/typescript-win32-x64"
+        }
+      ],
+      "purl": "pkg:npm/%40typescript/typescript-win32-x64@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vitejs/plugin-vue@6.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "cbc8e080081620734a03dfcbd79884a2ca98af121ebf8a63d9a92b60c7c9d9548ba4b8d148939a9048f7ea0fd0175a71c0df88ebc0753df6b227a90f44405d00"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vitejs/plugin-vue/-/plugin-vue-6.1.2.tgz"
+        }
+      ],
+      "group": "@vitejs",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "plugin-vue",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vitejs/plugin-vue"
+        }
+      ],
+      "purl": "pkg:npm/%40vitejs/plugin-vue@6.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "6.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vitest/mocker@5.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "50673def0508cb4262dbef46c731c42623a18b091aba4804ed561c50d9e3a57dec5a7c10f17a2098d5d7e16c8eba4c5880a6fc361d9715aeca21dd198e999585"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vitest/mocker/-/mocker-5.1.2.tgz"
+        }
+      ],
+      "group": "@vitest",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "mocker",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vitest/mocker"
+        }
+      ],
+      "purl": "pkg:npm/%40vitest/mocker@5.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "5.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vitest/spy@5.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3d0974ff7fa9f46698ef5f8c1f2c0dea8c877cb8550c3e6471b9bba0d465740d85d04c4c5374bc450767a6d789f6014074ae4fe8a0a013a2ea0a9520cb9ecacc"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vitest/spy/-/spy-5.1.2.tgz"
+        }
+      ],
+      "group": "@vitest",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "spy",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vitest/spy"
+        }
+      ],
+      "purl": "pkg:npm/%40vitest/spy@5.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "5.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vue/compiler-core@3.5.48",
+      "components": [
+        {
+          "bom-ref": "private-agent-poc@0.106.0|@vue/compiler-core@3.5.48|estree-walker@2.0.2",
+          "externalReferences": [
+            {
+              "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "45f924fcca7f0cbec95637b7bb5f05c45ba34254cd476aba41f312301ec0bc2071f753468ff6dade409fcdad1fe9d5436f0ed89517ff9c3ae7ee942b082c90ff"
+                }
+              ],
+              "type": "distribution",
+              "url": "https://registry.npmmirror.com/estree-walker/-/estree-walker-2.0.2.tgz"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "name": "estree-walker",
+          "properties": [
+            {
+              "name": "cdx:npm:package:path",
+              "value": "node_modules/@vue/compiler-core/node_modules/estree-walker"
+            }
+          ],
+          "purl": "pkg:npm/estree-walker@2.0.2?download_url=https%3A%2F%2Fregistry.npmmirror.com%2Festree-walker%2F-%2Festree-walker-2.0.2.tgz",
+          "type": "library",
+          "version": "2.0.2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0a65d00926f750933017390a5357c78faabf01bdfa06c3707d299e1c5d4bd4344d546c24cce855a0816d35bde8ae8d04db83a86562a9da601efcb622df03c58e"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vue/compiler-core/-/compiler-core-3.5.48.tgz"
+        }
+      ],
+      "group": "@vue",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "compiler-core",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vue/compiler-core"
+        }
+      ],
+      "purl": "pkg:npm/%40vue/compiler-core@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vue/compiler-dom@3.5.48",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "28338882826e521ea4c85a4d2c6ecccb676a499aa53deb5d8d3eec1576b95a356058ad3b0e50432b5ee0aa16fbb9cb7f3846b10c9f7e09b40a5456e60d988611"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vue/compiler-dom/-/compiler-dom-3.5.48.tgz"
+        }
+      ],
+      "group": "@vue",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "compiler-dom",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vue/compiler-dom"
+        }
+      ],
+      "purl": "pkg:npm/%40vue/compiler-dom@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vue/compiler-sfc@3.5.48",
+      "components": [
+        {
+          "bom-ref": "private-agent-poc@0.106.0|@vue/compiler-sfc@3.5.48|estree-walker@2.0.2",
+          "externalReferences": [
+            {
+              "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "45f924fcca7f0cbec95637b7bb5f05c45ba34254cd476aba41f312301ec0bc2071f753468ff6dade409fcdad1fe9d5436f0ed89517ff9c3ae7ee942b082c90ff"
+                }
+              ],
+              "type": "distribution",
+              "url": "https://registry.npmmirror.com/estree-walker/-/estree-walker-2.0.2.tgz"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "name": "estree-walker",
+          "properties": [
+            {
+              "name": "cdx:npm:package:path",
+              "value": "node_modules/@vue/compiler-sfc/node_modules/estree-walker"
+            }
+          ],
+          "purl": "pkg:npm/estree-walker@2.0.2?download_url=https%3A%2F%2Fregistry.npmmirror.com%2Festree-walker%2F-%2Festree-walker-2.0.2.tgz",
+          "type": "library",
+          "version": "2.0.2"
+        },
+        {
+          "bom-ref": "private-agent-poc@0.106.0|@vue/compiler-sfc@3.5.48|magic-string@0.30.21",
+          "externalReferences": [
+            {
+              "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "bddd85e1853211728670b1e8abe4c4c828f1b9e49e1e7171cb28cda7cd328345d5e2f5219c37abfe5bef96a33f6ab0796d740de4adbfde88a7c82472c7c4f609"
+                }
+              ],
+              "type": "distribution",
+              "url": "https://registry.npmmirror.com/magic-string/-/magic-string-0.30.21.tgz"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "name": "magic-string",
+          "properties": [
+            {
+              "name": "cdx:npm:package:path",
+              "value": "node_modules/@vue/compiler-sfc/node_modules/magic-string"
+            }
+          ],
+          "purl": "pkg:npm/magic-string@0.30.21?download_url=https%3A%2F%2Fregistry.npmmirror.com%2Fmagic-string%2F-%2Fmagic-string-0.30.21.tgz",
+          "type": "library",
+          "version": "0.30.21"
+        }
+      ],
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "aeb8d119f0760c9e3ab3ae5963b7578ecc5a1b8e229d25047a63d8a74e9689b4c54226fcfbb966fde456baf83978e4fff3ec4aff6e0214a1e0de78a124bbf115"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vue/compiler-sfc/-/compiler-sfc-3.5.48.tgz"
+        }
+      ],
+      "group": "@vue",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "compiler-sfc",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vue/compiler-sfc"
+        }
+      ],
+      "purl": "pkg:npm/%40vue/compiler-sfc@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vue/compiler-ssr@3.5.48",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "af1b9d3206d765ff237f4fe652c0ad11977c8bf335d9a69285d0c0ae298a4ccab9dac684c5d1ac091df7cadef2952247c03155177599a7f2069df44200c14dd5"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vue/compiler-ssr/-/compiler-ssr-3.5.48.tgz"
+        }
+      ],
+      "group": "@vue",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "compiler-ssr",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vue/compiler-ssr"
+        }
+      ],
+      "purl": "pkg:npm/%40vue/compiler-ssr@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vue/reactivity@3.5.48",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "591c5d14b3eaf27131eff8ccc7af46dfa384e362b9793a9362eff68f406af829da0a731696e591ac54cb08aceee61542fed4c1c15bc0125851db078b9d5898fe"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vue/reactivity/-/reactivity-3.5.48.tgz"
+        }
+      ],
+      "group": "@vue",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "reactivity",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vue/reactivity"
+        }
+      ],
+      "purl": "pkg:npm/%40vue/reactivity@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vue/runtime-core@3.5.48",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "6984740b0ac2a6639b0b3bffcc05665d31c6626c00360a1b66884bc3b0073fc23172d726de922feb63fc1606209f44a265fa8541e5d445841c91fd2c05b2325a"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vue/runtime-core/-/runtime-core-3.5.48.tgz"
+        }
+      ],
+      "group": "@vue",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "runtime-core",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vue/runtime-core"
+        }
+      ],
+      "purl": "pkg:npm/%40vue/runtime-core@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vue/runtime-dom@3.5.48",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "bf2a633f7b116407f37c88cb8de169daeeeac2d429b9015a30bd5fb97b7a951b989792f9b2cb891121cb3bf9cef62e4be6f06bddbadfd0277eee0a8899e62ef8"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vue/runtime-dom/-/runtime-dom-3.5.48.tgz"
+        }
+      ],
+      "group": "@vue",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "runtime-dom",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vue/runtime-dom"
+        }
+      ],
+      "purl": "pkg:npm/%40vue/runtime-dom@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vue/server-renderer@3.5.48",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f20f1c8fe078bf8169bac16af465127cae0c5447a5300a3ed0a5b541bf53e0c8210007e5d472fb424bddb10587a31712c29490af05e29e2a898ae89f49bf6b2a"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vue/server-renderer/-/server-renderer-3.5.48.tgz"
+        }
+      ],
+      "group": "@vue",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "server-renderer",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vue/server-renderer"
+        }
+      ],
+      "purl": "pkg:npm/%40vue/server-renderer@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|@vue/shared@3.5.48",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "8a450738e29753eb70da46cf5aa121fbeac839769cfebb8eed10849fe89057442bb706544dd06b7e6c7e8b9e10c8d5cb331e452b1b57717f2326897003559583"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/@vue/shared/-/shared-3.5.48.tgz"
+        }
+      ],
+      "group": "@vue",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "shared",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@vue/shared"
+        }
+      ],
+      "purl": "pkg:npm/%40vue/shared@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|assertion-error@2.0.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2338bc45071f7ea09e3558058a02a58b5b2c92521ba479c261ce809275c662807a82b26ac9e6f2ee3bf5d895108264c09c80e76dc935bb192c4f87733773d604"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/assertion-error/-/assertion-error-2.0.1.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "assertion-error",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/assertion-error"
+        }
+      ],
+      "purl": "pkg:npm/assertion-error@2.0.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.0.1"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|chai@6.3.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5d602dc09e8e1cefad8f410a0acd18d946a69f23b1b1e65696d538c76536c21f20e008a0763c2fb548ef2cfdadaa403f6afc4712dcf135aa86abf6063707242a"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/chai/-/chai-6.3.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "chai",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/chai"
+        }
+      ],
+      "purl": "pkg:npm/chai@6.3.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "6.3.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|commander@14.0.3",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1fecb4268fd3d5167da8f3f8121d6991c41c2d1825ada25a48ba323ad1f1bba01aa648d6542cb64a2b75410e31dc39e0f2a0e54ac6447adee0e4fab4e8cbd383"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/commander/-/commander-14.0.3.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "commander",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/commander"
+        }
+      ],
+      "purl": "pkg:npm/commander@14.0.3",
+      "scope": "optional",
+      "type": "library",
+      "version": "14.0.3"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|csstype@3.2.4",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3e829aa0fcd06a99c4a2a5129c7c75bba5ba92ef0254480ab27a669b35379b59f09227693c143c57f66adbe6d636bb0e2a828bc1319d6f1eb117b0573f5ccb55"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/csstype/-/csstype-3.2.4.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "csstype",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/csstype"
+        }
+      ],
+      "purl": "pkg:npm/csstype@3.2.4",
+      "scope": "required",
+      "type": "library",
+      "version": "3.2.4"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|detect-libc@2.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "06d8f604e38ef37a375b21f9f5ef0c817b3111055c6ab9143a9118aee6c1d2eaf09cdd74c90dfae2bb22072535d67665a966199b4e62fe87fb8a8e26ce2841b5"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/detect-libc/-/detect-libc-2.1.2.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "detect-libc",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/detect-libc"
+        }
+      ],
+      "purl": "pkg:npm/detect-libc@2.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|entities@7.0.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4d6ae02ce1544131fdf78614ca5d724f8bb26af6399cd0799ae7dff91b566aa3550802b8d3c6f96679db34050458b4c2a6e9bdc3a6ab4fbd22d57750e1478e3c"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/entities/-/entities-7.0.1.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "name": "entities",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/entities"
+        }
+      ],
+      "purl": "pkg:npm/entities@7.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "7.0.1"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|es-module-lexer@2.3.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a681c6a4e4400688c926e72757d29b39abc44d6f250559e98645bbec4479fc1439173ee85d2a0235e93b207def4799d18ddb04cfddba89b1585fc2ad2d099dcb"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/es-module-lexer/-/es-module-lexer-2.3.2.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "es-module-lexer",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/es-module-lexer"
+        }
+      ],
+      "purl": "pkg:npm/es-module-lexer@2.3.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.3.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|estree-walker@3.0.3",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ed150a7d781230c933b7a66e5e6a9aa4ebab2c63cf7e08fa97db9167b9511a896f934cb6ca871cdf92dd731282e4f419767d8332a8a8010d8da1672b4ca9a6ea"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/estree-walker/-/estree-walker-3.0.3.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "estree-walker",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/estree-walker"
+        }
+      ],
+      "purl": "pkg:npm/estree-walker@3.0.3",
+      "scope": "optional",
+      "type": "library",
+      "version": "3.0.3"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|expect-type@1.4.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "29f61b9a9466d156cb8c4bd56bdc86c028bd188df8c6f8bb03f1d761640eeb90920f6bb731ccd4252bb05ca148c651ac801422cd5f6ae49f4d1e3e151b49fea4"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/expect-type/-/expect-type-1.4.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "expect-type",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/expect-type"
+        }
+      ],
+      "purl": "pkg:npm/expect-type@1.4.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.4.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|fdir@6.5.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b486d8b596ee70eb340511aa3c992c84951874bf920c7edd54cf208f2f84469dd60148cb105244fb4da46a7c87b708d63a7c2b298062c0098cd29e242c90275e"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/fdir/-/fdir-6.5.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "fdir",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/fdir"
+        }
+      ],
+      "purl": "pkg:npm/fdir@6.5.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "6.5.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|fsevents@2.3.3",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e71a037d7f9f2fb7da0139da82658fa5b16dc21fd1efb5a630caaa1c64bae42defbc1d181eb805f81d58999df8e35b4c8f99fade4d36d765cda09c339617df43"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/fsevents/-/fsevents-2.3.3.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "fsevents",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/fsevents"
+        }
+      ],
+      "purl": "pkg:npm/fsevents@2.3.3",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.3.3"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|hosted-git-info@9.0.3",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1dcfa084ba12b7a41a61952fd1606222f98c0d9b9967ba1a0ef747f0c6df38ee253acc5d5cb12fb82e9e3e81acf47d57f6808bcaaebe35537430aa83fb2771ca"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/hosted-git-info/-/hosted-git-info-9.0.3.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "name": "hosted-git-info",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/hosted-git-info"
+        }
+      ],
+      "purl": "pkg:npm/hosted-git-info@9.0.3",
+      "scope": "optional",
+      "type": "library",
+      "version": "9.0.3"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-android-arm64@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "804a514da94a768b29e016fca96b5cda23a013949e2079694b5ba9f5b16adb003262197551d4ce6d88877bdf3310cf5242f4a8a906752100f424da60dcc979a6"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-android-arm64/-/lightningcss-android-arm64-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-android-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-android-arm64"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-android-arm64@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-darwin-arm64@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "49c89acfc79e9cd4ca9fd6f7b7bfb1af48a94e9f58c4a418e27a704379ab46e2f404054704bc99c687e168a04056dce6b5167fcd3ca8d3fb68e01d6e586fc38e"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-darwin-arm64/-/lightningcss-darwin-arm64-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-darwin-arm64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-darwin-arm64"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-darwin-arm64@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-darwin-x64@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "67950f031ceb8e558d3721b2ea2eb9709cf3be02790f74fac0cbecfa05a963d77ba9184036bc6a029e8b871220661584c35f117c94c6711c63b8b201afe9bc5d"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-darwin-x64/-/lightningcss-darwin-x64-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-darwin-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-darwin-x64"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-darwin-x64@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-freebsd-x64@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "41033f4e2fe141a8c9c0263e4625ae099f6c76d23f5d093b9c32b9bc2f2491dc22c5ecce94382f0f1efe453f908cae857054f8329b2ea019c7228fcedd2b5146"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-freebsd-x64/-/lightningcss-freebsd-x64-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-freebsd-x64",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-freebsd-x64"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-freebsd-x64@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-linux-arm-gnueabihf@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "37b15505eea24b6e0c94ce91ff84414f11a14217991aceed890f54df652d17be4dccfe50ef158f46a2c108ac65450464deb6358c220f2f3c7b5b33a1b942112d"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-linux-arm-gnueabihf/-/lightningcss-linux-arm-gnueabihf-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-linux-arm-gnueabihf",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-linux-arm-gnueabihf"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-linux-arm-gnueabihf@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-linux-arm64-gnu@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "8f6bff8ad9b2e0794dc6573abe829762006a362d0d8362d2860e33ec6b9fa4482cd393fedacb815728bd23a607ab9ba8545c7d1138a7dde08484b5725c64272a"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-linux-arm64-gnu/-/lightningcss-linux-arm64-gnu-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-linux-arm64-gnu",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-linux-arm64-gnu"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-linux-arm64-gnu@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-linux-arm64-musl@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ca23b944e32e6108176c2eb4ca3654e4261215918a5cbd071404d7b7d987267d7ecd6e79a02b4c23d35f7158582cc1432fb815ee804fa27fc498c3068363afb5"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-linux-arm64-musl/-/lightningcss-linux-arm64-musl-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-linux-arm64-musl",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-linux-arm64-musl"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-linux-arm64-musl@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-linux-x64-gnu@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "6abf89bbb2e670dd09a381692f88691726f0346f7fdc0fc1af9296da7da3c8e0e0dcc1195da0d800375e9a8352f810cd7cc80abf29492e3e12e6dc9101cb6e02"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-linux-x64-gnu/-/lightningcss-linux-x64-gnu-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-linux-x64-gnu",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-linux-x64-gnu"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-linux-x64-gnu@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-linux-x64-musl@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4588986e4a24c34b6b7caaaacdf179e658229f010fac3dce2437d3b89cc5b3530aea21670de9dacf57ea2cbb57e084c6dce92d2505ce7936b0d5ac2b0409593f"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-linux-x64-musl/-/lightningcss-linux-x64-musl-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-linux-x64-musl",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-linux-x64-musl"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-linux-x64-musl@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-win32-arm64-msvc@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d4af8c3df2d2155a69873a5d6df92195693ac01ad339b0734b64fa75bd743cd399811f46a15b005b3c0dcae8546186d3a76de3fb846b9dc7ee8d9e2e0335efc0"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-win32-arm64-msvc/-/lightningcss-win32-arm64-msvc-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-win32-arm64-msvc",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-win32-arm64-msvc"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-win32-arm64-msvc@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss-win32-x64-msvc@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3a5108083c7f5e5d05a92a786ebcbccc59c2bc6a628371a5e200aabaf6301eea892840b5fa7f4d8039e216fa871a632fd5992a0c9ac3a8a292ca44c35fe7a1b8"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss-win32-x64-msvc/-/lightningcss-win32-x64-msvc-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss-win32-x64-msvc",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss-win32-x64-msvc"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss-win32-x64-msvc@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lightningcss@1.33.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5a4503ae88ee26cd3192019fdae756c5adf21814713edc54901efd8ba68264b46073b3ccf1f65ef53a2c7cf0dcbc4a5065bb850129c762644b04b51b98b38820"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lightningcss/-/lightningcss-1.33.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "name": "lightningcss",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lightningcss"
+        }
+      ],
+      "purl": "pkg:npm/lightningcss@1.33.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.33.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|lru-cache@11.6.8",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "8b984cd195d8e49b6359dceda5da2c95eb9447e2ba69e1a8495147fd9ee50e322a5279c1b44ff61ed0d4be5ba72ef58cd68fe21915268f357a98dd620e0b42c8"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/lru-cache/-/lru-cache-11.6.8.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BlueOak-1.0.0"
+          }
+        }
+      ],
+      "name": "lru-cache",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/lru-cache"
+        }
+      ],
+      "purl": "pkg:npm/lru-cache@11.6.8",
+      "scope": "optional",
+      "type": "library",
+      "version": "11.6.8"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|magic-string@1.5.4",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "877861f78b36837efa16fcf9f049b2428a6eeb2fa5c33945b75ea23127e19bc598f4d302c5b06ccd2fe7eafac553c1f065939cf8835ac8bfa4a938bac1c3ad3f"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/magic-string/-/magic-string-1.5.4.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "magic-string",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/magic-string"
+        }
+      ],
+      "purl": "pkg:npm/magic-string@1.5.4",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.5.4"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|nanoid@3.3.20",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b8a760d86dc63422909fd6f260ea716c6aab4f67c63b9291b7927ff1bde9a24f2b4faab119617a871332262118b407fe155c98b83f6145a0ea5f9b8f15827865"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/nanoid/-/nanoid-3.3.20.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "nanoid",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/nanoid"
+        }
+      ],
+      "purl": "pkg:npm/nanoid@3.3.20",
+      "scope": "required",
+      "type": "library",
+      "version": "3.3.20"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|napi-windows-process-start-time@0.1.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "cc7c61ccab0816edde95c877785c3af5611419cefd0c585b7379c3fd610ecd62ffa4514b6515b5dc41e7b8ed1cfb46239dc139b82692f48087c4e05791beaf3f"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/napi-windows-process-start-time/-/napi-windows-process-start-time-0.1.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "napi-windows-process-start-time",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/napi-windows-process-start-time"
+        }
+      ],
+      "purl": "pkg:npm/napi-windows-process-start-time@0.1.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "0.1.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|normalize-package-data@8.0.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "45693e3c8e37dde11243ba2e9d8c48a7aec262e56c4b5b984a89d7de403aa6cff72d67e35506bfa6d120e98dd3eae00cab5996a57f4f43eab1f90687a6c73b81"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/normalize-package-data/-/normalize-package-data-8.0.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "name": "normalize-package-data",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/normalize-package-data"
+        }
+      ],
+      "purl": "pkg:npm/normalize-package-data@8.0.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "8.0.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|obug@3.0.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e6fbc1e7e5bb78fbfea77baac62f91716d570332d6d3f871b77ff85f82dce2a1ee7733a1981881c0e63a0d1a1be169da9c0106bcd70b8c5f8a34eb9fad4a0443"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/obug/-/obug-3.0.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "obug",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/obug"
+        }
+      ],
+      "purl": "pkg:npm/obug@3.0.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "3.0.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|packageurl-js@2.0.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3798b15e3cd3cb8403407d10f58163a8859deb31faf77e838e99769bd40d1660efe45ba6f2af018e4a4070734ccce144d08c10ac584959ec7700dea44b4392c2"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/packageurl-js/-/packageurl-js-2.0.1.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "packageurl-js",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/packageurl-js"
+        }
+      ],
+      "purl": "pkg:npm/packageurl-js@2.0.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.0.1"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|picocolors@1.1.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c5c787dac9e1b5be4cf658aa0ec984c39ea57b7efa993664117fe311bfd1c4d1727a036e97b78db250973fd1438ff2dcbb45fc284c8c71e3f69eda5a1eb0c454"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/picocolors/-/picocolors-1.1.1.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "name": "picocolors",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/picocolors"
+        }
+      ],
+      "purl": "pkg:npm/picocolors@1.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.1"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|picomatch@4.0.7",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a9c26ef3c436216a89b030f9dbd24a31dc069bf76f2275b81ef427470887f49b62849bf318eb1c0ed1c4df1d6904a794393cac43c91598b9c9da426eef285c18"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/picomatch/-/picomatch-4.0.7.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "picomatch",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/picomatch"
+        }
+      ],
+      "purl": "pkg:npm/picomatch@4.0.7",
+      "scope": "optional",
+      "type": "library",
+      "version": "4.0.7"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|playwright-core@1.66.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "94fe5e7c097e8185a29c0c58e7bc3d366af1f38286e714f1c0d90ca7ec328041555c72cb8d222856a46a5b40e02652dc4ddaf8a8e2a3ca2c8c6f7b4b1f124102"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/playwright-core/-/playwright-core-1.66.1.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "playwright-core",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/playwright-core"
+        }
+      ],
+      "purl": "pkg:npm/playwright-core@1.66.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.66.1"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|playwright@1.66.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "75cf49322d6650f4e7d2534a9312d940115b155de9536c498e308ac7a98d8b6d22a48237e968d61ac7fe621fc9ec7acbe5dc65e10b51dc6f3dd8afc52da6cc3f"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/playwright/-/playwright-1.66.1.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "playwright",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/playwright"
+        }
+      ],
+      "purl": "pkg:npm/playwright@1.66.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.66.1"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|postcss@8.5.35",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "05c3b60084eb99c2cc4fd13a78f31e3c5d9bf3320eddb0d0af07288e7099167709d15e5c7484d2d3d4ce493ee68f5c26fe508230f9b0918517de4639cdd2e27c"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/postcss/-/postcss-8.5.35.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "postcss",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/postcss"
+        }
+      ],
+      "purl": "pkg:npm/postcss@8.5.35",
+      "scope": "required",
+      "type": "library",
+      "version": "8.5.35"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|rolldown@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1f40b9bc450a36749ff91136640c7854730e5fcb5a5955f04da4135d5be5b8ac49c9ec3f2017b22be5b3008a1b9380a457b4469316f8dd2567820a6c9383b731"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/rolldown/-/rolldown-1.6.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "rolldown",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/rolldown"
+        }
+      ],
+      "purl": "pkg:npm/rolldown@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|semver@7.8.6",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f65a52494e0c972de6aedaeec0bb3578b2bafa0cdbcea78117044d8c88c4fbd2ee0e959d61cb6b4254377a3d489608bb8249e9b134673e82cff03a421ea1c827"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/semver/-/semver-7.8.6.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "name": "semver",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/semver"
+        }
+      ],
+      "purl": "pkg:npm/semver@7.8.6",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.8.6"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|source-map-js@1.3.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a5d5157c859c2b490280af37d626ea9190dc2fb23dce58e33aed134059c0f9f890eb2d4262a601ed19133871cee39146320e4ffccbe4ffee13a10ee001800be5"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/source-map-js/-/source-map-js-1.3.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "source-map-js",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/source-map-js"
+        }
+      ],
+      "purl": "pkg:npm/source-map-js@1.3.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.3.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|spdx-correct@3.2.0",
+      "components": [
+        {
+          "bom-ref": "private-agent-poc@0.106.0|spdx-correct@3.2.0|spdx-expression-parse@3.0.1",
+          "externalReferences": [
+            {
+              "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "71ba87ba7b105a724d13a2a155232c31e1f91ff2fd129ca66f3a93437b8bc0d08b675438f35a166a87ea1fb9cee95d3bc655f063a3e141d43621e756c7f64ae1"
+                }
+              ],
+              "type": "distribution",
+              "url": "https://registry.npmmirror.com/spdx-expression-parse/-/spdx-expression-parse-3.0.1.tgz"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "name": "spdx-expression-parse",
+          "properties": [
+            {
+              "name": "cdx:npm:package:development",
+              "value": "true"
+            },
+            {
+              "name": "cdx:npm:package:path",
+              "value": "node_modules/spdx-correct/node_modules/spdx-expression-parse"
+            }
+          ],
+          "purl": "pkg:npm/spdx-expression-parse@3.0.1?download_url=https%3A%2F%2Fregistry.npmmirror.com%2Fspdx-expression-parse%2F-%2Fspdx-expression-parse-3.0.1.tgz",
+          "type": "library",
+          "version": "3.0.1"
+        }
+      ],
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "90df5d25bbe7c921d42c896e0c7cb7d961d152edce83b07db1b63bb6c14b72d42422a9cc877844ad881d3234d8baa99c5d7fa52b94f596752ddc6ef336cc2664"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/spdx-correct/-/spdx-correct-3.2.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "spdx-correct",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/spdx-correct"
+        }
+      ],
+      "purl": "pkg:npm/spdx-correct@3.2.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "3.2.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|spdx-exceptions@2.5.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3e2538dabfb13b851b512d5bba8dcb3c992394eef8df45e7e5254085da73cec3c7b236d855f9679c57404e069b9cbb9d7be0aabb6e69e8dfa0da5c3f3c5b1ae3"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/spdx-exceptions/-/spdx-exceptions-2.5.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "CC-BY-3.0"
+          }
+        }
+      ],
+      "name": "spdx-exceptions",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/spdx-exceptions"
+        }
+      ],
+      "purl": "pkg:npm/spdx-exceptions@2.5.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.5.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|spdx-expression-parse@4.0.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0a5c9ae492228ffec2e9b451db6fad9c65db73854a9626ca4958f6887bd5797e62316eecd5221096abbaf7d26438324922187fa54bbc2f4fd52e1f317e50fe2d"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/spdx-expression-parse/-/spdx-expression-parse-4.0.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "spdx-expression-parse",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/spdx-expression-parse"
+        }
+      ],
+      "purl": "pkg:npm/spdx-expression-parse@4.0.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "4.0.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|spdx-license-ids@3.0.24",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "70b4bd4ed5a42101722e4277ff968540038739229394eb3fed60eeb7f5cf49d8e89b57c98547647a978900a5daf58d39f8569b1ddd2cb62f84b79e7dbc3b64a5"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/spdx-license-ids/-/spdx-license-ids-3.0.24.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "CC0-1.0"
+          }
+        }
+      ],
+      "name": "spdx-license-ids",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/spdx-license-ids"
+        }
+      ],
+      "purl": "pkg:npm/spdx-license-ids@3.0.24",
+      "scope": "optional",
+      "type": "library",
+      "version": "3.0.24"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|std-env@4.3.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3ad53f1204359089b92b0a90a410ba644317ad946e8b5d70f3381f4d6a7c71d3bd07c39a3ec6c0f1b4c73b63fe1cda3556551318c541c0f87276eea9a1e5e26a"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/std-env/-/std-env-4.3.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "std-env",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/std-env"
+        }
+      ],
+      "purl": "pkg:npm/std-env@4.3.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "4.3.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|tinybench@6.2.6",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d154eec0b0a78609673dcacdd4de10004d8e22360fdb9609cbafe8e581181ba23dbeb27ecfad165f8b4b828ccecb1a383393f45f02cefd29f03df1fe9a547f62"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/tinybench/-/tinybench-6.2.6.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "tinybench",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/tinybench"
+        }
+      ],
+      "purl": "pkg:npm/tinybench@6.2.6",
+      "scope": "optional",
+      "type": "library",
+      "version": "6.2.6"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|tinyexec@1.6.0",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d0d5655f3d0c1d0d9ce949021206ac8f7c3433c84c8f72811751b2df9c87d3226d3a8c1f728463de97a2f63658273e5ae19e0c30b2ff4bbff97764e0d1f5f80b"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/tinyexec/-/tinyexec-1.6.0.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "tinyexec",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/tinyexec"
+        }
+      ],
+      "purl": "pkg:npm/tinyexec@1.6.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|tinyglobby@0.2.17",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c1747f758a5ca8a99f5a911d66388a24ec023459dd0f40cc9eb5bf7188d51adb449017d581c2c51e836b963e3b9a339589cf72c8dbbae5a96c805e0d4324dada"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/tinyglobby/-/tinyglobby-0.2.17.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "tinyglobby",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/tinyglobby"
+        }
+      ],
+      "purl": "pkg:npm/tinyglobby@0.2.17",
+      "scope": "optional",
+      "type": "library",
+      "version": "0.2.17"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|typescript@7.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "71d420cbdcde643f7f3b7dc381e091991082d8aae775fc32dbc23f884dec9a221ef789d72315473874d60dafee545397563b1495ce8858082d9fb706015204a2"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/typescript/-/typescript-7.1.2.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "typescript",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/typescript"
+        }
+      ],
+      "purl": "pkg:npm/typescript@7.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|undici-types@7.24.6",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "591356fac2608f9381378ff42691c5aadab38696e75741ae07e3a8cc0f6008bedaf7ddd2994fb5241642ccb37162c6cc7c87832fe953b29843e6337937e9f4ce"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/undici-types/-/undici-types-7.24.6.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "undici-types",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/undici-types"
+        }
+      ],
+      "purl": "pkg:npm/undici-types@7.24.6",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.24.6"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|validate-npm-package-license@3.0.4",
+      "components": [
+        {
+          "bom-ref": "private-agent-poc@0.106.0|validate-npm-package-license@3.0.4|spdx-expression-parse@3.0.1",
+          "externalReferences": [
+            {
+              "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "71ba87ba7b105a724d13a2a155232c31e1f91ff2fd129ca66f3a93437b8bc0d08b675438f35a166a87ea1fb9cee95d3bc655f063a3e141d43621e756c7f64ae1"
+                }
+              ],
+              "type": "distribution",
+              "url": "https://registry.npmmirror.com/spdx-expression-parse/-/spdx-expression-parse-3.0.1.tgz"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "name": "spdx-expression-parse",
+          "properties": [
+            {
+              "name": "cdx:npm:package:development",
+              "value": "true"
+            },
+            {
+              "name": "cdx:npm:package:path",
+              "value": "node_modules/validate-npm-package-license/node_modules/spdx-expression-parse"
+            }
+          ],
+          "purl": "pkg:npm/spdx-expression-parse@3.0.1?download_url=https%3A%2F%2Fregistry.npmmirror.com%2Fspdx-expression-parse%2F-%2Fspdx-expression-parse-3.0.1.tgz",
+          "type": "library",
+          "version": "3.0.1"
+        }
+      ],
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0e92a6d948bfc4deff1d0282b69671a11581859f59d24aadca01bc5c280d43c6650e7c6e4265a18f9eba8fc7cde02bb7fc999b86c0e8edf70026ae2cf61dbb13"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/validate-npm-package-license/-/validate-npm-package-license-3.0.4.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "validate-npm-package-license",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/validate-npm-package-license"
+        }
+      ],
+      "purl": "pkg:npm/validate-npm-package-license@3.0.4",
+      "scope": "optional",
+      "type": "library",
+      "version": "3.0.4"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|vite@8.4.6",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "6f5cf4cc425b901d3765ec39881d490611038dfba4b7f5bca523327defa7917b7a1f912dc2cf1030daeea67bb6fac6efcbccf01e65bb1dee3b0eb6174a0a5d03"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/vite/-/vite-8.4.6.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "vite",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/vite"
+        }
+      ],
+      "purl": "pkg:npm/vite@8.4.6",
+      "scope": "optional",
+      "type": "library",
+      "version": "8.4.6"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|vitest@5.1.2",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5486b6c17576d3c5ab69751bcc7f9d414ac6705a4fb9a89103c1e58574bc47afeccbd7329f0e8e32a1a3f1f980947d61a2dee1b930ad594135e3e15d5d4dde2f"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/vitest/-/vitest-5.1.2.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "vitest",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/vitest"
+        }
+      ],
+      "purl": "pkg:npm/vitest@5.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "5.1.2"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|vue@3.5.48",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "80a64d4d13795e78d466c0b1ccff059893e1d828dec908628309e6085ba09dad03ad784f166e8c409bead9505a139b0571aae02134ce929131761517ce7e9239"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/vue/-/vue-3.5.48.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "vue",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/vue"
+        }
+      ],
+      "purl": "pkg:npm/vue@3.5.48",
+      "scope": "required",
+      "type": "library",
+      "version": "3.5.48"
+    },
+    {
+      "bom-ref": "private-agent-poc@0.106.0|why-is-node-running@3.2.1",
+      "externalReferences": [
+        {
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\"",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4dbd85521078bd4b064257d2aae40b62402992e3c01505c6173c562871ee995cf674af97d51526fc79c80f8f937c819827591373039a0a4fdbb9808426be988d"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://registry.npmmirror.com/why-is-node-running/-/why-is-node-running-3.2.1.tgz"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "why-is-node-running",
+      "properties": [
+        {
+          "name": "cdx:npm:package:development",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/why-is-node-running"
+        }
+      ],
+      "purl": "pkg:npm/why-is-node-running@3.2.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "3.2.1"
+    }
+  ],
+  "dependencies": [
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@cyclonedx/cyclonedx-npm@7.0.1",
+        "private-agent-poc@0.106.0|@playwright/test@1.66.1",
+        "private-agent-poc@0.106.0|@types/node@24.19.5",
+        "private-agent-poc@0.106.0|@vitejs/plugin-vue@6.1.2",
+        "private-agent-poc@0.106.0|typescript@7.1.2",
+        "private-agent-poc@0.106.0|vite@8.4.6",
+        "private-agent-poc@0.106.0|vitest@5.1.2",
+        "private-agent-poc@0.106.0|vue@3.5.48"
+      ],
+      "ref": "private-agent-poc@0.106.0"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@cyclonedx/cyclonedx-library@10.5.1",
+        "private-agent-poc@0.106.0|commander@14.0.3",
+        "private-agent-poc@0.106.0|normalize-package-data@8.0.0",
+        "private-agent-poc@0.106.0|packageurl-js@2.0.1",
+        "private-agent-poc@0.106.0|spdx-expression-parse@4.0.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|@cyclonedx/cyclonedx-npm@7.0.1"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|playwright@1.66.1"
+      ],
+      "ref": "private-agent-poc@0.106.0|@playwright/test@1.66.1"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|undici-types@7.24.6"
+      ],
+      "ref": "private-agent-poc@0.106.0|@types/node@24.19.5"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@rolldown/pluginutils@1.1.2",
+        "private-agent-poc@0.106.0|vite@8.4.6",
+        "private-agent-poc@0.106.0|vue@3.5.48"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vitejs/plugin-vue@6.1.2"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@typescript/typescript-aix-ppc64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-android-arm64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-darwin-arm64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-darwin-x64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-freebsd-arm64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-freebsd-x64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-linux-arm@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-linux-arm64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-linux-loong64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-linux-mips64el@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-linux-ppc64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-linux-riscv64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-linux-s390x@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-linux-x64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-netbsd-arm64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-netbsd-x64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-openbsd-arm64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-openbsd-x64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-sunos-x64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-win32-arm64@7.1.2",
+        "private-agent-poc@0.106.0|@typescript/typescript-win32-x64@7.1.2"
+      ],
+      "ref": "private-agent-poc@0.106.0|typescript@7.1.2"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@types/node@24.19.5",
+        "private-agent-poc@0.106.0|fsevents@2.3.3",
+        "private-agent-poc@0.106.0|lightningcss@1.33.0",
+        "private-agent-poc@0.106.0|napi-windows-process-start-time@0.1.0",
+        "private-agent-poc@0.106.0|picomatch@4.0.7",
+        "private-agent-poc@0.106.0|postcss@8.5.35",
+        "private-agent-poc@0.106.0|rolldown@1.6.0",
+        "private-agent-poc@0.106.0|tinyglobby@0.2.17"
+      ],
+      "ref": "private-agent-poc@0.106.0|vite@8.4.6"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@types/chai@5.2.3",
+        "private-agent-poc@0.106.0|@types/node@24.19.5",
+        "private-agent-poc@0.106.0|@vitest/mocker@5.1.2",
+        "private-agent-poc@0.106.0|chai@6.3.0",
+        "private-agent-poc@0.106.0|es-module-lexer@2.3.2",
+        "private-agent-poc@0.106.0|expect-type@1.4.0",
+        "private-agent-poc@0.106.0|magic-string@1.5.4",
+        "private-agent-poc@0.106.0|obug@3.0.0",
+        "private-agent-poc@0.106.0|picomatch@4.0.7",
+        "private-agent-poc@0.106.0|std-env@4.3.0",
+        "private-agent-poc@0.106.0|tinybench@6.2.6",
+        "private-agent-poc@0.106.0|tinyexec@1.6.0",
+        "private-agent-poc@0.106.0|tinyglobby@0.2.17",
+        "private-agent-poc@0.106.0|vite@8.4.6",
+        "private-agent-poc@0.106.0|why-is-node-running@3.2.1"
+      ],
+      "ref": "private-agent-poc@0.106.0|vitest@5.1.2"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@vue/compiler-dom@3.5.48",
+        "private-agent-poc@0.106.0|@vue/compiler-sfc@3.5.48",
+        "private-agent-poc@0.106.0|@vue/runtime-dom@3.5.48",
+        "private-agent-poc@0.106.0|@vue/server-renderer@3.5.48",
+        "private-agent-poc@0.106.0|@vue/shared@3.5.48",
+        "private-agent-poc@0.106.0|typescript@7.1.2"
+      ],
+      "ref": "private-agent-poc@0.106.0|vue@3.5.48"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|packageurl-js@2.0.1",
+        "private-agent-poc@0.106.0|spdx-expression-parse@4.0.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|@cyclonedx/cyclonedx-library@10.5.1"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|commander@14.0.3"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|hosted-git-info@9.0.3",
+        "private-agent-poc@0.106.0|semver@7.8.6",
+        "private-agent-poc@0.106.0|validate-npm-package-license@3.0.4"
+      ],
+      "ref": "private-agent-poc@0.106.0|normalize-package-data@8.0.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|packageurl-js@2.0.1"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|spdx-exceptions@2.5.0",
+        "private-agent-poc@0.106.0|spdx-license-ids@3.0.24"
+      ],
+      "ref": "private-agent-poc@0.106.0|spdx-expression-parse@4.0.0"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|playwright-core@1.66.1"
+      ],
+      "ref": "private-agent-poc@0.106.0|playwright@1.66.1"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|undici-types@7.24.6"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/pluginutils@1.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-aix-ppc64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-android-arm64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-darwin-arm64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-darwin-x64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-freebsd-arm64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-freebsd-x64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-arm@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-arm64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-loong64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-mips64el@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-ppc64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-riscv64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-s390x@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-linux-x64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-netbsd-arm64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-netbsd-x64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-openbsd-arm64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-openbsd-x64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-sunos-x64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-win32-arm64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@typescript/typescript-win32-x64@7.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|fsevents@2.3.3"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|detect-libc@2.1.2",
+        "private-agent-poc@0.106.0|lightningcss-android-arm64@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-darwin-arm64@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-darwin-x64@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-freebsd-x64@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-linux-arm-gnueabihf@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-linux-arm64-gnu@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-linux-arm64-musl@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-linux-x64-gnu@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-linux-x64-musl@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-win32-arm64-msvc@1.33.0",
+        "private-agent-poc@0.106.0|lightningcss-win32-x64-msvc@1.33.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|lightningcss@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|napi-windows-process-start-time@0.1.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|picomatch@4.0.7"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|nanoid@3.3.20",
+        "private-agent-poc@0.106.0|picocolors@1.1.1",
+        "private-agent-poc@0.106.0|source-map-js@1.3.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|postcss@8.5.35"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@oxc-project/types@0.164.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-android-arm-eabi@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-android-arm64@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-darwin-arm64@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-darwin-x64@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-freebsd-x64@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-linux-arm-gnueabihf@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-linux-arm64-gnu@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-linux-arm64-musl@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-linux-ppc64-gnu@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-linux-s390x-gnu@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-linux-x64-gnu@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-linux-x64-musl@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-openharmony-arm64@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-wasm32-wasi@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-win32-arm64-msvc@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/binding-win32-x64-msvc@1.6.0",
+        "private-agent-poc@0.106.0|@rolldown/pluginutils@1.1.2"
+      ],
+      "ref": "private-agent-poc@0.106.0|rolldown@1.6.0"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|fdir@6.5.0",
+        "private-agent-poc@0.106.0|picomatch@4.0.7"
+      ],
+      "ref": "private-agent-poc@0.106.0|tinyglobby@0.2.17"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@types/deep-eql@4.0.2",
+        "private-agent-poc@0.106.0|assertion-error@2.0.1"
+      ],
+      "ref": "private-agent-poc@0.106.0|@types/chai@5.2.3"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@jridgewell/trace-mapping@0.3.31",
+        "private-agent-poc@0.106.0|@vitest/spy@5.1.2",
+        "private-agent-poc@0.106.0|estree-walker@3.0.3",
+        "private-agent-poc@0.106.0|magic-string@1.5.4",
+        "private-agent-poc@0.106.0|vite@8.4.6"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vitest/mocker@5.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|chai@6.3.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|es-module-lexer@2.3.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|expect-type@1.4.0"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@jridgewell/sourcemap-codec@1.6.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|magic-string@1.5.4"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|obug@3.0.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|std-env@4.3.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|tinybench@6.2.6"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|tinyexec@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|why-is-node-running@3.2.1"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@vue/compiler-core@3.5.48",
+        "private-agent-poc@0.106.0|@vue/shared@3.5.48"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vue/compiler-dom@3.5.48"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@babel/parser@7.29.21",
+        "private-agent-poc@0.106.0|@vue/compiler-core@3.5.48",
+        "private-agent-poc@0.106.0|@vue/compiler-dom@3.5.48",
+        "private-agent-poc@0.106.0|@vue/compiler-ssr@3.5.48",
+        "private-agent-poc@0.106.0|@vue/shared@3.5.48",
+        "private-agent-poc@0.106.0|@vue/compiler-sfc@3.5.48|estree-walker@2.0.2",
+        "private-agent-poc@0.106.0|@vue/compiler-sfc@3.5.48|magic-string@0.30.21",
+        "private-agent-poc@0.106.0|postcss@8.5.35",
+        "private-agent-poc@0.106.0|source-map-js@1.3.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vue/compiler-sfc@3.5.48"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@vue/compiler-sfc@3.5.48|estree-walker@2.0.2"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@jridgewell/sourcemap-codec@1.6.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vue/compiler-sfc@3.5.48|magic-string@0.30.21"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@vue/reactivity@3.5.48",
+        "private-agent-poc@0.106.0|@vue/runtime-core@3.5.48",
+        "private-agent-poc@0.106.0|@vue/shared@3.5.48",
+        "private-agent-poc@0.106.0|csstype@3.2.4"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vue/runtime-dom@3.5.48"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@vue/compiler-ssr@3.5.48",
+        "private-agent-poc@0.106.0|@vue/runtime-dom@3.5.48",
+        "private-agent-poc@0.106.0|@vue/shared@3.5.48"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vue/server-renderer@3.5.48"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@vue/shared@3.5.48"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|lru-cache@11.6.8"
+      ],
+      "ref": "private-agent-poc@0.106.0|hosted-git-info@9.0.3"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|semver@7.8.6"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|spdx-correct@3.2.0",
+        "private-agent-poc@0.106.0|validate-npm-package-license@3.0.4|spdx-expression-parse@3.0.1"
+      ],
+      "ref": "private-agent-poc@0.106.0|validate-npm-package-license@3.0.4"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|spdx-exceptions@2.5.0",
+        "private-agent-poc@0.106.0|spdx-license-ids@3.0.24"
+      ],
+      "ref": "private-agent-poc@0.106.0|validate-npm-package-license@3.0.4|spdx-expression-parse@3.0.1"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|spdx-exceptions@2.5.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|spdx-license-ids@3.0.24"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|playwright-core@1.66.1"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|detect-libc@2.1.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-android-arm64@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-darwin-arm64@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-darwin-x64@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-freebsd-x64@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-linux-arm-gnueabihf@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-linux-arm64-gnu@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-linux-arm64-musl@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-linux-x64-gnu@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-linux-x64-musl@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-win32-arm64-msvc@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lightningcss-win32-x64-msvc@1.33.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|nanoid@3.3.20"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|picocolors@1.1.1"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|source-map-js@1.3.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@oxc-project/types@0.164.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-android-arm-eabi@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-android-arm64@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-darwin-arm64@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-darwin-x64@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-freebsd-x64@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-arm-gnueabihf@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-arm64-gnu@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-arm64-musl@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-ppc64-gnu@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-s390x-gnu@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-x64-gnu@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-linux-x64-musl@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-openharmony-arm64@1.6.0"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@oxc-project/types@0.164.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-wasm32-wasi@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-win32-arm64-msvc@1.6.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@rolldown/binding-win32-x64-msvc@1.6.0"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|picomatch@4.0.7"
+      ],
+      "ref": "private-agent-poc@0.106.0|fdir@6.5.0"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@types/deep-eql@4.0.2"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|assertion-error@2.0.1"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@jridgewell/resolve-uri@3.1.3",
+        "private-agent-poc@0.106.0|@jridgewell/sourcemap-codec@1.6.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|@jridgewell/trace-mapping@0.3.31"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@vitest/spy@5.1.2"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@types/estree@1.0.11"
+      ],
+      "ref": "private-agent-poc@0.106.0|estree-walker@3.0.3"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@jridgewell/sourcemap-codec@1.6.0"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@babel/parser@7.29.21",
+        "private-agent-poc@0.106.0|@vue/shared@3.5.48",
+        "private-agent-poc@0.106.0|entities@7.0.1",
+        "private-agent-poc@0.106.0|@vue/compiler-core@3.5.48|estree-walker@2.0.2",
+        "private-agent-poc@0.106.0|source-map-js@1.3.0"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vue/compiler-core@3.5.48"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@vue/compiler-core@3.5.48|estree-walker@2.0.2"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@babel/types@7.29.20"
+      ],
+      "ref": "private-agent-poc@0.106.0|@babel/parser@7.29.21"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@vue/compiler-dom@3.5.48",
+        "private-agent-poc@0.106.0|@vue/shared@3.5.48"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vue/compiler-ssr@3.5.48"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@vue/shared@3.5.48"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vue/reactivity@3.5.48"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@vue/reactivity@3.5.48",
+        "private-agent-poc@0.106.0|@vue/shared@3.5.48"
+      ],
+      "ref": "private-agent-poc@0.106.0|@vue/runtime-core@3.5.48"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|csstype@3.2.4"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|lru-cache@11.6.8"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|spdx-correct@3.2.0|spdx-expression-parse@3.0.1",
+        "private-agent-poc@0.106.0|spdx-license-ids@3.0.24"
+      ],
+      "ref": "private-agent-poc@0.106.0|spdx-correct@3.2.0"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|spdx-exceptions@2.5.0",
+        "private-agent-poc@0.106.0|spdx-license-ids@3.0.24"
+      ],
+      "ref": "private-agent-poc@0.106.0|spdx-correct@3.2.0|spdx-expression-parse@3.0.1"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@jridgewell/resolve-uri@3.1.3"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@types/estree@1.0.11"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|entities@7.0.1"
+    },
+    {
+      "dependsOn": [
+        "private-agent-poc@0.106.0|@babel/helper-string-parser@7.29.20",
+        "private-agent-poc@0.106.0|@babel/helper-validator-identifier@7.29.20"
+      ],
+      "ref": "private-agent-poc@0.106.0|@babel/types@7.29.20"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@babel/helper-string-parser@7.29.20"
+    },
+    {
+      "ref": "private-agent-poc@0.106.0|@babel/helper-validator-identifier@7.29.20"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "bom-ref": "private-agent-poc@0.106.0",
+      "description": "私有化企业智能助手 POC：vLLM + LangGraph + MCP + Skills + 审批流 + 沙箱 + Langfuse 观测",
+      "name": "private-agent-poc",
+      "properties": [
+        {
+          "name": "cdx:npm:package:constraint:engine:node",
+          "value": "24.22.0"
+        },
+        {
+          "name": "cdx:npm:package:constraint:engine:npm",
+          "value": "12.2.1"
+        },
+        {
+          "name": "cdx:npm:package:private",
+          "value": "true"
+        },
+        {
+          "name": "cdx:npm:package:path",
+          "value": ""
+        }
+      ],
+      "purl": "pkg:npm/private-agent-poc@0.106.0",
+      "type": "application",
+      "version": "0.106.0"
+    },
+    "tools": {
+      "components": [
+        {
+          "name": "npm",
+          "type": "application",
+          "version": "12.2.1"
+        },
+        {
+          "author": "Jan Kowalleck",
+          "description": "Create CycloneDX Software Bill of Materials (SBOM) from NPM projects.",
+          "externalReferences": [
+            {
+              "comment": "as detected from PackageJson property \"repository.url\"",
+              "type": "vcs",
+              "url": "git+https://github.com/CycloneDX/cyclonedx-node-npm.git"
+            },
+            {
+              "comment": "as detected from PackageJson property \"homepage\"",
+              "type": "website",
+              "url": "https://github.com/CycloneDX/cyclonedx-node-npm#readme"
+            },
+            {
+              "comment": "as detected from PackageJson property \"bugs.url\"",
+              "type": "issue-tracker",
+              "url": "https://github.com/CycloneDX/cyclonedx-node-npm/issues"
+            }
+          ],
+          "group": "@cyclonedx",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0"
+              }
+            }
+          ],
+          "name": "cyclonedx-npm",
+          "properties": [
+            {
+              "name": "cdx:npm:package:constraint:engine:node",
+              "value": ">=20.18.0"
+            },
+            {
+              "name": "cdx:npm:package:constraint:engine:npm",
+              "value": ">=9"
+            }
+          ],
+          "type": "application",
+          "version": "7.0.1"
+        },
+        {
+          "author": "Jan Kowalleck",
+          "description": "Core functionality of CycloneDX for JavaScript (Node.js or WebBrowser).",
+          "externalReferences": [
+            {
+              "comment": "as detected from PackageJson property \"repository.url\"",
+              "type": "vcs",
+              "url": "git+https://github.com/CycloneDX/cyclonedx-javascript-library.git"
+            },
+            {
+              "comment": "as detected from PackageJson property \"homepage\"",
+              "type": "website",
+              "url": "https://github.com/CycloneDX/cyclonedx-javascript-library#readme"
+            },
+            {
+              "comment": "as detected from PackageJson property \"bugs.url\"",
+              "type": "issue-tracker",
+              "url": "https://github.com/CycloneDX/cyclonedx-javascript-library/issues"
+            }
+          ],
+          "group": "@cyclonedx",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0"
+              }
+            }
+          ],
+          "name": "cyclonedx-library",
+          "properties": [
+            {
+              "name": "cdx:npm:package:constraint:engine:node",
+              "value": ">=20.18.0"
+            }
+          ],
+          "type": "library",
+          "version": "10.5.1"
+        }
+      ]
+    }
+  },
+  "specVersion": "1.5",
+  "version": 1
+}

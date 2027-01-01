@@ -1,5 +1,5 @@
 // 控制台容量观测页（PLAN 22.7，v0.105）：纯只读，接口数据全部经 esc() 或 textContent 渲染
-import { $, esc, api } from './api.js';
+import { $, esc, api, revealInView } from './api.js';
 
 const BASE = '/api/admin/capacity/metrics';
 const POLL_MS = 5000;
@@ -151,6 +151,10 @@ function renderLedgerDetail(ledger) {
     `</tbody></table>`;
 }
 
+function revealRunDetail() {
+  revealInView($('capacityRunDetail'));
+}
+
 export async function loadCapacitySnapshot() {
   const { ok, status, data } = await api(BASE, { cache: 'no-store' });
   if (!ok) {
@@ -166,17 +170,21 @@ export async function loadCapacitySnapshot() {
 export async function queryCapacityRun(runId) {
   if (!runId) {
     $('capacityRunDetail').textContent = '请输入要查询的 run_id。';
+    revealRunDetail();
     return;
   }
   const { ok, status, data } = await api(BASE + '?run_id=' + encodeURIComponent(runId), { cache: 'no-store' });
   if (!ok) {
     showError(`查询 run 失败（HTTP ${esc(status)}）`);
+    revealInView($('capacityError'));
     return;
   }
   clearError();
   if (!data || !data.ledger) {
     $('capacityRunDetail').textContent = '未找到该 run（超出内存最近 256 条保留窗口或进程重启已清空）';
+    revealRunDetail();
     return;
   }
   renderLedgerDetail(data.ledger);
+  revealRunDetail();
 }

@@ -17,6 +17,7 @@ import pytest
 
 from server import config, kb_admin
 from tools import build_kb
+from tests.source_tree import main_worktree_files
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -253,7 +254,7 @@ def test_ac8_sandbox_assets_and_allowlist():
     custom = (ROOT / "server/custom_tools.py").read_text(encoding="utf-8")
     assert '"kb_embed"' in custom
     sources = [p.relative_to(ROOT).as_posix()
-               for p in ROOT.rglob("kb_embed.py")]
+               for p in main_worktree_files(ROOT, "kb_embed.py")]
     assert sources == ["server/kb_embed.py"]
     tree = ast.parse((ROOT / "server/kb_embed.py").read_text(encoding="utf-8"))
     roots = set()

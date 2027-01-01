@@ -28,6 +28,7 @@ import pytest
 
 from server import config, kb_admin
 from tools import build_kb
+from tests.source_tree import main_worktree_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER_DIR = ROOT / "server"
@@ -811,7 +812,7 @@ def _imports_of(path: Path) -> set[str]:
 
 def test_ac14_shared_module_single_source_importable_and_pure():
     from server import custom_tools
-    sources = list(ROOT.rglob("kb_rerank.py"))
+    sources = main_worktree_files(ROOT, "kb_rerank.py")
     assert [p.relative_to(ROOT).as_posix() for p in sources] == ["server/kb_rerank.py"]
 
     code = (

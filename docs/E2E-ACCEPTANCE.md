@@ -126,3 +126,46 @@ http://127.0.0.1:7100/console 。
 e2e1-logged-in.png、e2e1-session-restored.png、e2e1-after-logout.png、
 e2e3-evil-docx.png、e2e4-self-approve-forbidden.png、e2e4-approval-resumed.png 等 7 张。
 （Temp 目录重启后可能清理；部署期复验时重新留证。）
+
+### 2027-01-01 本机人工执行（v0.106 / 24.2，验收人：用户）
+
+环境：Windows 本机 + Chromium（DevTools Network / Console / Application，审批环节另开无痕窗口）；
+`tools/frontend_test_server.py --port 7100` 启动隔离真实 FastAPI（临时根在仓库外，`MOCK_LLM=true`、
+`AUTH_ENABLED=true`、`AUTH_COOKIE_SECURE=false`）；账号 `e2e-admin`（admin）、`e2e-approver`（approver）、
+`e2e-user`（user），口令不入档；恶意文档 kb `rules` / doc `rules.docx`（正文含
+`<img src=x onerror=alert(document.domain)>` 与 `<script>window.__docxXss='executed'</script>` 字面量）。
+助手逐项给出步骤，用户手工操作并回传截图；截图仅在仓库外临时目录，未入库。
+
+| 链路 | 结论 | 关键观测 |
+|---|---|---|
+| F1 登录 / 恢复 / 登出（E2E-1 / E2E-2） | **通过** | 未登录出现登录遮罩；登录后 `localStorage` 只有 `poc_user` / `poc_session`（无 `pat-` / `pak-` 令牌），`document.cookie` 为空串，`pap_token` 为 HttpOnly、SameSite=Lax、Path=/；发消息后刷新恢复历史；登出回登录遮罩，`/api/sessions` → `{"error":"unauthorized"}`。登出后 Console 的 401 为未登录后台轮询，属既有预期 |
+| F2 聊天 SSE | **通过** | `/assets/chat/sse.js` 200 `application/javascript` no-store 124 字节（兼容 re-export）；`/assets/dist/sse.js` 200 同类型 no-store 540 字节（TS 产物）；`POST /api/chat` 200、`text/event-stream; charset=utf-8`、`Transfer-Encoding: chunked`；Mock 回复与工具调用正常；「**Mock 模式**」提示只出现一次，刷新回放一致 |
+| F3 审批与职责分离（E2E-4） | **通过** | admin 发「创建一个用于浏览器验收的领域包。」出现 `create_pack`（`name=office-ops`）审批卡；本人批准 → 卡片提示「无权限决议该审批（需 approver/admin）」，`POST /api/approve` → 403；无痕窗口 `e2e-approver` 在控制台「审批」页签批准（审批单 `786e92dd6744`，决策人 `e2e-approver`）；admin 聊天页出现「审批已通过」+ `create_pack` 执行结果（`packs/office-ops` 已创建） |
+| F4 KB/文档安全（E2E-3） | **通过** | 预览 `/api/kb/source?kb=rules&doc=rules.docx&kind=full`：载荷以可见文本显示、无弹窗；`window.__docxXss` → `undefined`、`document.querySelectorAll('img').length` → `0`，Console 无错误；响应头 `Content-Security-Policy`（`default-src 'none'`、`script-src 'self' 'nonce-…'`、`frame-ancestors 'self'` 等）与 `X-Frame-Options: SAMEORIGIN` |
+| F5 控制台/RBAC | **通过** | `e2e-user` 登录 `/console`：角色徽标「用户」，默认「记忆管理」，仅通用页签可见，管理页签（用户与 Key 管理、审计日志、包管理、调度、连接器、沙箱、系统日志、生产自检、容量观测、审批）均不可见；`GET /api/admin/users` → `{"error":"需要管理员角色"}`（403） |
+| E2E-5 Secure Cookie | **未验证（部署期待验）** | 本机 HTTP 刻意 `AUTH_COOKIE_SECURE=false`，HTTPS 前置部署后补验 |
+
+观察：F3 批准后新建包已真实落盘并热挂载（日志 `[packs] 包「office-ops」已挂载 1 个工具`，隔离根
+`packs/office-ops/` 含 `pack.yaml`、`prompt.md`、`tools/quarter_of.py`，控制台「包管理」可见工具 `quarter_of`）。
+但 `MOCK_LLM=true` 下固定剧本没有调用新建包工具的分支，问「8月是第几季度」只得到 Mock 兜底引导语；
+新建包的工具需真实模型决策，未在本机验证，不属 24.2 回归，本轮未改该剧本。
+
+## 五、自动化浏览器基线（24.2）
+
+自 24.2 起，上述四条链路及控制台 RBAC 由 Playwright + Chromium 在真实 FastAPI 上自动回归，
+见 `docs/FRONTEND.md` 与 `docs/reviews/24.2-frontend-build-browser-acceptance.md`：
+
+| 自动化链路 | 对应历史项 | 隔离条件 | 结论 |
+|---|---|---|---|
+| F1 登录、恢复、登出 | E2E-1 / E2E-2 | 每测试独立临时根与 BrowserContext | 通过（自动） |
+| F2 聊天 SSE | 普通聊天流 | `MOCK_LLM=true`（仅模型边界） | 通过（自动） |
+| F3 审批与职责分离 | E2E-4 | admin 发起、自批 403、另一 approver 批准并续跑 | 通过（自动） |
+| F4 KB/文档安全 | E2E-3 | 隔离 KB 中恶意 docx 原文页、CSP nonce | 通过（自动） |
+| F5 控制台/RBAC | 新增 | admin 与普通 user 双上下文、直接 API 403 | 通过（自动） |
+
+- 自动化入口：`npm run test:e2e`（`web/tests/e2e/`、`tools/frontend_test_server.py`）；不连接
+  既有开发/生产服务，不写仓库内状态，不在报告中记录测试口令。
+- 自动通过只代表 Chromium + Mock LLM + 隔离环境下的行为基线，不替代真实模型质量、生产
+  容量验收，也不替代人工对聊天页与控制台的最终签收。
+- 部署期待验项不变：E2E-5（HTTPS Secure Cookie）仍需在 HTTPS 前置部署后补验。
+- 人工检查项已于 2027-01-01 由用户在本机按 F1–F5 手工完成并签收（见 §四）；自动结果不替代该人工记录。

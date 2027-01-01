@@ -21,28 +21,45 @@
 
 <main>
   <div id="mainView" style="display:none">
-    <div class="ctabs">
-      <span class="ctab active" data-view="view-users" data-admin-only="1" tabindex="0" role="button" aria-label="用户与 Key 管理">用户与 Key 管理</span>
-      <span class="ctab" data-view="view-audit" data-admin-only="1" tabindex="0" role="button" aria-label="审计日志">审计日志</span>
-      <span class="ctab" data-view="view-sessions" tabindex="0" role="button" aria-label="会话记录">会话记录</span>
-      <span class="ctab" data-view="view-usage" tabindex="0" role="button" aria-label="用量报表">用量报表</span>
-      <span class="ctab" data-view="view-packs" data-admin-only="1" tabindex="0" role="button" aria-label="包管理">包管理</span>
-      <span class="ctab" data-view="view-kb" tabindex="0" role="button" aria-label="知识库">知识库</span>
-      <span class="ctab" data-view="view-uploads" tabindex="0" role="button" aria-label="上传文件">上传文件</span>
-      <span class="ctab" data-view="view-outputs" tabindex="0" role="button" aria-label="产出文件">产出文件</span>
-      <span class="ctab" data-view="view-market" tabindex="0" role="button" aria-label="包市场">包市场</span>
-      <span class="ctab" data-view="view-instances" tabindex="0" role="button" aria-label="流程实例">流程实例</span>
-      <span class="ctab" data-view="view-schedules" data-admin-only="1" tabindex="0" role="button" aria-label="调度">调度</span>
-      <span class="ctab" data-view="view-drafts" tabindex="0" role="button" aria-label="流程草稿">流程草稿</span>
-      <span class="ctab" data-view="view-pack-drafts" tabindex="0" role="button" aria-label="包草稿">包草稿</span>
-      <span class="ctab" data-view="view-connectors" data-admin-only="1" tabindex="0" role="button" aria-label="连接器">连接器</span>
-      <span class="ctab" data-view="view-sandbox" data-admin-only="1" tabindex="0" role="button" aria-label="沙箱">沙箱</span>
-      <span class="ctab" data-view="view-logs" data-admin-only="1" tabindex="0" role="button" aria-label="系统日志">系统日志</span>
-      <span class="ctab" data-view="view-preflight" data-admin-only="1" tabindex="0" role="button" aria-label="生产自检">生产自检</span>
-      <span class="ctab" data-view="view-capacity" data-admin-only="1" tabindex="0" role="button" aria-label="容量观测">容量观测</span>
-      <span class="ctab" data-view="view-approvals" data-roles="admin,approver" tabindex="0" role="button" aria-label="审批">审批</span>
-      <span class="ctab" data-view="view-memories" tabindex="0" role="button" aria-label="记忆管理">记忆管理</span>
-    </div>
+    <nav class="cnav" aria-label="控制台功能导航">
+      <div class="cgroups" role="tablist" aria-label="功能分类">
+        <button type="button" class="cgroup" data-group="knowledge" role="tab" aria-selected="false">知识与文件</button>
+        <button type="button" class="cgroup" data-group="packs" role="tab" aria-selected="false">领域包</button>
+        <button type="button" class="cgroup" data-group="flow" role="tab" aria-selected="false">流程与审批</button>
+        <button type="button" class="cgroup" data-group="insights" role="tab" aria-selected="false">会话与用量</button>
+        <button type="button" class="cgroup active" data-group="system" role="tab" aria-selected="true">系统与运维</button>
+      </div>
+      <div class="ctabs" data-group="knowledge" role="tablist" aria-label="知识与文件" hidden>
+        <span class="ctab" data-view="view-kb" tabindex="0" role="button" aria-label="知识库">知识库</span>
+        <span class="ctab" data-view="view-uploads" tabindex="0" role="button" aria-label="上传文件">上传文件</span>
+        <span class="ctab" data-view="view-outputs" tabindex="0" role="button" aria-label="产出文件">产出文件</span>
+      </div>
+      <div class="ctabs" data-group="packs" role="tablist" aria-label="领域包" hidden>
+        <span class="ctab" data-view="view-packs" data-admin-only="1" tabindex="0" role="button" aria-label="包管理">包管理</span>
+        <span class="ctab" data-view="view-pack-drafts" tabindex="0" role="button" aria-label="包草稿">包草稿</span>
+        <span class="ctab" data-view="view-market" tabindex="0" role="button" aria-label="包市场">包市场</span>
+      </div>
+      <div class="ctabs" data-group="flow" role="tablist" aria-label="流程与审批" hidden>
+        <span class="ctab" data-view="view-approvals" data-roles="admin,approver" tabindex="0" role="button" aria-label="审批">审批</span>
+        <span class="ctab" data-view="view-instances" tabindex="0" role="button" aria-label="流程实例">流程实例</span>
+        <span class="ctab" data-view="view-drafts" tabindex="0" role="button" aria-label="流程草稿">流程草稿</span>
+        <span class="ctab" data-view="view-schedules" data-admin-only="1" tabindex="0" role="button" aria-label="调度">调度</span>
+      </div>
+      <div class="ctabs" data-group="insights" role="tablist" aria-label="会话与用量" hidden>
+        <span class="ctab" data-view="view-sessions" tabindex="0" role="button" aria-label="会话记录">会话记录</span>
+        <span class="ctab" data-view="view-usage" tabindex="0" role="button" aria-label="用量报表">用量报表</span>
+        <span class="ctab" data-view="view-memories" tabindex="0" role="button" aria-label="记忆管理">记忆管理</span>
+      </div>
+      <div class="ctabs" data-group="system" role="tablist" aria-label="系统与运维">
+        <span class="ctab active" data-view="view-users" data-admin-only="1" tabindex="0" role="button" aria-label="用户与 Key 管理">用户与 Key 管理</span>
+        <span class="ctab" data-view="view-audit" data-admin-only="1" tabindex="0" role="button" aria-label="审计日志">审计日志</span>
+        <span class="ctab" data-view="view-connectors" data-admin-only="1" tabindex="0" role="button" aria-label="连接器">连接器</span>
+        <span class="ctab" data-view="view-sandbox" data-admin-only="1" tabindex="0" role="button" aria-label="沙箱">沙箱</span>
+        <span class="ctab" data-view="view-logs" data-admin-only="1" tabindex="0" role="button" aria-label="系统日志">系统日志</span>
+        <span class="ctab" data-view="view-preflight" data-admin-only="1" tabindex="0" role="button" aria-label="生产自检">生产自检</span>
+        <span class="ctab" data-view="view-capacity" data-admin-only="1" tabindex="0" role="button" aria-label="容量观测">容量观测</span>
+      </div>
+    </nav>
     <div class="view active" id="view-users">
     <div class="page-head">
       <h2>用户与 Key 管理</h2>
@@ -945,10 +962,10 @@
     </div>
     <div class="field">
       <label>可用角色</label>
-      <div id="kbScopeRoles">
-        <label style="margin-right:12px"><input type="checkbox" value="user"> user</label>
-        <label style="margin-right:12px"><input type="checkbox" value="approver"> approver</label>
-        <label><input type="checkbox" value="admin"> admin</label>
+      <div id="kbScopeRoles" class="check-chips">
+        <label class="check-chip"><input type="checkbox" value="user"><span>user</span></label>
+        <label class="check-chip"><input type="checkbox" value="approver"><span>approver</span></label>
+        <label class="check-chip"><input type="checkbox" value="admin"><span>admin</span></label>
       </div>
       <div class="help">全不勾 = 不限制角色（删除 allowed_roles 字段）</div>
     </div>
@@ -967,10 +984,10 @@
 
 <!-- 知识库文档分块明细（v0.80）：核对切分边界与锚点 -->
 <div class="modal-mask" id="kbChunkMask">
-  <div class="modal" style="max-width:900px">
+  <div class="modal modal-wide">
     <h3 id="kbChunkTitle">文档分块明细 <button class="close" data-close="kbChunkMask" aria-label="关闭分块明细">✕</button></h3>
     <div class="consequence" id="kbChunkMeta"></div>
-    <div id="kbChunkBody" style="max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:8px"></div>
+    <div id="kbChunkBody" class="chunk-body"></div>
     <div class="btns">
       <button class="btn" data-close="kbChunkMask">关闭</button>
       <button class="btn primary" id="kbChunkOk" data-close="kbChunkMask">知道了</button>

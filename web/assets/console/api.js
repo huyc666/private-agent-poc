@@ -25,3 +25,12 @@ export async function api(path, opts) {
   try { d = await r.json(); } catch (e) {}
   return { ok: r.ok, status: r.status, data: d };
 }
+// 把刚渲染的详情滚入视野：留出吸顶 header 的高度，已完整可见时不再滚动
+export function revealInView(el) {
+  if (!el || !el.getBoundingClientRect) return;
+  const header = document.querySelector('header');
+  const safeTop = (header ? header.getBoundingClientRect().height : 0) + 12;
+  const r = el.getBoundingClientRect();
+  if (r.top >= safeTop && r.bottom <= window.innerHeight) return;
+  window.scrollTo({ top: Math.max(0, r.top + window.scrollY - safeTop), behavior: 'smooth' });
+}
