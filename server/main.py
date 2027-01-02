@@ -21,6 +21,7 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi import FastAPI, Request
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse
 
 from server import (agent, approval, auth, config, db, connectors,
@@ -37,8 +38,21 @@ from server.webdeps import _bearer_token
 logger = logging.getLogger(__name__)
 
 
-app = FastAPI(title="Private Agent Platform", lifespan=lifespan)
+app = FastAPI(title="Private Agent Platform", lifespan=lifespan,
+              docs_url=None, redoc_url=None)
 errorlog.install(app)  # PLAN 6.9：请求 ID + 全局异常处理器（不泄露栈）
+
+
+@app.get("/docs", include_in_schema=False)
+def docs_page() -> Any:
+    """离线 Swagger UI：静态资源全部 vendor 到 web/vendor/，不引 CDN。"""
+    return get_swagger_ui_html(
+        openapi_url="/openapi.json",
+        title="Private Agent Platform - Swagger UI",
+        swagger_js_url="/vendor/swagger-ui-bundle.js",
+        swagger_css_url="/vendor/swagger-ui.css",
+        swagger_favicon_url="/vendor/swagger-ui-favicon.png",
+    )
 
 
 async def _rate_limit_guard(request: Request) -> JSONResponse | None:
@@ -277,7 +291,8 @@ def vendor_file(name: str) -> Any:
     if not p.is_file():
         return JSONResponse({"error": "资源不存在"}, status_code=404)
     media = "application/javascript" if name.endswith(".js") else \
-        "text/css" if name.endswith(".css") else "application/octet-stream"
+        "text/css" if name.endswith(".css") else \
+        "image/png" if name.endswith(".png") else "application/octet-stream"
     return FileResponse(str(p), media_type=media)
 
 

@@ -1,0 +1,9 @@
+swagger-ui-dist 5.36.0
+Source: npm package swagger-ui-dist@5.36.0 (https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.36.0.tgz)
+Upstream: https://github.com/swagger-api/swagger-ui
+License: Apache-2.0 (see SWAGGER_UI_LICENSE.txt, SWAGGER_UI_NOTICE.txt, SWAGGER_UI_BUNDLE_THIRD_PARTY_LICENSES.txt)
+
+Vendored files (copied unchanged from the package):
+- swagger-ui-bundle.js  sha256 b164c5a22535e40dae08c00271674a67e437ec195098c55fcedf8ffac7ac3c88
+- swagger-ui.css        sha256 7eb9f5a125e4bc9b3f0b71869b66d1a3d7c501f972f53d44ef91c2ae6c5bda5e
+- swagger-ui-favicon.png (package favicon-32x32.png) sha256 3ed612f41e050ca5e7000cad6f1cbe7e7da39f65fca99c02e99e6591056e5837
