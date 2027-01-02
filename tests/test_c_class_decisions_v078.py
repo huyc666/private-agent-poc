@@ -36,16 +36,16 @@ def test_pro_eval_corpus_matches_tool():
 def test_kb_grading_matches_implementation():
     text = _read("docs/reviews/c-class-decisions.md")
     kb_access = _read("server/kb_access.py")
-    custom_tools = _read("server/custom_tools.py")
+    scope_guard = _read("server/tool_scope_guard.py")
 
     assert "def kb_allowed" in kb_access
-    assert "def pack_scope_denied" in custom_tools
+    assert "def pack_scope_denied" in scope_guard
 
     for level in ("L1", "L2", "L3", "L4"):
         assert level in text, f"裁决文档缺少 {level} 定级"
     for field in ("allowed_departments", "allowed_roles", "knowledge_bases"):
         assert field in text
-        assert field in custom_tools or field in kb_access
+        assert field in scope_guard or field in kb_access
 
     # 三个现役库的实际声明必须与文档口径一致
     for pack, kb in (

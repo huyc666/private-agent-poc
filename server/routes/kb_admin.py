@@ -8,18 +8,18 @@
 全部写动作记审计；管理端点沿用 _admin_guard（开放模式不可用 / 401 / 403）；
 v0.86（PLAN 18.2）起文档维护四端点（重建/上传/删除/导入）改用
 webdeps._kb_maintain_guard：admin 或该库 active owner/editor 放行，其余 403。
+v0.108（PLAN 24.5）起路由只负责守卫、请求校验、状态码映射与线程池调用；
+写盘/审计/重建编排在 server.kb_admin.maintenance，CSV 渲染在
+server.kb_search_audit.export_csv。
 """
 import asyncio
-import csv
-import io
 import logging
-import time
 from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
-from server import agent, audit, config, kb_admin, kb_members, kb_search_audit
+from server import kb_admin, kb_search_audit
 from server.contracts.common import ErrorResponse
 from server.contracts.kb import (
     KbCreateResponse, KbInventoryResponse, KbSearchPreviewResponse)
@@ -32,16 +32,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _MAX_UPLOAD_BYTES = build_kb.kb_parsers.MAX_FILE_MB * 1024 * 1024
-
-
-def _audit(operator: str, action: str, target: str, role: str = "",
-           detail: str = "") -> None:
-    logger.info(f"[kb] {operator} {action} {target} {detail}".rstrip())
-    try:
-        audit.log(operator, role, action, target=target, detail=detail)
-    except TypeError:
-        # 兼容旧 audit.log 签名（无 detail 参数的环境）
-        audit.log(operator, role, action, target=target)
 
 
 def _operator(request: Request) -> tuple[str, str]:
@@ -67,19 +57,12 @@ async def admin_create_kb(request: Request, req: KbCreateRequest) -> Any:
     if err := _admin_guard(request):
         return err
     name = req.name.strip().lower()
-    try:
-        message = await asyncio.to_thread(kb_admin.create_library, name)
-    except kb_admin.KbAdminError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
     operator, role = _operator(request)
     try:
-        await asyncio.to_thread(kb_members.register_owner, name, operator)
-    except Exception as exc:
-        logger.warning("[kb] 知识库负责人登记失败 %s: %s", name, type(exc).__name__)
-        _audit(operator, "知识库负责人登记失败", name, role=role,
-               detail=f"owner={operator}")
-    else:
-        _audit(operator, "新建知识库", name, role=role, detail=f"owner={operator}")
+        message = await asyncio.to_thread(
+            kb_admin.create_library_with_owner, name, operator, role)
+    except kb_admin.KbAdminError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     return {"ok": True, "name": name, "message": message}
 
 
@@ -89,8 +72,9 @@ async def admin_rebuild_kb(request: Request, name: str) -> Any:
     if err := _kb_maintain_guard(request, name):
         return err
     name = name.strip().lower()
+    operator, role = _operator(request)
     try:
-        stats = await asyncio.to_thread(kb_admin.rebuild_library, name)
+        stats = await asyncio.to_thread(kb_admin.rebuild_with_audit, name, operator, role)
     except kb_admin.KbAdminError as exc:
         message = str(exc)
         code = 404 if "不存在" in message else (409 if "正在重建" in message else 400)
@@ -100,10 +84,6 @@ async def admin_rebuild_kb(request: Request, name: str) -> Any:
         return JSONResponse(
             {"error": f"重建索引失败（{type(exc).__name__}），详见服务日志"},
             status_code=500)
-    operator, role = _operator(request)
-    _audit(operator, "重建知识库索引", name, role=role,
-           detail=f"{stats.get('docs', 0)} 份文档 / {stats.get('chunks', 0)} 块 / "
-                  f"{stats.get('elapsed_ms', 0)}ms")
     return {"ok": True, "name": name, "rebuild": stats}
 
 
@@ -128,8 +108,10 @@ async def admin_upload_kb_doc(request: Request, name: str, doc: str = "") -> Any
         return JSONResponse(
             {"error": f"文件超过单文件解析上限（{build_kb.kb_parsers.MAX_FILE_MB}MB）"},
             status_code=413)
+    operator, role = _operator(request)
     try:
-        safe = await asyncio.to_thread(kb_admin.save_document, name, doc, body)
+        data = await asyncio.to_thread(
+            kb_admin.upload_document, name, doc, body, operator, role)
     except kb_admin.KbAdminError as exc:
         message = str(exc)
         return JSONResponse({"error": message},
@@ -137,18 +119,7 @@ async def admin_upload_kb_doc(request: Request, name: str, doc: str = "") -> Any
     except Exception as exc:
         logger.warning("[kb] 保存文档失败 %s/%s: %s", name, doc, type(exc).__name__)
         return JSONResponse({"error": "文档保存失败，详见服务日志"}, status_code=500)
-    operator, role = _operator(request)
-    _audit(operator, "知识库文档上传", f"{name}/{safe}", role=role,
-           detail=f"{len(body)} bytes")
-    rebuild: dict | None = None
-    try:
-        rebuild = await asyncio.to_thread(kb_admin.rebuild_library, name)
-        _audit(operator, "重建知识库索引", name, role=role,
-               detail=f"{rebuild.get('docs', 0)} 份文档 / {rebuild.get('chunks', 0)} 块")
-    except kb_admin.KbAdminError as exc:
-        logger.warning("[kb] 上传后重建被跳过 %s: %s", name, exc)
-    return {"ok": True, "name": name, "doc": safe, "bytes": len(body),
-            "rebuild": rebuild}
+    return data
 
 
 @router.delete("/api/admin/kb/{name}/docs/{doc:path}")
@@ -157,22 +128,15 @@ async def admin_delete_kb_doc(request: Request, name: str, doc: str) -> Any:
     if err := _kb_maintain_guard(request, name):
         return err
     name = name.strip().lower()
+    operator, role = _operator(request)
     try:
-        safe = await asyncio.to_thread(kb_admin.delete_document, name, doc)
+        data = await asyncio.to_thread(
+            kb_admin.delete_document_and_reindex, name, doc, operator, role)
     except kb_admin.KbAdminError as exc:
         message = str(exc)
         return JSONResponse({"error": message},
                             status_code=404 if ("不存在" in message or "文档" in message and "非法" not in message) else 400)
-    operator, role = _operator(request)
-    _audit(operator, "知识库文档删除", f"{name}/{safe}", role=role)
-    rebuild: dict | None = None
-    try:
-        rebuild = await asyncio.to_thread(kb_admin.rebuild_library, name)
-        _audit(operator, "重建知识库索引", name, role=role,
-               detail=f"{rebuild.get('docs', 0)} 份文档 / {rebuild.get('chunks', 0)} 块")
-    except kb_admin.KbAdminError as exc:
-        logger.warning("[kb] 删除后重建被跳过 %s: %s", name, exc)
-    return {"ok": True, "name": name, "doc": safe, "rebuild": rebuild}
+    return data
 
 
 @router.get("/api/admin/kb/{name}/search", response_model=KbSearchPreviewResponse,
@@ -250,10 +214,11 @@ async def admin_import_kb_zip(request: Request, name: str, overwrite: int = 0) -
         return JSONResponse(
             {"error": f"压缩包超过上限（{limit // (1024 * 1024)}MB）"},
             status_code=413)
+    operator, role = _operator(request)
     try:
-        result = await asyncio.to_thread(
-            kb_admin.import_zip, name, "import.zip", body,
-            overwrite=bool(overwrite))
+        data = await asyncio.to_thread(
+            kb_admin.import_archive, name, "import.zip", body,
+            overwrite=bool(overwrite), operator=operator, role=role)
     except kb_admin.KbAdminError as exc:
         message = str(exc)
         code = 404 if "不存在" in message and "知识库" in message else 400
@@ -263,17 +228,7 @@ async def admin_import_kb_zip(request: Request, name: str, overwrite: int = 0) -
         return JSONResponse(
             {"error": f"ZIP 导入失败（{type(exc).__name__}），详见服务日志"},
             status_code=500)
-    operator, role = _operator(request)
-    _audit(operator, "知识库批量导入", name, role=role,
-           detail=f"{len(result['imported'])} 份 / {result['bytes']} bytes")
-    rebuild: dict | None = None
-    try:
-        rebuild = await asyncio.to_thread(kb_admin.rebuild_library, name)
-        _audit(operator, "重建知识库索引", name, role=role,
-               detail=f"{rebuild.get('docs', 0)} 份文档 / {rebuild.get('chunks', 0)} 块")
-    except kb_admin.KbAdminError as exc:
-        logger.warning("[kb] 导入后重建被跳过 %s: %s", name, exc)
-    return {"ok": True, **result, "rebuild": rebuild}
+    return data
 
 
 @router.put("/api/admin/packs/{name}/scope")
@@ -281,23 +236,19 @@ async def admin_pack_scope(request: Request, name: str, req: PackScopeRequest) -
     """编辑领域包授权字段（文本级改写 pack.yaml，保留注释）。"""
     if err := _admin_guard(request):
         return err
+    operator, role = _operator(request)
     status, message = await asyncio.to_thread(
-        kb_admin.update_pack_scope, name,
+        kb_admin.apply_pack_scope, name,
         knowledge_bases=req.knowledge_bases,
         allowed_roles=req.allowed_roles,
-        allowed_departments=req.allowed_departments)
+        allowed_departments=req.allowed_departments,
+        operator=operator, role=role)
     if status == "not_found":
         return JSONResponse({"error": message}, status_code=404)
     if status in ("refused", "invalid"):
         return JSONResponse({"error": message}, status_code=400)
     if status != "ok":
         return JSONResponse({"error": message}, status_code=500)
-    try:
-        await asyncio.to_thread(agent.maybe_reload_custom_tools)
-    except Exception as exc:  # 热重载失败不影响授权已落盘，下一轮对话会再触发
-        logger.warning("[kb] 授权更新后热重载失败：%s", type(exc).__name__)
-    operator, role = _operator(request)
-    _audit(operator, "修改包授权", name, role=role, detail=message)
     return {"ok": True, "name": name, "message": message}
 
 
@@ -344,8 +295,8 @@ async def admin_kb_set_doc_acl(request: Request, name: str) -> Any:
         return JSONResponse({"error": message}, status_code=code)
     operator, role = _operator(request)
     rule = data.get("rule") or {}
-    _audit(operator, "修改文档可见范围", f"{name}/{data.get('doc', doc)}",
-           role=role, detail=f"classification={rule.get('classification', '')}")
+    kb_admin.audit_action(operator, "修改文档可见范围", f"{name}/{data.get('doc', doc)}",
+                          role=role, detail=f"classification={rule.get('classification', '')}")
     return data
 
 
@@ -363,8 +314,8 @@ async def admin_kb_clear_doc_acl(request: Request, name: str,
         code = 404 if "知识库" in message and "不存在" in message else 400
         return JSONResponse({"error": message}, status_code=code)
     operator, role = _operator(request)
-    _audit(operator, "修改文档可见范围", f"{name}/{data.get('doc', doc)}",
-           role=role, detail="removed")
+    kb_admin.audit_action(operator, "修改文档可见范围", f"{name}/{data.get('doc', doc)}",
+                          role=role, detail="removed")
     return data
 
 
@@ -391,24 +342,8 @@ async def admin_kb_search_audit_export(request: Request, actor: str = "",
     records = await asyncio.to_thread(
         kb_search_audit.query, actor=actor.strip(), kb=kb.strip(),
         since_ms=since, until_ms=until, limit=limit)
-    buf = io.StringIO()
-    buf.write("\ufeff")
-    writer = csv.writer(buf)
-    writer.writerow(["时间", "查询人", "角色", "部门", "知识库", "入口",
-                     "结果", "原因", "命中文档", "拒绝文档"])
-    for rec in records:
-        ts = int(rec.get("ts") or 0) / 1000.0
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
-        writer.writerow([
-            stamp, rec.get("actor", ""), rec.get("role", ""),
-            rec.get("department", ""), rec.get("kb", ""),
-            rec.get("surface", ""), rec.get("outcome", ""),
-            rec.get("reason", ""),
-            ";".join(rec.get("hit_docs") or []),
-            ";".join(rec.get("denied_docs") or []),
-        ])
     return Response(
-        content=buf.getvalue().encode("utf-8"),
+        content=kb_search_audit.export_csv(records).encode("utf-8"),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition":
                  'attachment; filename="kb_search_audit.csv"'})

@@ -5,6 +5,8 @@ STATE_DB 表 `kb_search_audit`：只记录查询人、库、入口、结果与�
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 import logging
 import sqlite3
@@ -70,6 +72,27 @@ def init() -> None:
     finally:
         if conn is not None:
             conn.close()
+
+
+def export_csv(records: list[dict]) -> str:
+    """把检索审计记录渲染成 UTF-8 BOM 的 CSV 文本（列不含正文/片段/标题）。"""
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(["时间", "查询人", "角色", "部门", "知识库", "入口",
+                     "结果", "原因", "命中文档", "拒绝文档"])
+    for rec in records:
+        ts = int(rec.get("ts") or 0) / 1000.0
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+        writer.writerow([
+            stamp, rec.get("actor", ""), rec.get("role", ""),
+            rec.get("department", ""), rec.get("kb", ""),
+            rec.get("surface", ""), rec.get("outcome", ""),
+            rec.get("reason", ""),
+            ";".join(rec.get("hit_docs") or []),
+            ";".join(rec.get("denied_docs") or []),
+        ])
+    return buf.getvalue()
 
 
 def _cut(value, limit: int) -> str:

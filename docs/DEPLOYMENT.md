@@ -1075,7 +1075,7 @@ agent-poc/
 │   ├── multi_agent.py     # 多 Agent 编排（orchestrator-worker 子图，orchestrate_subtasks 触发）
 │   ├── packs.py           # 领域包注册中心（扫描/pack.yaml 校验/挂载/启停，v0.8.0）
 │   ├── usage.py           # Token 计量（回调采集 + SQLite 聚合，v0.11.0）
-│   ├── custom_tools.py    # 自定义工具注册中心（ast 校验/签名提取/沙箱代理/本地加载）
+│   ├── custom_tools.py    # 自定义工具注册中心（签名提取/本地加载/专属工具执行；24.5 起 import 校验、范围守卫、沙箱代理拆至 tool_import_guard.py / tool_scope_guard.py / tool_sandbox.py）
 │   ├── skills.py          # Skills 注册中心（渐进式披露，多源合并）
 │   ├── weather.py         # 天气多数据源降级链（MCP 示例服务器共用）
 │   ├── approval.py        # 审批记录：状态机 + resume 认领/收尾（v0.35.0）

@@ -6,7 +6,12 @@ import { fmtInt, fmtCost, usageDaysParam } from './usage.js';
 import { fmtMs, logParamTime } from './logs.js';
 import { initCapacityView, enterCapacityView, leaveCapacityView } from './capacity.js';
 import { initMemoryView, enterMemoryView, refreshMemoryView } from './memory-bridge.js';
+import { createKbGuide } from './kb-guide.js';
 
+const kbGuide = createKbGuide({
+  api, toast, auth, showLogin, openModal, loadKb,
+  getKb: () => kbSelected, reload: (doc) => kbShowChunks(doc),
+});
 // ---- 凭据（v0.17.37 P0-2：pat- 登录态走 HttpOnly Cookie；pak- Key 仅 JS 内存）----
 try { localStorage.removeItem('poc_key'); } catch (e) {}   // 清历史版本残留令牌
 let me = null;   // {username, role, department}
@@ -658,6 +663,8 @@ function renderKb(data) {
     $('kbDocRows').innerHTML = '';
     $('kbDocTitle').textContent = '';
     $('kbDocEmpty').style.display = '';
+    const hint = $('kbIndexHint');
+    if (hint) hint.hidden = true;
   }
 }
 function renderKbPacks(packs) {
@@ -687,6 +694,13 @@ function renderKbDocs() {
   tb.innerHTML = '';
   if (!lib) return;
   $('kbDocTitle').textContent = `— ${lib.name}（${lib.doc_count} 份文档）`;
+  const hint = kbDocsIndexHint();
+  const hasDocs = (lib.docs || []).length > 0;
+  const indexed = !!(lib.index && lib.index.exists);
+  hint.hidden = indexed || !hasDocs;
+  hint.textContent = hint.hidden ? '' :
+    `「${lib.name}」还没有建立索引：暂时不能查看分块，检索预览也不可用。` +
+    '请点击上方「重建所选库索引」，建好后文档表的「分块」列会显示块数。';
   for (const d of lib.docs || []) {
     const tr = document.createElement('tr');
     tr.innerHTML =
@@ -704,6 +718,18 @@ function renderKbDocs() {
   }
   $('kbDocEmpty').style.display = (lib.docs || []).length ? 'none' : '';
   if (!(lib.docs || []).length) $('kbDocEmpty').textContent = '该库暂无文档 / 选择文件后点击「上传到所选库」';
+}
+function kbDocsIndexHint() {
+  let hint = $('kbIndexHint');
+  if (!hint) {
+    hint = document.createElement('div');
+    hint.id = 'kbIndexHint';
+    hint.className = 'warn-strip';
+    hint.hidden = true;
+    const wrap = $('kbDocRows').closest('.table-wrap');
+    wrap.parentNode.insertBefore(hint, wrap);
+  }
+  return hint;
 }
 async function rebuildKb(name) {
   if (!name) { toast('请先在列表点击「文档」选择知识库'); return; }
@@ -861,7 +887,19 @@ async function kbSearch() {
   const { ok, status, data } = await api(
     `/api/admin/kb/${encodeURIComponent(kbSelected)}/search?${qs.toString()}`);
   if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
-  if (!ok) { toast(data.error || '检索失败'); return; }
+  if (!ok) {
+    const issue = kbGuide.issueOf(data.error);
+    if (issue) {
+      $('kbSearchRows').innerHTML = '';
+      $('kbSearchResult').style.display = '';
+      $('kbSearchResult').textContent =
+        `${issue.title}：${issue.what} 怎么做：回到「文档管理」点击「重建所选库索引」，建好后再点「检索」。`;
+      $('kbSearchMode').textContent = '';
+      return;
+    }
+    toast(data.error || '检索失败');
+    return;
+  }
   renderKbSearch(data);
   renderKbAccess(data.access);
 }
@@ -900,8 +938,14 @@ async function kbShowChunks(doc) {
   const { ok, status, data } = await api(
     `/api/admin/kb/${encodeURIComponent(kbSelected)}/chunks?doc=${encodeURIComponent(doc)}&limit=100`);
   if (status === 401) { auth.apiKey = ''; showLogin('凭据无效，请重新登录'); return; }
-  if (!ok) { toast(data.error || '读取分块失败'); return; }
+  if (!ok) {
+    const issue = kbGuide.issueOf(data.error);
+    if (issue) { kbGuide.showGuide(doc, issue); return; }
+    toast(data.error || '读取分块失败');
+    return;
+  }
   $('kbChunkTitle').firstChild.textContent = `「${data.doc}」分块明细 `;
+  $('kbChunkMeta').hidden = false;
   $('kbChunkMeta').textContent =
     `共 ${data.total} 块，本页 ${data.chunks.length} 块（最多 100 块）· ` +
     `库「${data.kb}」· 核对切分边界与出处锚点`;

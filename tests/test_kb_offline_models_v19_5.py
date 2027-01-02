@@ -251,8 +251,8 @@ def test_ac8_sandbox_assets_and_allowlist():
     compose = (ROOT / "docker/docker-compose.sandbox.yml").read_text(
         encoding="utf-8")
     assert "../server/kb_embed.py:/app/kb_embed.py:ro" in compose
-    custom = (ROOT / "server/custom_tools.py").read_text(encoding="utf-8")
-    assert '"kb_embed"' in custom
+    import_guard = (ROOT / "server/tool_import_guard.py").read_text(encoding="utf-8")
+    assert '"kb_embed"' in import_guard
     sources = [p.relative_to(ROOT).as_posix()
                for p in main_worktree_files(ROOT, "kb_embed.py")]
     assert sources == ["server/kb_embed.py"]

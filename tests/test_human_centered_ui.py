@@ -250,3 +250,31 @@ def test_flow_tab_lists_instances_and_renders_node_statuses():
     assert "flowBtn.textContent = '查看流程图';" in source
     assert "flow-status-${status}" in source
     assert "step.actor" in source and "step.decision" in source
+
+
+def test_console_kb_index_missing_explains_problem_and_next_step():
+    css = (ROOT / "web" / "assets" / "console" / "console.css").read_text(encoding="utf-8")
+    html = (ROOT / "web" / "console.html").read_text(encoding="utf-8")
+    main_js = (ROOT / "web" / "assets" / "console" / "main.js").read_text(encoding="utf-8")
+    guide_js = (ROOT / "web" / "assets" / "console" / "kb-guide.js").read_text(encoding="utf-8")
+    # 分块弹窗只保留一个关闭入口：标题 ✕ 与底部「关闭」，不再给两个效果相同的按钮
+    assert html.count('data-close="kbChunkMask"') == 2
+    assert ">知道了<" not in html
+    assert '<button class="btn primary" id="kbChunkOk" data-close="kbChunkMask">关闭</button>' in html
+    # 未建索引/索引损坏时，页面直接讲清问题与下一步，并可一键重建后自动显示分块；
+    # 引导逻辑放在 kb-guide.js，main.js 只接一处 kbGuide，保住 24.3 的体积预算
+    assert "import { createKbGuide } from './kb-guide.js';" in main_js
+    assert "const kbGuide = createKbGuide({" in main_js
+    assert "const issue = kbGuide.issueOf(data.error);" in main_js
+    assert "if (issue) { kbGuide.showGuide(doc, issue); return; }" in main_js
+    assert "kbIndexHint" in main_js
+    assert "还没有建立索引" in main_js
+    assert "textContent =\n        `${issue.title}：${issue.what}" in main_js
+    for marker in ("export function createKbGuide(", "function issueOf(", "function how(kb)",
+                   "function showGuide(doc, issue)", "立即重建索引", "kbChunkRebuild",
+                   "正在重建索引…", "重新尝试重建索引", "还没有建立索引",
+                   "索引读不出来", "怎么做：", "里还没有可入库的文档", "loadKb();", "reload(doc);"):
+        assert marker in guide_js, marker
+    for marker in (".chunk-card.chunk-guide", ".chunk-guide-title", ".chunk-guide-text",
+                   ".chunk-guide-act", "#kbIndexHint"):
+        assert marker in css, marker

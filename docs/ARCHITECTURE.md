@@ -24,7 +24,8 @@ FastAPI app（server/main.py）
         └─► KB / 文件 / 连接器 / 沙箱 / 精排 / 审计等适配模块
 ```
 
-`server/main.py` 负责应用创建、中间件、lifespan、少量页面与健康入口；路由不得反向导入它。
+`server/main.py` 负责应用创建、中间件、少量页面与健康入口；lifespan 的启动/关闭/回滚编排在
+`server/bootstrap/`（24.5 起，`main.py` 仅显式重导出 `lifespan` 与既有测试锚点）；路由不得反向导入它们。
 生产部署可由反向代理终止 TLS，但代理、高可用、共享存储和真实模型拓扑属于部署验收，不因本文档而视为已完成。
 
 ## 2. 公开路由清单
@@ -37,7 +38,7 @@ FastAPI app（server/main.py）
 | `server/routes/files.py` | 上传、产出、下载与删除 | 文件资产、ACL |
 | `server/routes/sessions.py` | 会话列表、历史、归属与删除 | `server/sessions.py`、检查点 |
 | `server/routes/kb.py` | 使用侧知识库、原文与消毒 | KB 检索、文件资产、ACL |
-| `server/routes/kb_admin.py` | 知识库管理、索引、检索诊断与 ACL | `server/kb_admin.py`、领域包 |
+| `server/routes/kb_admin.py` | 知识库管理、索引、检索诊断与 ACL（薄路由：守卫/校验/状态码） | `server/kb_admin/`（用例层与存储/检索）、领域包 |
 | `server/routes/approvals.py` | 审批列表、决议与人工重试 | `server/approval.py`、审批 worker |
 | `server/routes/chat.py` | 聊天 SSE、会话归属与背压 | `server/agent/`、会话、准入 |
 | `server/routes/memories.py` | 记忆查询、维护与合并 | 记忆存储 |
@@ -63,8 +64,12 @@ FastAPI app（server/main.py）
 | `server/schedulers/` | 调度、后台执行与告警 |
 | `server/packs/` | 领域包解析、信任、加载与运行 |
 | `server/pack_draft/` | 草稿生成、校验和发布边界 |
+| `server/bootstrap/` | lifespan 分阶段启动（日志/集群/存储/配置告警/连接器/沙箱/Agent/后台 workers/采样）、失败回滚与正常关闭；不导入 `server.routes` 或 `server.main` |
+| `server/kb_admin/` | 知识库管理包（`common`/`store`/`retrieval`/`acl`/`importer`/`scope`/`audit_trail`/`maintenance`）；包 `__init__` 显式重导出既有公开名与私有锚点，维护动作经包命名空间属性调用可补丁协作者 |
+| `server/custom_tools.py` + `server/tool_import_guard.py`/`tool_scope_guard.py`/`tool_sandbox.py` | 自定义工具注册与专属域编排；import 白名单静态校验、包级 RBAC/知识库授权守卫、沙箱探测与执行模式分别拆到三个 `tool_*` 模块，`custom_tools` 静态重导出，沙箱协作者经 `custom_tools` 属性访问以保持 monkeypatch 锚点 |
 
 允许的主要方向是“HTTP 路由 → 领域服务 → 存储/外部适配器”。契约包处于叶子位置，只依赖 Python 类型和 Pydantic。
+24.5（v0.108）只做职责拆分与启动编排显式化：端点、schema、错误文案、审计口径与执行模式判定均不变。
 既有 AST 门禁继续负责领域包无环与包结构；`tests/test_architecture_baseline_v24_1.py` 增加路由不反向导入主应用、契约包不依赖运行模块的检查。
 
 ## 4. 五条核心链路定位

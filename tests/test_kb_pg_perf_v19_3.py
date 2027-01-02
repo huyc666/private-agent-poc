@@ -274,7 +274,7 @@ def test_ac2_preview_uses_sql_pushdown(monkeypatch):
         calls["legacy"] += 1
         return []
 
-    monkeypatch.setattr(kb_admin, "_pg_connect", lambda: _Conn())
+    monkeypatch.setattr(kb_admin.retrieval, "_pg_connect", lambda: _Conn())
     monkeypatch.setattr(kb_index_pg, "bm25_scores", fake_scores)
     monkeypatch.setattr(kb_index_pg, "bm25_candidates", fake_legacy)
     monkeypatch.setattr(kb_index_pg, "read_meta",

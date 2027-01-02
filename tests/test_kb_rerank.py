@@ -699,7 +699,7 @@ def test_ac10_vector_failure_with_rerank_success_and_failure(stub, monkeypatch):
     _enable(monkeypatch, stub, RERANK_CANDIDATES="10")
     stub.scorer = lambda docs: [float(len(d)) for d in docs]
 
-    monkeypatch.setattr(kb_admin, "_query_vector", lambda q, fn: (None, "embed down"))
+    monkeypatch.setattr(kb_admin.retrieval, "_query_vector", lambda q, fn: (None, "embed down"))
     data = kb_admin.search_preview("hr", "年假 请假", top_k=4)
     assert data["mode"] == "bm25" and data["vector_error"] == "embed down"
     assert data["reranked"] is True

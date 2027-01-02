@@ -173,6 +173,13 @@
   .chunk-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: #fbfcfa; }
   .chunk-card .chunk-meta { font-size: 12px; color: var(--dim); margin-bottom: 4px; line-height: 1.6; }
   .chunk-card .chunk-content { white-space: pre-wrap; font-size: 13px; line-height: 1.7; }
+  .chunk-card.chunk-guide { background: var(--panel-2); padding: 14px 16px; }
+  .chunk-guide-title { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.5; margin-bottom: 6px; }
+  .chunk-guide-text { font-size: 13px; line-height: 1.75; color: var(--text); margin: 0 0 8px; }
+  .chunk-guide-act { margin-top: 10px; }
+  .chunk-card.chunk-guide .err:not(:empty) { margin-top: 10px; padding: 8px 11px; border-radius: 9px;
+    background: var(--danger-bg); border: 1px solid var(--danger-border); color: var(--danger); font-size: 12.5px; line-height: 1.6; }
+  #kbIndexHint { margin: 10px 0 2px; }
   .ok-icon { width: 40px; height: 40px; border-radius: 999px; background: var(--success-bg);
     border: 1px solid var(--success-border); color: var(--success); font-size: 20px;
     display: flex; align-items: center; justify-content: center; margin: 2px auto 10px; }
