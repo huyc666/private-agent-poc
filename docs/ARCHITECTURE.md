@@ -20,12 +20,16 @@ FastAPI app（server/main.py）
         ├─► server/orchestration/ ──► 多智能体编排与执行
         ├─► server/schedulers/ ──► 定时任务与后台工作
         ├─► server/packs/、server/pack_draft/ ──► 领域包与草稿
-        ├─► server/db.py 及领域存储 ──► SQLite / PostgreSQL
+        ├─► server/db/（连接/事务原语）与 server/repositories/（领域 SQL）──► SQLite / PostgreSQL
         └─► KB / 文件 / 连接器 / 沙箱 / 精排 / 审计等适配模块
 ```
 
 `server/main.py` 负责应用创建、中间件、少量页面与健康入口；lifespan 的启动/关闭/回滚编排在
 `server/bootstrap/`（24.5 起，`main.py` 仅显式重导出 `lifespan` 与既有测试锚点）；路由不得反向导入它们。
+数据访问自 24.6 起：`server/db/` 包（`errors`/`sql`/`schema`/`connection`/`transaction` + `__init__` 显式门面，
+包内可补丁名经 `_pkg` 属性访问）负责连接/池、schema 注册表、方言翻译与 `transaction()`/`read()` 原语；
+领域 SQL 在 `server/repositories/`（首参 `conn`，不做事务控制、不 commit/rollback/close），
+业务模块拥有连接与事务生命周期；其余带 DDL 的模块暂未迁移，`translate_sql` 语义不变。
 生产部署可由反向代理终止 TLS，但代理、高可用、共享存储和真实模型拓扑属于部署验收，不因本文档而视为已完成。
 
 ## 2. 公开路由清单
@@ -100,7 +104,7 @@ FastAPI app（server/main.py）
 | 24.2 | Node LTS、Vue/TS/Vite、Vitest/Playwright 与离线构建基线 | 不安装前端框架、不引入 Node 生产运行时 |
 | 24.3–24.4 | 控制台和聊天页垂直切片渐进迁移 | 不重写页面、不改变 SSE/RBAC/XSS 防线 |
 | 24.5 | lifespan 启动装配、`kb_admin.py`/`custom_tools.py` 热点职责拆分 | 不按行数机械拆文件 |
-| 24.6 | `server/db.py` 连接、schema、SQL 翻译与 repository/事务边界 | 不全面 ORM 化，不改租约/fencing 语义 |
+| 24.6 | `server/db/` 连接、schema、SQL 翻译与 repository/事务边界 | 不全面 ORM 化，不改租约/fencing 语义 |
 | 24.7 | 公开接口测试与六个动态 `_FacadeModule` 收敛 | 不在契约批夹带删除兼容层 |
 
 后端继续采用 FastAPI 模块化单体，不拆微服务。P24 是可维护性治理，不替代真实模型质量、生产 preflight、灾备和 22.6 容量门禁。

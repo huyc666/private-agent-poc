@@ -11,56 +11,28 @@ STATE_DB，使同一会话在任意节点都能恢复同一份模型视野。
 """
 from __future__ import annotations
 
-import sqlite3
 import threading
 import time
 
 from . import db, sessions
+from .repositories import context_summaries as _repo
 
 SUMMARY_VERSION = 1
 
 _lock = threading.Lock()
 
 
-def _ensure_schema(conn: sqlite3.Connection) -> None:
-    if db.is_postgres(conn):
-        return
+def _ensure_schema(conn) -> None:
     sessions._ensure_schema(conn)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS context_summaries (
-            session_id TEXT PRIMARY KEY,
-            summary TEXT NOT NULL,
-            count INTEGER NOT NULL,
-            generation INTEGER NOT NULL DEFAULT 0,
-            version INTEGER NOT NULL DEFAULT 1,
-            updated REAL NOT NULL
-        )""")
+    db.ensure_sqlite_table(conn, "context_summaries")
 
 
 def get(session_id: str) -> dict | None:
     """读取活跃会话的当前版本摘要；无记录/已删除/版本过期返回 None。"""
     with _lock:
-        conn = db.connect("state")
-        try:
+        with db.read("state") as conn:
             _ensure_schema(conn)
-            row = conn.execute(
-                "SELECT c.summary, c.count, c.generation, c.version"
-                " FROM context_summaries AS c"
-                " LEFT JOIN session_meta AS m ON m.session_id = c.session_id"
-                " WHERE c.session_id = ? AND c.version = ?"
-                " AND m.deleted IS NULL"
-                " AND (m.session_id IS NULL OR m.generation = c.generation)",
-                (session_id, SUMMARY_VERSION)).fetchone()
-            if row is None:
-                return None
-            return {
-                "summary": str(row[0]),
-                "count": max(0, int(row[1])),
-                "generation": int(row[2]),
-                "version": int(row[3]),
-            }
-        finally:
-            conn.close()
+            return _repo.get_summary(conn, session_id, SUMMARY_VERSION)
 
 
 def save(session_id: str, summary: str, count: int,
@@ -72,56 +44,23 @@ def save(session_id: str, summary: str, count: int,
     gen = int(generation or 0)
     cut = max(0, int(count))
     with _lock:
-        conn = db.connect("state")
-        try:
+        with db.transaction("state", immediate=True) as conn:
             _ensure_schema(conn)
-            conn.isolation_level = None
-            db.execute(conn, "BEGIN IMMEDIATE")
-            if db.is_postgres(conn):
-                meta = conn.execute(
-                    "SELECT generation, deleted FROM session_meta"
-                    " WHERE session_id = ? FOR UPDATE", (session_id,)).fetchone()
-            else:
-                meta = conn.execute(
-                    "SELECT generation, deleted FROM session_meta"
-                    " WHERE session_id = ?", (session_id,)).fetchone()
+            meta = _repo.lock_session_generation(conn, session_id)
             if meta is None:
                 if gen != 0:
-                    conn.rollback()
                     return False
             elif meta[1] is not None or int(meta[0]) != gen:
-                conn.rollback()
                 return False
-            conn.execute(
-                "INSERT INTO context_summaries"
-                " (session_id, summary, count, generation, version, updated)"
-                " VALUES (?,?,?,?,?,?)"
-                " ON CONFLICT(session_id) DO UPDATE SET"
-                " summary=excluded.summary, count=excluded.count,"
-                " generation=excluded.generation, version=excluded.version,"
-                " updated=excluded.updated"
-                " WHERE context_summaries.generation <= excluded.generation",
-                (session_id, text, cut, gen, SUMMARY_VERSION, time.time()))
-            conn.commit()
+            _repo.upsert_summary(
+                conn, session_id=session_id, summary=text, count=cut,
+                generation=gen, version=SUMMARY_VERSION, updated=time.time())
             return True
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
 
 
 def delete(session_id: str) -> int:
     """物理删除会话摘要，返回删除行数。"""
     with _lock:
-        conn = db.connect("state")
-        try:
+        with db.transaction("state") as conn:
             _ensure_schema(conn)
-            cur = conn.execute(
-                "DELETE FROM context_summaries WHERE session_id = ?",
-                (session_id,))
-            deleted = int(cur.rowcount or 0)
-            conn.commit()
-            return deleted
-        finally:
-            conn.close()
+            return _repo.delete_summary(conn, session_id)

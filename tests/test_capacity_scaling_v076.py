@@ -221,7 +221,7 @@ def test_ac1_deployment_has_connection_budget_formula():
 def test_ac1_deployment_pool_limits_match_code():
     text = (ROOT / "docs/DEPLOYMENT.md").read_text(encoding="utf-8")
     section = text.split("### 步骤 5f", 1)[1].split("### 步骤 6", 1)[0]
-    db_src = (ROOT / "server/db.py").read_text(encoding="utf-8")
+    db_src = (ROOT / "server/db/connection.py").read_text(encoding="utf-8")
     cp_src = (ROOT / "server/agent/checkpointer.py").read_text(
         encoding="utf-8")
     from server import config as _cfg

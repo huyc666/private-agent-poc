@@ -278,3 +278,14 @@ def test_console_kb_index_missing_explains_problem_and_next_step():
     for marker in (".chunk-card.chunk-guide", ".chunk-guide-title", ".chunk-guide-text",
                    ".chunk-guide-act", "#kbIndexHint"):
         assert marker in css, marker
+
+
+def test_chat_notification_close_works_from_es_module():
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    main_js = (ROOT / "web" / "assets" / "chat" / "main.js").read_text(encoding="utf-8")
+    # chat/main.js 以 ES Module 加载：模板里的内联 onclick 解析不到模块作用域函数
+    # （Uncaught ReferenceError: markNotificationRead is not defined），关闭按钮改为事件绑定
+    assert '<script type="module" src="/assets/chat/main.js"></script>' in html
+    assert 'onclick="markNotificationRead' not in main_js
+    assert 'data-notif-read=' in main_js
+    assert "closeBtn.addEventListener('click', () => markNotificationRead(latest.id));" in main_js

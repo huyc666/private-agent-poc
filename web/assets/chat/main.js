@@ -1217,10 +1217,12 @@ async function loadSessionNotifications() {
           ${data.length > 1 ? `<span class="notification-count">（等 ${data.length} 条）</span>` : ''}
         </div>
       </div>
-      <button class="notification-close" onclick="markNotificationRead(${latest.id})" aria-label="关闭通知">
+      <button type="button" class="notification-close" data-notif-read="${esc(String(latest.id))}" aria-label="关闭通知">
         ✕
       </button>
     `;
+    const closeBtn = banner.querySelector('.notification-close');
+    if (closeBtn) closeBtn.addEventListener('click', () => markNotificationRead(latest.id));
     // 插入到对话底部（输入框上方）
     const composer = document.querySelector('#composer');
     if (composer) {
