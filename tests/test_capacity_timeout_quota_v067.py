@@ -16,6 +16,9 @@ import pytest
 from server import agent, approval, approval_worker, config, db, preflight
 from server import sessions, usage
 from server.state import STATE
+from server.agent import streaming as agent_streaming
+from server.agent import runtime as agent_runtime
+from server.agent import compaction as agent_compaction
 
 
 def _limits():
@@ -110,7 +113,7 @@ def test_s1_message_length_rejected_before_any_write(open_client, monkeypatch):
         called = True
         yield {"type": "done"}
 
-    monkeypatch.setattr(agent, "stream_reply", _boom)
+    monkeypatch.setattr(agent_streaming, "stream_reply", _boom)
     r = open_client.post("/api/chat", json={"message": "123456", "user_id": "u1"})
     assert r.status_code == 413
     assert r.headers.get("cache-control") == "no-store"
@@ -123,7 +126,7 @@ def test_s1_message_length_rejected_before_any_write(open_client, monkeypatch):
         assert _state_rows(table) == 0
     assert not called
 
-    monkeypatch.setattr(agent, "stream_reply",
+    monkeypatch.setattr(agent_streaming, "stream_reply",
                         _fake_stream([{"type": "done"}]))
     ok = open_client.post("/api/chat", json={"message": "12345", "user_id": "u1"})
     assert ok.status_code == 200
@@ -132,7 +135,7 @@ def test_s1_message_length_rejected_before_any_write(open_client, monkeypatch):
 
 def test_s2_length_counts_codepoints_not_bytes(open_client, monkeypatch):
     monkeypatch.setattr(config, "CHAT_MAX_MESSAGE_CHARS", 3)
-    monkeypatch.setattr(agent, "stream_reply",
+    monkeypatch.setattr(agent_streaming, "stream_reply",
                         _fake_stream([{"type": "done"}]))
     assert open_client.post(
         "/api/chat", json={"message": "你好😀", "user_id": "u1"}).status_code == 200
@@ -177,12 +180,12 @@ def test_s3_timeout_error_is_fixed_sse(monkeypatch):
 def test_s4_turn_timeout_cancels_underlying_stream_and_records_timeout(monkeypatch):
     monkeypatch.setattr(config, "MOCK_LLM", False)
     monkeypatch.setattr(config, "CHAT_TURN_TIMEOUT", 0.05)
-    monkeypatch.setattr(agent, "maybe_reload_custom_tools", lambda: None)
+    monkeypatch.setattr(agent_runtime, "maybe_reload_custom_tools", lambda: None)
 
     async def _no_compaction(*_a, **_kw):
         return None
 
-    monkeypatch.setattr(agent, "prepare_compaction", _no_compaction)
+    monkeypatch.setattr(agent_compaction, "prepare_compaction", _no_compaction)
     cancelled = asyncio.Event()
 
     class _SlowAgent:
@@ -235,7 +238,7 @@ def test_s5_disconnect_records_cancelled_and_releases_slots(client_factory, monk
             cancelled.set()
             raise
 
-    monkeypatch.setattr(agent, "stream_reply", _blocking)
+    monkeypatch.setattr(agent_streaming, "stream_reply", _blocking)
     with client_factory() as api:
         with api.stream("POST", "/api/chat",
                         json={"message": "hi", "user_id": "u1"}) as resp:
@@ -283,7 +286,7 @@ def test_s7_user_ip_isolation_probe_exempt_and_http_429(client_factory, monkeypa
     monkeypatch.setattr(config, "GLOBAL_COST_QUOTA_24H", 0.0)
     monkeypatch.setattr(config, "CHAT_GLOBAL_CONCURRENCY", 8)
     monkeypatch.setattr(config, "CHAT_USER_CONCURRENCY", 2)
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream([{"type": "done"}]))
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream([{"type": "done"}]))
     with client_factory() as api:
         for _ in range(5):
             assert api.get("/api/liveness").status_code == 200
@@ -353,7 +356,7 @@ def test_s9_http_concurrency_429_and_worker_skips_without_claim(open_client, mon
         called = True
         yield {"type": "done"}
 
-    monkeypatch.setattr(agent, "stream_reply", _boom)
+    monkeypatch.setattr(agent_streaming, "stream_reply", _boom)
     r = open_client.post("/api/chat", json={"message": "hi", "user_id": "u1"})
     assert r.status_code == 429
     assert r.json() == {"error": "concurrency_limit",
@@ -397,12 +400,12 @@ def test_s10_release_renew_ttl_expiry_and_lease_context(monkeypatch):
 
 def test_s10_chat_releases_slots_after_normal_and_error(open_client, monkeypatch):
     limits = _limits()
-    monkeypatch.setattr(agent, "stream_reply",
+    monkeypatch.setattr(agent_streaming, "stream_reply",
                         _fake_stream([{"type": "done"}]))
     r = open_client.post("/api/chat", json={"message": "hi", "user_id": "u1"})
     assert r.status_code == 200
     assert limits.slot_counts() == {}
-    monkeypatch.setattr(agent, "stream_reply",
+    monkeypatch.setattr(agent_streaming, "stream_reply",
                         _fake_stream(raises=RuntimeError("boom secret")))
     r2 = open_client.post("/api/chat", json={"message": "hi", "user_id": "u1"})
     assert r2.status_code == 200
@@ -425,7 +428,7 @@ def test_s11_rolling_24h_cost_and_quota_entry(open_client, monkeypatch):
     with pytest.raises(limits.QuotaExceeded):
         limits.check_quota("u1", now=now)
     limits.check_quota("u2", now=now)
-    monkeypatch.setattr(agent, "stream_reply",
+    monkeypatch.setattr(agent_streaming, "stream_reply",
                         _fake_stream([{"type": "done"}]))
     r = open_client.post("/api/chat", json={"message": "hi", "user_id": "u1"})
     assert r.status_code == 429
@@ -451,12 +454,12 @@ def test_s11_global_quota_and_inflight_quota_sse(open_client, monkeypatch):
             raise limits.QuotaExceeded("quota")
             yield {}
 
-    monkeypatch.setattr(agent, "maybe_reload_custom_tools", lambda: None)
+    monkeypatch.setattr(agent_runtime, "maybe_reload_custom_tools", lambda: None)
 
     async def _no_compaction(*_a, **_kw):
         return None
 
-    monkeypatch.setattr(agent, "prepare_compaction", _no_compaction)
+    monkeypatch.setattr(agent_compaction, "prepare_compaction", _no_compaction)
     STATE.agent = _QuotaAgent()
     out = asyncio.run(_collect(agent.stream_reply(
         [{"role": "user", "content": "hi"}], user_id="new-user", run_id="r-q")))
@@ -485,7 +488,7 @@ def test_s12_enabled_quota_db_down_fails_closed(open_client, monkeypatch):
     limits = _limits()
     with pytest.raises(db.DatabaseUnavailable):
         limits.check_quota("u1")
-    monkeypatch.setattr(agent, "stream_reply",
+    monkeypatch.setattr(agent_streaming, "stream_reply",
                         _fake_stream([{"type": "done"}]))
     r = open_client.post("/api/chat", json={"message": "hi", "user_id": "u1"})
     assert r.status_code == 503

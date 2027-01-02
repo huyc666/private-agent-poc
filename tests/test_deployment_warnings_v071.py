@@ -11,6 +11,7 @@ from pathlib import Path
 
 from server import agent, config, db, instance
 from server import main as server_main
+from server.agent import runtime as agent_runtime
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -107,7 +108,7 @@ def test_ac2_plain_ldap_in_production_warns(
     async def _no_build():
         return None
 
-    monkeypatch.setattr(agent, "build_agent", _no_build)
+    monkeypatch.setattr(agent_runtime, "build_agent", _no_build)
     monkeypatch.setattr(config, "MOCK_LLM", False)
     _enable_ldap(monkeypatch, "ldap://127.0.0.1:389")
     with caplog.at_level(logging.WARNING, logger="server.main"):

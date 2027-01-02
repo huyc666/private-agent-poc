@@ -90,10 +90,11 @@ async def session_list(request: Request, limit: int = 50, offset: int = 0,
         offset=max(offset, 0))}
 
 
-def _claim_conflict(identity: dict) -> JSONResponse:
-    """认领冲突响应：非 admin 隐藏存在性，admin 明确 409。"""
+def _claim_conflict(identity: dict, owner: str = "") -> JSONResponse:
+    """认领冲突响应：非 admin 隐藏存在性，admin 明确 409 并附现属主。"""
     if identity["role"] == "admin":
-        return JSONResponse({"error": "会话已被认领"}, status_code=409)
+        return JSONResponse({"error": "会话已被认领", "owner": owner},
+                            status_code=409)
     return JSONResponse({"error": "not found"}, status_code=404)
 
 
@@ -127,7 +128,7 @@ async def session_claim(request: Request, session_id: str,
     claimed_now = False
     if owner != "anonymous":
         if owner != target:
-            return _claim_conflict(ident)
+            return _claim_conflict(ident, owner)
     else:
         result = await asyncio.to_thread(
             sessions.claim_session, session_id, target)
@@ -138,7 +139,8 @@ async def session_claim(request: Request, session_id: str,
             if latest is not None and latest["deleted"] is not None:
                 return JSONResponse({"error": "not found"}, status_code=404)
             if latest is None or latest["owner_id"] != target:
-                return _claim_conflict(ident)
+                return _claim_conflict(
+                    ident, latest["owner_id"] if latest is not None else "")
         else:
             return JSONResponse({"error": "not found"}, status_code=404)
 

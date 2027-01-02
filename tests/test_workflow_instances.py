@@ -16,6 +16,9 @@ from langchain_core.messages import AIMessage
 from langchain_core.tools import StructuredTool
 
 from server import config, orchestration as orch, sessions, state, usage
+from server.orchestration import tools as orchestration_tools
+from server.orchestration import constants as orchestration_constants
+from server.orchestration import instances as orchestration_instances
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _INSTANCE_ID_RE = re.compile(r"wfi-[0-9a-f]{12}")
@@ -81,7 +84,7 @@ def _enable_core_utils(monkeypatch):
         func=lambda: "2026-11-05 10:00", name="get_current_time",
         description="获取当前时间")
     monkeypatch.setattr(state.STATE, "pack_tools", {"get_current_time": tool})
-    monkeypatch.setattr(orch, "_pack_tool_meta", lambda: {
+    monkeypatch.setattr(orchestration_tools, "_pack_tool_meta", lambda: {
         "get_current_time": {"name": "core-utils", "allowed_roles": [],
                              "allowed_departments": []}})
 
@@ -310,7 +313,7 @@ def test_ac7_budget_exceeded_marks_failed_with_step(monkeypatch):
         "steps": [{"id": "burn", "role": "r", "mode": "single"}],
     }
     orch.save_definition(definition, scope=None)
-    monkeypatch.setattr(orch, "MAX_MODEL_CALLS", 1)
+    monkeypatch.setattr(orchestration_constants, "MAX_MODEL_CALLS", 1)
 
     async def factory(agent, payload, config):
         await agent.llm.ainvoke(payload["messages"])
@@ -347,7 +350,7 @@ def test_ac7_instance_write_failure_does_not_block(monkeypatch):
     def bad_connect():
         raise sqlite3.OperationalError("disk full")
 
-    monkeypatch.setattr(orch, "_wf_connect", bad_connect)
+    monkeypatch.setattr(orchestration_instances, "_wf_connect", bad_connect)
     usage.current_identity.set(_identity())
     usage.current_user.set("alice")
     out = asyncio.run(orch.run_orchestration("dbfail-demo", "任务"))

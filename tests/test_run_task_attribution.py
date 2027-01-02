@@ -7,6 +7,9 @@ import uuid
 import pytest
 
 from server import config, db, orchestration as orch, state, usage
+from server.orchestration import definitions as orchestration_definitions
+from server.orchestration import execution as orchestration_execution
+from server.orchestration import instances as orchestration_instances
 
 
 PG_URL = os.environ.get(
@@ -100,9 +103,9 @@ def _old_usage_db():
 
 
 def _install_definition(monkeypatch, *, template="处理 {{topic}}"):
-    monkeypatch.setattr(orch, "resolve_definition",
+    monkeypatch.setattr(orchestration_definitions, "resolve_definition",
                         lambda name, identity: {"status": "ok", "path": "x"})
-    monkeypatch.setattr(orch, "load_definition",
+    monkeypatch.setattr(orchestration_definitions, "load_definition",
                         lambda path: {"status": "ok",
                                       "definition": {
                                           "name": "demo", "version": "1",
@@ -151,7 +154,7 @@ def test_ac3_manual_orchestration_sets_task_id_for_all_calls(monkeypatch):
             usage.record("m", {"total_tokens": 3})
         return _result()
 
-    monkeypatch.setattr(orch, "execute", fake_execute)
+    monkeypatch.setattr(orchestration_execution, "execute", fake_execute)
     usage.current_identity.set(_identity())
     token = usage.current_task.set("outside")
     try:
@@ -168,7 +171,7 @@ def test_ac3_manual_orchestration_sets_task_id_for_all_calls(monkeypatch):
 
 def test_ac4_triggered_orchestration_sets_task_id(monkeypatch):
     _install_definition(monkeypatch)
-    monkeypatch.setattr(orch, "render_task_template",
+    monkeypatch.setattr(orchestration_definitions, "render_task_template",
                         lambda template, values: "自动做事")
     captured = []
 
@@ -177,7 +180,7 @@ def test_ac4_triggered_orchestration_sets_task_id(monkeypatch):
         usage.record("m", {"total_tokens": 4})
         return _result()
 
-    monkeypatch.setattr(orch, "execute", fake_execute)
+    monkeypatch.setattr(orchestration_execution, "execute", fake_execute)
     token = usage.current_task.set("outside")
     try:
         asyncio.run(orch.run_triggered(
@@ -193,14 +196,14 @@ def test_ac4_triggered_orchestration_sets_task_id(monkeypatch):
 
 def test_ac4_failed_execution_preserves_task_id(monkeypatch):
     _install_definition(monkeypatch)
-    monkeypatch.setattr(orch, "render_task_template",
+    monkeypatch.setattr(orchestration_definitions, "render_task_template",
                         lambda template, values: "自动做事")
 
     async def fake_execute(*args, **kwargs):
         usage.record("m", {"total_tokens": 4}, status="error")
         return _result(ok=False)
 
-    monkeypatch.setattr(orch, "execute", fake_execute)
+    monkeypatch.setattr(orchestration_execution, "execute", fake_execute)
     asyncio.run(orch.run_triggered(
         "demo", {}, _identity(), trigger_source="scheduled"))
     instance_id = _workflow_rows()[0]["instance_id"]
@@ -214,7 +217,7 @@ def test_ac3_execution_exception_restores_task_context(monkeypatch):
     async def fake_execute(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(orch, "execute", fake_execute)
+    monkeypatch.setattr(orchestration_execution, "execute", fake_execute)
     usage.current_identity.set(_identity())
     token = usage.current_task.set("outside")
     try:
@@ -260,7 +263,7 @@ def test_ac6_empty_task_id_and_acl_filters_unchanged(monkeypatch):
 
 def test_ac7_instance_persistence_failure_does_not_block_or_misattribute(monkeypatch):
     _install_definition(monkeypatch)
-    monkeypatch.setattr(orch, "create_instance_row",
+    monkeypatch.setattr(orchestration_instances, "create_instance_row",
                         lambda *args, **kwargs: None)
     captured = []
 
@@ -269,7 +272,7 @@ def test_ac7_instance_persistence_failure_does_not_block_or_misattribute(monkeyp
         usage.record("m", {"total_tokens": 1})
         return _result()
 
-    monkeypatch.setattr(orch, "execute", fake_execute)
+    monkeypatch.setattr(orchestration_execution, "execute", fake_execute)
     usage.current_identity.set(_identity())
     token = usage.current_task.set("outside")
     try:

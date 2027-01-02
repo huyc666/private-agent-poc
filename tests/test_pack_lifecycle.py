@@ -11,6 +11,9 @@ from pathlib import Path
 import pytest
 
 from server import agent, approval, audit, auth, pack_market, packs
+from server.agent import runtime as agent_runtime
+from server.packs import scaffold as packs_scaffold
+from server.packs import registry as packs_registry
 
 
 def _create(session_id="", tool="delete_workspace_file", owner="alice"):
@@ -158,7 +161,7 @@ def test_install_endpoint_success_reloads_and_audits(admin_client, monkeypatch):
 
     reloaded = []
     monkeypatch.setattr(pack_market, "execute_install_sync", _fake_install)
-    monkeypatch.setattr(agent, "maybe_reload_custom_tools",
+    monkeypatch.setattr(agent_runtime, "maybe_reload_custom_tools",
                         lambda: reloaded.append(1))
     r = admin_client.post("/api/admin/pack-market/install",
                           json={"name": "kb-demo", "version": "1.0.0"})
@@ -172,7 +175,7 @@ def test_install_endpoint_success_reloads_and_audits(admin_client, monkeypatch):
 # ----------------------------------------------------------------- sign 端点
 
 def test_sign_endpoint_failure_returns_400(admin_client, monkeypatch):
-    monkeypatch.setattr(packs, "sign_pack",
+    monkeypatch.setattr(packs_scaffold, "sign_pack",
                         lambda name: "签名失败：PACK_SIGNING_KEY 不可用")
     r = admin_client.post("/api/admin/packs/demo/sign")
     assert r.status_code == 400
@@ -180,13 +183,13 @@ def test_sign_endpoint_failure_returns_400(admin_client, monkeypatch):
 
 
 def test_sign_endpoint_missing_pack_returns_404(admin_client, monkeypatch):
-    monkeypatch.setattr(packs, "sign_pack",
+    monkeypatch.setattr(packs_scaffold, "sign_pack",
                         lambda name: f"领域包「{name}」不存在或缺少 pack.yaml")
     assert admin_client.post("/api/admin/packs/ghost/sign").status_code == 404
 
 
 def test_sign_endpoint_success_audits(admin_client, monkeypatch):
-    monkeypatch.setattr(packs, "sign_pack",
+    monkeypatch.setattr(packs_scaffold, "sign_pack",
                         lambda name: f"领域包「{name}」已签名：abcdef…")
     r = admin_client.post("/api/admin/packs/demo/sign")
     assert r.status_code == 200 and r.json()["ok"] is True
@@ -197,10 +200,10 @@ def test_sign_endpoint_success_audits(admin_client, monkeypatch):
 # --------------------------------------------------------------- delete 端点
 
 def test_delete_endpoint_refuses_platform_pack(admin_client, monkeypatch):
-    monkeypatch.setattr(packs, "list_packs",
+    monkeypatch.setattr(packs_registry, "list_packs",
                         lambda: [{"name": "core-knowledge", "platform": True}])
     called = []
-    monkeypatch.setattr(packs, "delete_pack",
+    monkeypatch.setattr(packs_scaffold, "delete_pack",
                         lambda name: called.append(name) or "领域包「x」已删除")
     r = admin_client.post("/api/admin/packs/core-knowledge/delete")
     assert r.status_code == 400
@@ -209,24 +212,24 @@ def test_delete_endpoint_refuses_platform_pack(admin_client, monkeypatch):
 
 
 def test_delete_endpoint_missing_pack_returns_404(admin_client, monkeypatch):
-    monkeypatch.setattr(packs, "list_packs", lambda: [])
-    monkeypatch.setattr(packs, "delete_pack",
+    monkeypatch.setattr(packs_registry, "list_packs", lambda: [])
+    monkeypatch.setattr(packs_scaffold, "delete_pack",
                         lambda name: f"领域包「{name}」不存在")
     assert admin_client.post("/api/admin/packs/ghost/delete").status_code == 404
 
 
 def test_delete_endpoint_failure_returns_400(admin_client, monkeypatch):
-    monkeypatch.setattr(packs, "list_packs", lambda: [])
-    monkeypatch.setattr(packs, "delete_pack", lambda name: "删除失败：非法包名")
+    monkeypatch.setattr(packs_registry, "list_packs", lambda: [])
+    monkeypatch.setattr(packs_scaffold, "delete_pack", lambda name: "删除失败：非法包名")
     assert admin_client.post("/api/admin/packs/Bad/delete").status_code == 400
 
 
 def test_delete_endpoint_success_reloads_and_audits(admin_client, monkeypatch):
-    monkeypatch.setattr(packs, "list_packs", lambda: [])
-    monkeypatch.setattr(packs, "delete_pack",
+    monkeypatch.setattr(packs_registry, "list_packs", lambda: [])
+    monkeypatch.setattr(packs_scaffold, "delete_pack",
                         lambda name: f"领域包「{name}」已删除：packs/{name}")
     reloaded = []
-    monkeypatch.setattr(agent, "maybe_reload_custom_tools",
+    monkeypatch.setattr(agent_runtime, "maybe_reload_custom_tools",
                         lambda: reloaded.append(1))
     r = admin_client.post("/api/admin/packs/demo/delete")
     assert r.status_code == 200 and r.json()["ok"] is True

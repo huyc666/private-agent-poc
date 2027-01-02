@@ -7,6 +7,10 @@ import time
 import pytest
 
 from server import config, pack_draft, packs, usage
+from server.pack_draft import gates as pack_draft_gates
+from server.auth import identity as auth_identity
+from server.pack_draft import editing as pack_draft_editing
+from server.pack_draft import console as pack_draft_console
 
 DOC = "预警阈值：余额覆盖率低于 120% 触发预警。复核比例由人工确定。"
 
@@ -515,7 +519,7 @@ def test_g4_failure_retries_once(drafts_dir, monkeypatch):
 
     monkeypatch.setattr(STATE, "llm", _CountingLLM(_gen_payload()))
     monkeypatch.setattr(pack_draft.custom_tools, "_sandbox_up", lambda: False)
-    monkeypatch.setattr(pack_draft, "run_gates", fake_gates)
+    monkeypatch.setattr(pack_draft_gates, "run_gates", fake_gates)
     msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
     assert "已生成包草稿" in msg, msg
     assert calls["llm"] == 2 and calls["gate"] == 2
@@ -535,7 +539,7 @@ def test_g4_failure_twice_still_saved(drafts_dir, monkeypatch):
 
     monkeypatch.setattr(STATE, "llm", _FakeLLM(_gen_payload()))
     monkeypatch.setattr(pack_draft.custom_tools, "_sandbox_up", lambda: False)
-    monkeypatch.setattr(pack_draft, "run_gates", fake_gates)
+    monkeypatch.setattr(pack_draft_gates, "run_gates", fake_gates)
     msg = asyncio.run(pack_draft.draft_pack_from_doc(doc_text=DOC))
     assert "已生成包草稿" in msg, msg
     draft_id = msg.split("draft_id: ")[1].split("）")[0]
@@ -586,7 +590,7 @@ def test_console_detail_and_list(drafts_dir, monkeypatch):
     draft_id = _make_draft(monkeypatch)
     owner = usage.Identity(username="alice", role="user", department="it",
                            auth_source="bearer")
-    monkeypatch.setattr(pack_draft.auth, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
     d = pack_draft.draft_detail(draft_id, owner)
     assert d["status"] == 200
     assert d["draft"]["can_discard"] is True
@@ -606,7 +610,7 @@ def test_console_detail_and_list(drafts_dir, monkeypatch):
 
 def test_console_confirm_third_party(drafts_dir, monkeypatch):
     draft_id = _make_draft(monkeypatch)
-    monkeypatch.setattr(pack_draft.auth, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
     approver = usage.Identity(username="carol", role="approver",
                               department="", auth_source="bearer")
     r = pack_draft.confirm_pack_draft_console(
@@ -623,7 +627,7 @@ def test_console_confirm_third_party(drafts_dir, monkeypatch):
 
 def test_console_confirm_no_self_approval(drafts_dir, monkeypatch):
     draft_id = _make_draft(monkeypatch)
-    monkeypatch.setattr(pack_draft.auth, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
     alice_admin = usage.Identity(username="alice", role="admin",
                                  department="it", auth_source="bearer")
     r = pack_draft.confirm_pack_draft_console(draft_id, alice_admin)
@@ -712,7 +716,7 @@ def test_console_confirm_gate_failure_409(drafts_dir, monkeypatch):
     draft = pack_draft._load_draft(draft_id)
     draft["gates"]["G3"] = {"status": "fail", "issues": ["SyntaxError: bad"]}
     pack_draft._save_draft(draft)
-    monkeypatch.setattr(pack_draft.auth, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
     approver = usage.Identity(username="carol", role="approver",
                               department="", auth_source="bearer")
     r = pack_draft.confirm_pack_draft_console(draft_id, approver)
@@ -1324,7 +1328,7 @@ def test_confirm_pack_draft_passes_natural_language_summary(
 
 def test_console_edit_detail_and_update_fields(drafts_dir, monkeypatch):
     draft_id = _make_draft(monkeypatch)
-    monkeypatch.setattr(pack_draft.auth, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
     owner = usage.Identity(username="alice", role="user", department="it",
                            auth_source="bearer")
     d = pack_draft.draft_detail(draft_id, owner)
@@ -1377,7 +1381,7 @@ def test_fields_route_maps_edit_failure(monkeypatch):
     from types import SimpleNamespace
     from server.routes import pack_drafts as routes
     monkeypatch.setattr(
-        routes.pack_draft, "edit_pack_draft_fields",
+        pack_draft_editing, "edit_pack_draft_fields",
         lambda draft_id, edits: "编辑失败：数组下标越界")
 
     async def _json():
@@ -1399,9 +1403,9 @@ def test_console_confirm_route_reloads_graph(monkeypatch):
     from server.routes import pack_drafts as routes
     from server import tools_admin
     calls = []
-    monkeypatch.setattr(routes.auth, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
     monkeypatch.setattr(
-        routes.pack_draft, "confirm_pack_draft_console",
+        pack_draft_console, "confirm_pack_draft_console",
         lambda draft_id, ident, ack, reason: {"status": 200, "message": "ok"})
     monkeypatch.setattr(
         tools_admin, "_reload_graph", lambda: calls.append("reload"))

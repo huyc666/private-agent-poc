@@ -10,6 +10,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from server import config, multi_agent, orchestration as orch, usage
+from server.orchestration import constants as orchestration_constants
 
 
 def _identity(username="alice", role="user", department="finance"):
@@ -226,7 +227,7 @@ def test_fail_fast_stops_later_steps_and_marks_incomplete(monkeypatch):
 
 
 def test_total_model_call_budget_fails_closed(monkeypatch):
-    monkeypatch.setattr(orch, "MAX_MODEL_CALLS", 2)
+    monkeypatch.setattr(orchestration_constants, "MAX_MODEL_CALLS", 2)
 
     async def factory(agent, payload, config):
         await agent.llm.ainvoke(payload["messages"])
@@ -245,7 +246,7 @@ def test_total_model_call_budget_fails_closed(monkeypatch):
 
 def test_budget_counts_each_model_call_not_step(monkeypatch):
     """AC12：预算按真实模型调用计数，ReAct 每轮工具调用后的模型调用都要计入。"""
-    monkeypatch.setattr(orch, "MAX_MODEL_CALLS", 2)
+    monkeypatch.setattr(orchestration_constants, "MAX_MODEL_CALLS", 2)
 
     async def factory(agent, payload, config):
         for _ in range(3):

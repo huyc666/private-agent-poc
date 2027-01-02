@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from server import config, custom_tools, packs, packsign, skills
+from server.packs import store as packs_store
 
 CORE = packs.CORE_VERSION
 
@@ -1027,7 +1028,7 @@ def test_s4_scan_pack_exception_sanitized(packs_dir, monkeypatch):
 
     def _boom(pack_dir):
         raise OSError("MARKER_LINK_LOOP C:\\secret\\packs")
-    monkeypatch.setattr(packs, "_parse_pack", _boom)
+    monkeypatch.setattr(packs_store, "_parse_pack", _boom)
     packs.invalidate_scan_cache()
     p = packs.scan_packs()[0]
     assert p["status"] == "error"

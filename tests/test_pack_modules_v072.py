@@ -116,12 +116,12 @@ def test_ac3_facade_exports_real_functions_and_owners():
         "draft_detail": "console",
     }),
 ])
-def test_ac4_monkeypatch_on_facade_reaches_owner(monkeypatch, package, seams):
+def test_ac4_owner_monkeypatch_visible_through_facade(monkeypatch, package, seams):
     facade = importlib.import_module(f"server.{package}")
     for name, owner in seams.items():
         marker = object()
-        monkeypatch.setattr(facade, name, marker)
         mod = importlib.import_module(f"server.{package}.{owner}")
+        monkeypatch.setattr(mod, name, marker)
         assert getattr(mod, name) is marker, name
         assert getattr(facade, name) is marker, name
 
@@ -173,7 +173,7 @@ def test_ac7_scan_pack_uses_module_local_parse(tmp_path, monkeypatch):
     def boom(_sub):
         raise OSError("MARKER_LINK_LOOP")
 
-    monkeypatch.setattr(packs, "_parse_pack", boom)
+    monkeypatch.setattr(packs_store, "_parse_pack", boom)
     packs.invalidate_scan_cache()
     rows = packs.scan_packs()
     assert rows, "扫描结果为空，无法验证异常隔离"

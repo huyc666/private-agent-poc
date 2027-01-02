@@ -12,6 +12,9 @@ from pathlib import Path
 import pytest
 
 from server import config
+from server.schedulers import runtime as schedulers_runtime
+from server.schedulers import claims as schedulers_claims
+from server.schedulers import executor as schedulers_executor
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,7 +34,7 @@ def _reset_gate():
         runtime._GATE_LOOP = None
         runtime._GATE_LIMIT = None
         schedulers._TASKS.clear()
-        schedulers._LOOP_TASK = None
+        schedulers_runtime._LOOP_TASK = None
     except ImportError:
         pass
 
@@ -78,7 +81,7 @@ def test_ac2_gate_caps_concurrent_jobs(monkeypatch):
         finally:
             state["inflight"] -= 1
 
-    monkeypatch.setattr(S, "execute_job", fake_execute)
+    monkeypatch.setattr(schedulers_executor, "execute_job", fake_execute)
 
     async def main():
         tasks = [S._dispatch({"schedule_id": f"wfs-{i}"}) for i in range(5)]
@@ -103,7 +106,7 @@ def test_ac2_gate_serializes_when_limit_is_one(monkeypatch):
         await asyncio.sleep(0.01)
         order.append(("end", job["schedule_id"]))
 
-    monkeypatch.setattr(S, "execute_job", fake_execute)
+    monkeypatch.setattr(schedulers_executor, "execute_job", fake_execute)
 
     async def main():
         await asyncio.gather(*[S._dispatch({"schedule_id": str(i)})
@@ -122,7 +125,7 @@ def test_ac2_stop_loop_cancels_queued_jobs(monkeypatch):
         started.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(S, "execute_job", slow)
+    monkeypatch.setattr(schedulers_executor, "execute_job", slow)
 
     async def main():
         S.start_loop()
@@ -162,14 +165,14 @@ def test_ac2_queued_job_marked_cancelled_on_shutdown(monkeypatch):
     monkeypatch.setattr(config, "SCHEDULER_MAX_CONCURRENT", 1)
     started = asyncio.Event()
     finished = []
-    monkeypatch.setattr(S, "_finish_attempt",
+    monkeypatch.setattr(schedulers_claims, "_finish_attempt",
                         lambda *a, **kw: finished.append((a, kw)))
 
     async def slow(job):
         started.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(S, "execute_job", slow)
+    monkeypatch.setattr(schedulers_executor, "execute_job", slow)
 
     async def main():
         S.start_loop()
@@ -194,7 +197,7 @@ def test_ac2_gate_defaults_without_env(monkeypatch):
     async def fake_execute(job):
         seen.append(job)
 
-    monkeypatch.setattr(S, "execute_job", fake_execute)
+    monkeypatch.setattr(schedulers_executor, "execute_job", fake_execute)
 
     async def main():
         await S._dispatch({"schedule_id": "wfs-1"})

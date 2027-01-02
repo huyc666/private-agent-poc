@@ -10,6 +10,7 @@ session_id 写消息并接续其 LangGraph thread_id 模型上下文（跨用户
 import pytest
 
 from server import auth, config, sessions
+from server.agent import state as agent_state
 
 
 @pytest.fixture
@@ -185,7 +186,7 @@ def test_ac1_chat_race_window_second_check_rejects(api, monkeypatch):
             sessions.append("s-race", "alice", "user", "并发首轮")
         return real_lock(sid)
 
-    monkeypatch.setattr(agent, "session_lock", _lock_with_injected_owner)
+    monkeypatch.setattr(agent_state, "session_lock", _lock_with_injected_owner)
     r = api.post("/api/chat", headers=_hdr(tok_b),
                  json={"session_id": "s-race", "message": "劫持"})
     assert r.status_code == 200                    # SSE 已开流
@@ -207,7 +208,7 @@ def test_ac1_chat_race_window_admin_global_view_allowed(api, monkeypatch):
             sessions.append("s-race-ad", "alice", "user", "首轮")
         return real_lock(sid)
 
-    monkeypatch.setattr(agent, "session_lock", _lock_with_injected_owner)
+    monkeypatch.setattr(agent_state, "session_lock", _lock_with_injected_owner)
     r = api.post("/api/chat", headers=_hdr(tok_ad),
                  json={"session_id": "s-race-ad", "message": "管理员接入"})
     assert r.status_code == 200

@@ -19,6 +19,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from server.packs import store as packs_store
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -509,7 +510,7 @@ def test_ac10_pack_yaml_knowledge_bases(tmp_path, monkeypatch):
         f"core_version: '>={packs.CORE_VERSION}'\n"
         "knowledge_bases: [hr, legal]\nallowed_roles: [approver]\n",
         encoding="utf-8")
-    monkeypatch.setattr(packs, "_packs_dir", lambda: tmp_path)
+    monkeypatch.setattr(packs_store, "_packs_dir", lambda: tmp_path)
     info = packs._parse_pack(pk)
     assert info.get("knowledge_bases") == ["hr", "legal"], info.get("error")
     listed = [p for p in packs.list_packs() if p["name"] == "p1"][0]

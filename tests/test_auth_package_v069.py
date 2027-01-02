@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 
 import pytest
+from server.auth import schema as auth_schema
+from server.auth import users as auth_users
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,12 +103,14 @@ def test_ac3_facade_exports_and_monkeypatch_propagates(monkeypatch):
     }
     for name, owner in seams.items():
         marker = object()
-        monkeypatch.setattr(auth, name, marker)
+        monkeypatch.setattr(owner, name, marker)
         assert getattr(owner, name) is marker, name
+        assert getattr(auth, name) is marker, name
 
 
 def test_ac4_reload_refreshes_proxy_allowlist(monkeypatch):
     from server import auth, config
+    from server.auth import identity
 
     original = list(auth._allowed_proxy_nets)
     try:
@@ -115,7 +119,7 @@ def test_ac4_reload_refreshes_proxy_allowlist(monkeypatch):
         assert len(auth._allowed_proxy_nets) == 1
         assert auth.proxy_ip_allowed("10.1.2.3") is True
     finally:
-        auth._allowed_proxy_nets = original
+        identity._allowed_proxy_nets = original
 
 
 def test_ac5_connect_and_pbkdf2_run_outside_locks(make_user, monkeypatch):
@@ -141,8 +145,8 @@ def test_ac5_connect_and_pbkdf2_run_outside_locks(make_user, monkeypatch):
         ))
         return real_verify(password, stored)
 
-    monkeypatch.setattr(auth, "_connect", checking_connect)
-    monkeypatch.setattr(auth, "_verify_password", checking_verify)
+    monkeypatch.setattr(auth_schema, "_connect", checking_connect)
+    monkeypatch.setattr(auth_users, "_verify_password", checking_verify)
     assert auth.login("alice", "password123") is not None
 
     assert any(kind == "connect" for kind, *_ in observed)
@@ -183,7 +187,7 @@ def test_ac6_concurrent_logins_do_not_serialize_pbkdf2(make_user, monkeypatch):
         barrier.wait()
         return real_verify(password, stored)
 
-    monkeypatch.setattr(auth, "_verify_password", synced_verify)
+    monkeypatch.setattr(auth_users, "_verify_password", synced_verify)
     results = _run_threads([
         ("alice", lambda: auth.login("alice", "password123")),
         ("bob", lambda: auth.login("bob", "password123")),
@@ -206,14 +210,14 @@ def test_ac7_concurrent_failures_keep_lockout(make_user, monkeypatch):
         barrier.wait()
         return real_verify(password, stored)
 
-    monkeypatch.setattr(auth, "_verify_password", synced_verify)
+    monkeypatch.setattr(auth_users, "_verify_password", synced_verify)
     results = _run_threads([
         (f"t{i}", lambda: auth.login("alice", "wrong-password"))
         for i in range(count)
     ])
     assert all(result is None for result in results.values())
 
-    monkeypatch.setattr(auth, "_verify_password", real_verify)
+    monkeypatch.setattr(auth_users, "_verify_password", real_verify)
     assert auth.login("alice", "password123") is None
     import sqlite3
     from server import config

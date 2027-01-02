@@ -6,6 +6,7 @@ import time
 import pytest
 
 from server import auth, config
+from server.auth import identity as auth_identity
 
 
 # ---------------------------------------------------------------- 用户管理
@@ -237,12 +238,12 @@ def test_current_role_resolves_from_user_table(make_user):
 # ---------------------------------------------------------------- SSO 身份头
 
 def test_proxy_ip_allowed_requires_whitelist(monkeypatch):
-    monkeypatch.setattr(auth, "_allowed_proxy_nets", [])
+    monkeypatch.setattr(auth_identity, "_allowed_proxy_nets", [])
     assert auth.proxy_ip_allowed("10.0.0.1") is False   # fail-closed 默认
 
 
 def test_proxy_ip_allowed_matches_cidr(monkeypatch):
-    monkeypatch.setattr(auth, "_allowed_proxy_nets",
+    monkeypatch.setattr(auth_identity, "_allowed_proxy_nets",
                         [ipaddress.ip_network("10.0.0.0/8")])
     assert auth.proxy_ip_allowed("10.1.2.3") is True
     assert auth.proxy_ip_allowed("192.168.1.1") is False

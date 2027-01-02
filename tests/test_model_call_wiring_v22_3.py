@@ -15,6 +15,8 @@ from langchain_openai import ChatOpenAI
 from server import config, limits, memories, model_admission
 from server.agent import runtime as agent_runtime
 from server.state import STATE
+from server.agent import streaming as agent_streaming
+from server.agent import state as agent_state
 
 
 @pytest.fixture(autouse=True)
@@ -262,7 +264,7 @@ def test_ac4_timeout_and_unavailable_error_mapping(monkeypatch):
             return self
         async def __aexit__(self, *a):
             return False
-    monkeypatch.setattr(inbound_chat.agent, "session_lock",
+    monkeypatch.setattr(agent_state, "session_lock",
                         lambda sid: _NullAsyncLock())
     monkeypatch.setattr(inbound_chat.sessions, "register_session", lambda *a: "ok")
     monkeypatch.setattr(inbound_chat.sessions, "fence_value", lambda s: 1)
@@ -273,7 +275,7 @@ def test_ac4_timeout_and_unavailable_error_mapping(monkeypatch):
                                 ("model_admission_unavailable", 503)):
         async def fake_stream(*a, _code=code, **kw):
             yield {"type": "error", "code": _code, "content": "模型繁忙或不可用"}
-        monkeypatch.setattr(inbound_chat.agent, "stream_reply", fake_stream)
+        monkeypatch.setattr(agent_streaming, "stream_reply", fake_stream)
         res = asyncio.run(inbound_chat.deliver_inbound("conn1", "你好"))
         assert res["status"] == "error"
         assert res.get("code") == code

@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from server import agent, config, custom_tools, packs, tools_admin
 from server.state import STATE
+from server.packs import loader as packs_loader
 
 
 @pytest.fixture(autouse=True)
@@ -145,7 +146,7 @@ def test_rebuild_graph_tool_dedup(monkeypatch, caplog):
     monkeypatch.setattr(tools_admin, "builtin_langchain_tools", lambda: [])
     monkeypatch.setattr(custom_tools, "load_langchain_tools",
                         lambda: [_FakeTool("clash")])
-    monkeypatch.setattr(packs, "load_pack_tools",
+    monkeypatch.setattr(packs_loader, "load_pack_tools",
                         lambda: [_FakeTool("clash"), _FakeTool("pack_only")])
     STATE.mcp_tool_list = [_FakeTool("clash")]               # MCP 先于自定义
     agent._rebuild_graph()
@@ -162,7 +163,7 @@ def test_rebuild_graph_registers_state(monkeypatch):
     monkeypatch.setattr(tools_admin, "builtin_langchain_tools",
                         lambda: [_FakeTool("builtin_tool")])
     monkeypatch.setattr(custom_tools, "load_langchain_tools", lambda: [])
-    monkeypatch.setattr(packs, "load_pack_tools", lambda: [])
+    monkeypatch.setattr(packs_loader, "load_pack_tools", lambda: [])
     STATE.mcp_tool_list = []
     agent._rebuild_graph()
     assert "builtin_tool" in STATE.tool_names

@@ -16,6 +16,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from server import agent, approval, auth, config, sessions, usage
 from server.state import STATE
+from server.agent import streaming as agent_streaming
 
 
 @pytest.fixture(autouse=True)
@@ -92,7 +93,7 @@ def test_ac1_delete_mid_stream_discards_assistant(client_factory, monkeypatch):
         yield {"type": "token", "content": "后续残段"}
         yield {"type": "done", "usage": {}}
 
-    monkeypatch.setattr(agent, "stream_reply", fake_stream)
+    monkeypatch.setattr(agent_streaming, "stream_reply", fake_stream)
     with client_factory() as api:
         r = api.post("/api/chat", headers=_hdr(key),
                      json={"session_id": sid, "message": "机密"})

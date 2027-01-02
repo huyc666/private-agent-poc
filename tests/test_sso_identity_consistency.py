@@ -24,6 +24,9 @@ import yaml
 
 from server import agent, auth, config, packs, usage
 from server.state import STATE
+from server.auth import identity as auth_identity
+from server.agent import streaming as agent_streaming
+from server.auth import users as auth_users
 
 
 @pytest.fixture(autouse=True)
@@ -295,7 +298,7 @@ def test_ac5_credential_precedence(api, monkeypatch):
     monkeypatch.setattr(config, "AUTH_IDENTITY_DEPARTMENT_HEADER", "X-Dept")
 
     # ①SSO 头（受信）+ Cookie(ub) → 整体取 SSO 的 ua/finance
-    monkeypatch.setattr(auth, "proxy_ip_allowed", lambda host: True)
+    monkeypatch.setattr(auth_identity, "proxy_ip_allowed", lambda host: True)
     _login_cookie(api, "ub")
     r = api.get("/api/health", headers={"X-User": "ua", "X-Dept": "finance"})
     ident = r.json()["identity"]
@@ -310,7 +313,7 @@ def test_ac5_credential_precedence(api, monkeypatch):
     assert r.json()["identity"]["username"] == "ub"
 
     # ④非白名单来源 SSO 头 + Cookie(ub) → 头忽略、Cookie 生效
-    monkeypatch.setattr(auth, "proxy_ip_allowed", lambda host: False)
+    monkeypatch.setattr(auth_identity, "proxy_ip_allowed", lambda host: False)
     r = api.get("/api/health", headers={"X-User": "ua", "X-Dept": "finance"})
     assert r.json()["identity"]["username"] == "ub"
 
@@ -321,7 +324,7 @@ def test_ac5_chat_passes_request_identity(api, monkeypatch):
     _mk_password_user("uc", department="hr")
     monkeypatch.setattr(config, "AUTH_IDENTITY_HEADER", "X-User")
     monkeypatch.setattr(config, "AUTH_IDENTITY_DEPARTMENT_HEADER", "X-Dept")
-    monkeypatch.setattr(auth, "proxy_ip_allowed", lambda host: True)
+    monkeypatch.setattr(auth_identity, "proxy_ip_allowed", lambda host: True)
 
     captured: dict = {}
 
@@ -331,7 +334,7 @@ def test_ac5_chat_passes_request_identity(api, monkeypatch):
         captured["user_id"] = user_id
         yield {"type": "done", "usage": {}}
 
-    monkeypatch.setattr(agent, "stream_reply", fake_stream)
+    monkeypatch.setattr(agent_streaming, "stream_reply", fake_stream)
     r = api.post("/api/chat", headers={"X-User": "uc", "X-Dept": "finance"},
                  json={"session_id": "s-ci", "message": "hi"})
     assert r.status_code == 200
@@ -354,7 +357,7 @@ def test_ac5_open_mode_identity_username_aligned(api, monkeypatch):
         captured.update(kw)
         yield {"type": "done", "usage": {}}
 
-    monkeypatch.setattr(agent, "stream_reply", fake_stream)
+    monkeypatch.setattr(agent_streaming, "stream_reply", fake_stream)
     r = api.post("/api/chat",
                  json={"session_id": "s-open", "message": "hi",
                        "user_id": "visitor"})
@@ -378,7 +381,7 @@ def test_ac6_execution_layer_never_requeries(monkeypatch):
     def _boom(username):
         raise RuntimeError("执行层不得重查用户表")
 
-    monkeypatch.setattr(auth, "user_by_name", _boom)
+    monkeypatch.setattr(auth_users, "user_by_name", _boom)
     identity = usage.Identity(username="u6", role="user",
                               department="finance", auth_source="sso")
 

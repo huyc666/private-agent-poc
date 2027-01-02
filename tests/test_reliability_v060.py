@@ -12,6 +12,7 @@ import pytest
 from server import agent, config, db, session_lock, sessions, usage
 from server.routes.chat import DB_STREAM_ERROR
 from server.state import STATE
+from server.agent import streaming as agent_streaming
 
 
 def _raise_unavailable(*args, **kwargs):
@@ -198,7 +199,7 @@ def test_chat_stream_db_outage_emits_error_event(client_factory, monkeypatch):
         yield  # pragma: no cover
 
     monkeypatch.setattr(config, "AUTH_ENABLED", False)
-    monkeypatch.setattr(agent, "stream_reply", _boom)
+    monkeypatch.setattr(agent_streaming, "stream_reply", _boom)
     with client_factory() as api:
         response = api.post(
             "/api/chat", json={"session_id": "s-stream-db", "message": "你好"})
@@ -211,7 +212,7 @@ def test_chat_assistant_persist_failure_keeps_stream(client_factory,
                                                      monkeypatch):
     """assistant 落库失败只记日志，不影响已经产出的 token/done。"""
     monkeypatch.setattr(config, "AUTH_ENABLED", False)
-    monkeypatch.setattr(agent, "stream_reply", _mk_stream(["部分回复"]))
+    monkeypatch.setattr(agent_streaming, "stream_reply", _mk_stream(["部分回复"]))
     original_append = sessions.append_fenced
     calls = {"n": 0}
 

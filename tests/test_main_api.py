@@ -5,6 +5,7 @@ import json
 import pytest
 
 from server import approval, auth, config, pack_draft, sessions
+from server.pack_draft import generation as pack_draft_generation
 
 
 @pytest.fixture
@@ -87,7 +88,7 @@ def test_pack_update_generation_admin_only(api, monkeypatch):
         return ("已生成包草稿「visit-reception-demo」（更新既有包）"
                 "（draft_id: pkd-0123456789abcdef）")
 
-    monkeypatch.setattr(pack_draft, "draft_pack_from_doc", fake)
+    monkeypatch.setattr(pack_draft_generation, "draft_pack_from_doc", fake)
     body = {"target_pack": "visit-reception-demo",
             "doc_path": "uploads/shared/update.md",
             "requirements": "调整工作餐标准"}

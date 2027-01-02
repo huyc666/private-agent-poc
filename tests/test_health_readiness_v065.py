@@ -8,6 +8,7 @@ import time
 import pytest
 
 from server import approval_worker, config, custom_tools, db, file_assets
+from server.schedulers import runtime as schedulers_runtime
 
 
 CHECK_NAMES = {
@@ -29,7 +30,7 @@ def _all_ok(monkeypatch):
     monkeypatch.setattr(
         file_assets, "check_roots",
         lambda: {prefix: "ok" for prefix in file_assets.ASSET_PREFIXES})
-    monkeypatch.setattr(schedulers, "is_running", lambda: True, raising=False)
+    monkeypatch.setattr(schedulers_runtime, "is_running", lambda: True, raising=False)
     monkeypatch.setattr(
         approval_worker, "is_running", lambda: True, raising=False)
     monkeypatch.setattr(config, "MOCK_LLM", True)
@@ -229,7 +230,7 @@ def test_s9_scheduler_stopped_is_not_ready(client_factory, monkeypatch):
     from server import schedulers
 
     _all_ok(monkeypatch)
-    monkeypatch.setattr(schedulers, "is_running", lambda: False)
+    monkeypatch.setattr(schedulers_runtime, "is_running", lambda: False)
     with client_factory() as api:
         response = api.get("/api/readiness")
 
@@ -257,7 +258,7 @@ def test_s9_scheduler_disabled_is_not_required(client_factory, monkeypatch):
 
     _all_ok(monkeypatch)
     monkeypatch.setattr(config, "SCHEDULER_ENABLED", False)
-    monkeypatch.setattr(schedulers, "is_running", lambda: False)
+    monkeypatch.setattr(schedulers_runtime, "is_running", lambda: False)
     with client_factory() as api:
         response = api.get("/api/readiness")
 

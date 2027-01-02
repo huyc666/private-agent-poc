@@ -4,6 +4,7 @@ import os
 import time
 
 from server import config, custom_tools, usage
+from server.auth import identity as auth_identity
 
 VALID_CODE = (
     'def demo_tool(x: int = 1) -> str:\n'
@@ -559,7 +560,7 @@ def test_personal_index_prompt_guards(login_as, monkeypatch):
     monkeypatch.setattr(custom_tools, "current_scope", lambda: None)
     assert custom_tools.personal_index_prompt() == ""      # user 无域
 
-    monkeypatch.setattr(auth, "current_role", lambda: "guest")
+    monkeypatch.setattr(auth_identity, "current_role", lambda: "guest")
     assert custom_tools.personal_index_prompt() == ""      # 未知角色
 
 
@@ -611,7 +612,7 @@ def test_resolve_personal_user_without_scope_and_unknown_role(login_as, monkeypa
     assert custom_tools._resolve_personal("mine_tool") == "专属自定义工具仅对登录用户可用"
 
     monkeypatch.setattr(custom_tools, "current_scope", lambda: "alice")
-    monkeypatch.setattr(auth, "current_role", lambda: "guest")
+    monkeypatch.setattr(auth_identity, "current_role", lambda: "guest")
     assert custom_tools._resolve_personal("mine_tool") == "专属自定义工具仅对登录用户可用"
 
 

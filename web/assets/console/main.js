@@ -1858,7 +1858,7 @@ function renderSessions(rows, anonymousOnly) {
       `<td class="detail-cell" title="${esc(first)}">${esc(first || '—')}</td>` +
       `<td><div class="ops">` +
         `<button class="btn sm" data-session="${esc(s.session_id)}">查看</button>` +
-        (isAdmin ? `<button class="btn sm" data-session-claim="${esc(s.session_id)}">认领</button>` : '') +
+        (isAdmin && s.user_id === 'anonymous' ? `<button class="btn sm" data-session-claim="${esc(s.session_id)}">认领</button>` : '') +
         `<button class="btn sm danger-text" data-session-del="${esc(s.session_id)}">删除</button>` +
       `</div></td>`;
     tb.appendChild(tr);
@@ -1877,7 +1877,7 @@ async function openSessionClaim(rawId) {
   if (!id) { toast('请输入有效的会话 ID 或链接'); return; }
   sessionClaimTargetId = id;
   $('sessionClaimTarget').textContent =
-    `会话 ${id}：认领后归属目标账号，anonymous 不再可访问。`;
+    `会话 ${id}：仅 anonymous 未认领会话可认领；认领后归属目标账号，anonymous 不再可访问。已归属账号的会话不能改归属。`;
   $('sessionClaimUser').value = '';
   $('sessionClaimErr').textContent = '';
   const dl = $('sessionClaimUsers');
@@ -1915,7 +1915,14 @@ async function confirmSessionClaim() {
       $('sessionClaimErr').textContent = '会话不存在，或目标用户不存在/已吊销';
       return;
     }
-    if (status === 409) { $('sessionClaimErr').textContent = '该会话已归属其他账号，无法重复认领'; return; }
+    if (status === 409) {
+      const owner = data && data.owner ? String(data.owner) : '';
+      $('sessionClaimErr').textContent = (owner
+        ? `该会话已归属 ${owner}（会话创建者即属主），`
+        : '该会话已归属账号，') +
+        '认领只适用于 anonymous 未认领会话；管理员查看不会改变归属';
+      return;
+    }
     if (!ok) { $('sessionClaimErr').textContent = data.error || '认领失败，请稍后重试'; return; }
     closeModal('sessionClaimMask');
     toast(`会话已认领给 ${data.owner || target}`);

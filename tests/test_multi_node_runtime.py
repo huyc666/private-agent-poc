@@ -6,6 +6,7 @@ import time
 import pytest
 
 from server import approval, config, instance, orchestration as orch, schedulers
+from server.schedulers import schema as schedulers_schema
 
 
 def _conn():
@@ -128,7 +129,7 @@ def test_expired_run_lease_is_taken_over_and_old_owner_fenced(monkeypatch):
 
 
 def test_heartbeat_db_failure_does_not_report_lost_lease(monkeypatch):
-    monkeypatch.setattr(schedulers, "_connect", lambda: (_ for _ in ()).throw(
+    monkeypatch.setattr(schedulers_schema, "_connect", lambda: (_ for _ in ()).throw(
         RuntimeError("db down")))
     assert schedulers._heartbeat_run("s-a", "trg-a", "node-a") is None
 

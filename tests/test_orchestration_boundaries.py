@@ -12,6 +12,8 @@ from langchain_core.messages import AIMessage
 
 from server import (approval, config, custom_tools, orchestration as orch,
                     packs, sessions, state, usage)
+from server.packs import registry as packs_registry
+from server.orchestration import constants as orchestration_constants
 
 
 def _identity(username="alice", role="user", department="finance"):
@@ -50,8 +52,8 @@ def _install_react(monkeypatch, factory=None, answer="ok"):
 
 def _install_pack(monkeypatch, pack: dict, tools: dict):
     monkeypatch.setattr(state.STATE, "pack_tools", dict(tools))
-    monkeypatch.setattr(packs, "enabled_packs", lambda: [pack])
-    monkeypatch.setattr(orch, "SAFE_PACK_TOOL_NAMES", tuple(tools), raising=False)
+    monkeypatch.setattr(packs_registry, "enabled_packs", lambda: [pack])
+    monkeypatch.setattr(orchestration_constants, "SAFE_PACK_TOOL_NAMES", tuple(tools), raising=False)
 
 
 class _Resp:
@@ -109,7 +111,7 @@ def test_pack_tool_meta_keeps_first_pack_on_name_clash(monkeypatch):
     pack_b = {"name": "pack-b", "status": "ok", "tools": ["same.py"],
               "allowed_roles": [], "allowed_departments": [], "platform": False,
               "prompt": None}
-    monkeypatch.setattr(packs, "enabled_packs", lambda: [pack_a, pack_b])
+    monkeypatch.setattr(packs_registry, "enabled_packs", lambda: [pack_a, pack_b])
     assert orch._pack_tool_meta()["same"]["name"] == "pack-a"
 
 

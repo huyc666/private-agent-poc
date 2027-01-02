@@ -13,6 +13,9 @@ from langchain_core.messages import AIMessage
 from server import auth, config, human_task_chat, notifications, usage
 from server import orchestration as orch
 from server.routes import workflow_tasks
+from server.auth import users as auth_users
+from server.orchestration import human_tasks as orchestration_human_tasks
+from server.auth import identity as auth_identity
 
 
 @pytest.fixture(autouse=True)
@@ -82,26 +85,26 @@ _USERS = [
 
 
 def test_resolve_mapping_empty_department_matches_all(monkeypatch):
-    monkeypatch.setattr(auth, "list_users", lambda: _USERS)
+    monkeypatch.setattr(auth_users, "list_users", lambda: _USERS)
     users = orch.resolve_user_mapping([{"role": "approver"}])
     assert {u["username"] for u in users} == {"bob", "carol", "dave"}
 
 
 def test_resolve_mapping_department_filters(monkeypatch):
-    monkeypatch.setattr(auth, "list_users", lambda: _USERS)
+    monkeypatch.setattr(auth_users, "list_users", lambda: _USERS)
     users = orch.resolve_user_mapping(
         [{"role": "approver", "department": "财务部"}])
     assert [u["username"] for u in users] == ["carol"]
 
 
 def test_resolve_mapping_username_without_department(monkeypatch):
-    monkeypatch.setattr(auth, "list_users", lambda: _USERS)
+    monkeypatch.setattr(auth_users, "list_users", lambda: _USERS)
     users = orch.resolve_user_mapping([{"username": "alice"}])
     assert [u["username"] for u in users] == ["alice"]
 
 
 def test_resolve_mapping_dedupes_overlapping_rules(monkeypatch):
-    monkeypatch.setattr(auth, "list_users", lambda: _USERS)
+    monkeypatch.setattr(auth_users, "list_users", lambda: _USERS)
     users = orch.resolve_user_mapping([
         {"role": "approver", "department": "采购部"},
         {"username": "bob"},
@@ -110,7 +113,7 @@ def test_resolve_mapping_dedupes_overlapping_rules(monkeypatch):
 
 
 def test_resolve_mapping_applicant_department_placeholder(monkeypatch):
-    monkeypatch.setattr(auth, "list_users", lambda: _USERS)
+    monkeypatch.setattr(auth_users, "list_users", lambda: _USERS)
     users = orch.resolve_user_mapping(
         [{"role": "approver", "department": "申请人所在部门"}], "采购部")
     assert [u["username"] for u in users] == ["bob"]
@@ -200,12 +203,12 @@ def test_maybe_handle_asks_disambiguation_for_multiple_tasks(monkeypatch):
 
 
 def test_execute_pauses_on_human_step_and_resumes(monkeypatch):
-    monkeypatch.setattr(auth, "list_users", lambda: _USERS)
+    monkeypatch.setattr(auth_users, "list_users", lambda: _USERS)
     monkeypatch.setattr(orch.custom_tools, "exec_mode", lambda: "local")
     monkeypatch.setattr(notifications, "create_workflow_task",
                         lambda **kwargs: 1)
     notified: list[set] = []
-    monkeypatch.setattr(orch, "_notify_workflow_done",
+    monkeypatch.setattr(orchestration_human_tasks, "_notify_workflow_done",
                         lambda participants, *a, **k: notified.append(
                             set(participants)))
     monkeypatch.setattr(orch.STATE, "llm", object())
@@ -244,11 +247,11 @@ def test_execute_pauses_on_human_step_and_resumes(monkeypatch):
 
 
 def test_execute_human_task_carries_request_and_prior_output(monkeypatch):
-    monkeypatch.setattr(auth, "list_users", lambda: _USERS)
+    monkeypatch.setattr(auth_users, "list_users", lambda: _USERS)
     monkeypatch.setattr(orch.custom_tools, "exec_mode", lambda: "local")
     monkeypatch.setattr(notifications, "create_workflow_task",
                         lambda **kwargs: 1)
-    monkeypatch.setattr(orch, "_notify_workflow_done", lambda *a, **k: None)
+    monkeypatch.setattr(orchestration_human_tasks, "_notify_workflow_done", lambda *a, **k: None)
 
     class _LLM:
         async def ainvoke(self, messages, config=None):
@@ -403,11 +406,11 @@ def test_human_task_clips_attachments():
 
 
 def test_execute_reject_stops_workflow(monkeypatch):
-    monkeypatch.setattr(auth, "list_users", lambda: [_USERS[1]])
+    monkeypatch.setattr(auth_users, "list_users", lambda: [_USERS[1]])
     monkeypatch.setattr(orch.custom_tools, "exec_mode", lambda: "local")
     monkeypatch.setattr(notifications, "create_workflow_task",
                         lambda **kwargs: 1)
-    monkeypatch.setattr(orch, "_notify_workflow_done",
+    monkeypatch.setattr(orchestration_human_tasks, "_notify_workflow_done",
                         lambda *a, **k: None)
     monkeypatch.setattr(orch.STATE, "llm", object())
 
@@ -456,11 +459,11 @@ def test_maybe_handle_admin_can_process_others_task(monkeypatch):
 
 def test_execute_falls_back_to_admin_when_mapping_empty(monkeypatch):
     users = _USERS + [{"username": "root", "role": "admin", "department": ""}]
-    monkeypatch.setattr(auth, "list_users", lambda: users)
+    monkeypatch.setattr(auth_users, "list_users", lambda: users)
     monkeypatch.setattr(orch.custom_tools, "exec_mode", lambda: "local")
     monkeypatch.setattr(notifications, "create_workflow_task",
                         lambda **kwargs: 1)
-    monkeypatch.setattr(orch, "_notify_workflow_done", lambda *a, **k: None)
+    monkeypatch.setattr(orchestration_human_tasks, "_notify_workflow_done", lambda *a, **k: None)
     monkeypatch.setattr(orch.STATE, "llm", object())
 
     definition = _human_definition()
@@ -564,11 +567,11 @@ def test_instance_flow_rejection_keeps_later_steps_pending(_flow_state_db):
 
 
 def test_execute_rejection_persists_step_state(_flow_state_db, monkeypatch):
-    monkeypatch.setattr(auth, "list_users", lambda: _USERS)
+    monkeypatch.setattr(auth_users, "list_users", lambda: _USERS)
     monkeypatch.setattr(orch.custom_tools, "exec_mode", lambda: "local")
     monkeypatch.setattr(notifications, "create_workflow_task",
                         lambda **kwargs: 1)
-    monkeypatch.setattr(orch, "_notify_workflow_done", lambda *a, **k: None)
+    monkeypatch.setattr(orchestration_human_tasks, "_notify_workflow_done", lambda *a, **k: None)
     monkeypatch.setattr(orch.STATE, "llm", object())
 
     definition = _human_definition()
@@ -612,7 +615,7 @@ def test_execute_rejection_persists_step_state(_flow_state_db, monkeypatch):
 
 def test_flow_api_allows_participant_and_rejects_stranger(
         _flow_state_db, monkeypatch):
-    monkeypatch.setattr(auth, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
     definition = _human_definition()
     instance_id = orch.create_instance_row(
         definition, _flow_identity(), {}, "hash-api", session_id="s-api")

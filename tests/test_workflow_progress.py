@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from langchain_core.messages import AIMessage, AIMessageChunk
 
 from server import agent, config, orchestration as orch, state, usage
+from server.orchestration import runners as orchestration_runners
 
 
 def _identity(username="alice", role="user", department="finance"):
@@ -52,7 +53,7 @@ def _capture_dispatch(monkeypatch):
     async def fake_dispatch(name, payload):
         events.append((name, payload))
 
-    monkeypatch.setattr(orch, "adispatch_custom_event", fake_dispatch)
+    monkeypatch.setattr(orchestration_runners, "adispatch_custom_event", fake_dispatch)
     return events
 
 
@@ -145,7 +146,7 @@ def test_ac5_dispatch_failure_is_best_effort(monkeypatch):
     async def bad_dispatch(name, payload):
         raise RuntimeError("no runnable context")
 
-    monkeypatch.setattr(orch, "adispatch_custom_event", bad_dispatch)
+    monkeypatch.setattr(orchestration_runners, "adispatch_custom_event", bad_dispatch)
     _install_react(monkeypatch)
     out = asyncio.run(orch.run_orchestration("progress-demo", "任务"))
     # dispatch 抛错不得影响执行结果

@@ -6,6 +6,7 @@ import time
 
 from server import agent, approval, approval_worker, audit, config, notifications, sessions
 from server.state import STATE
+from server.agent import streaming as agent_streaming
 
 
 def _create(session_id="", tool="delete_workspace_file", owner="alice"):
@@ -143,7 +144,7 @@ def test_resume_once_success_writes_assistant_and_notifies(monkeypatch):
     assert sessions.register_session(sid, "alice") == "ok"
     aid = _create(sid)
     _approve(aid)
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream(
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream(
         [{"type": "token", "content": "已删除 x.md"},
          {"type": "done", "usage": {}}]))
 
@@ -170,7 +171,7 @@ def test_resume_once_passes_resume_aid_and_fence(monkeypatch):
         seen.update(kw)
         yield {"type": "done", "usage": {}}
 
-    monkeypatch.setattr(agent, "stream_reply", _gen)
+    monkeypatch.setattr(agent_streaming, "stream_reply", _gen)
     assert _run(approval_worker.resume_once(aid)) == "done"
     assert seen["resume_aid"] == aid
     assert seen["generation"] == sessions.fence_value(sid)
@@ -182,7 +183,7 @@ def test_resume_once_error_event_marks_failed_without_retry(monkeypatch):
     sessions.register_session(sid, "alice")
     aid = _create(sid)
     _approve(aid)
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream(
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream(
         [{"type": "error", "content": "模型调用失败"}]))
 
     assert _run(approval_worker.resume_once(aid)) == "failed"
@@ -198,7 +199,7 @@ def test_resume_once_timeout_marks_failed(monkeypatch):
     aid = _create(sid)
     _approve(aid)
     monkeypatch.setattr(config, "APPROVAL_RESUME_TIMEOUT", 0.05)
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream(delay=1.0))
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream(delay=1.0))
 
     assert _run(approval_worker.resume_once(aid)) == "failed"
     assert _rec(aid)["resume_state"] == "failed"
@@ -216,7 +217,7 @@ def test_resume_once_takeover_does_not_report_done(monkeypatch):
             "UPDATE approvals SET worker_id = 'node-other' WHERE aid = ?", (aid,))
         yield {"type": "done", "usage": {}}
 
-    monkeypatch.setattr(agent, "stream_reply", _gen)
+    monkeypatch.setattr(agent_streaming, "stream_reply", _gen)
     assert _run(approval_worker.resume_once(aid)) == "skipped"
     assert _rec(aid)["resume_state"] == "resuming"
     assert sessions.history(sid, limit=10) == []
@@ -230,7 +231,7 @@ def test_resume_once_deleted_session_fails_closed(monkeypatch):
     aid = _create(sid)
     _approve(aid)
     sessions.mark_deleted(sid)
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream(
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream(
         [{"type": "token", "content": "不该出现"}]))
 
     assert _run(approval_worker.resume_once(aid)) == "failed"
@@ -251,7 +252,7 @@ def test_resume_once_skips_already_claimed(monkeypatch):
     aid = _create(sid)
     _approve(aid)
     approval.claim_for_resume(aid)
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream(
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream(
         [{"type": "done", "usage": {}}]))
     assert _run(approval_worker.resume_once(aid)) == "skipped"
 
@@ -262,7 +263,7 @@ def test_second_approval_in_resume_does_not_fail(monkeypatch):
     sessions.register_session(sid, "alice")
     aid = _create(sid)
     _approve(aid)
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream(
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream(
         [{"type": "approval_pending", "approval_id": "newaid",
           "tool": "create_pack"}]))
     assert _run(approval_worker.resume_once(aid)) == "done"
@@ -299,7 +300,7 @@ def test_resume_once_restores_connector_inbound_role(monkeypatch):
         seen.update(kw)
         yield {"type": "done", "usage": {}}
 
-    monkeypatch.setattr(agent, "stream_reply", _gen)
+    monkeypatch.setattr(agent_streaming, "stream_reply", _gen)
     assert _run(approval_worker.resume_once(aid)) == "done"
     assert seen["identity"].role == "approver"
     assert seen["identity"].department == "采购部"
@@ -320,7 +321,7 @@ def test_scan_once_handles_all_resumable(monkeypatch):
         aid = _create(sid)
         _approve(aid)
         aids.append(aid)
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream(
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream(
         [{"type": "token", "content": "ok"}]))
 
     assert _run(approval_worker.scan_once()) == 3
@@ -334,7 +335,7 @@ def test_scan_once_survives_single_failure(monkeypatch):
     sessions.register_session("s-sg", "alice")
     bad = _create("")           # 无会话 → 必失败
     _approve(bad)
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream(
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream(
         [{"type": "done", "usage": {}}]))
 
     assert _run(approval_worker.scan_once()) == 2

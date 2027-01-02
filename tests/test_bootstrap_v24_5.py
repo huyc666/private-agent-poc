@@ -22,6 +22,13 @@ from server.bootstrap.sampling import start_sampling
 from server.bootstrap.storage import start_storage
 from server.bootstrap.teardown import shutdown as boot_shutdown
 from server.bootstrap.workers import start_workers
+from server.schedulers import runtime as schedulers_runtime
+from server.auth import users as auth_users
+from server.auth import identity as auth_identity
+from server.packs import registry as packs_registry
+from server.agent import runtime as agent_runtime
+from server.agent import checkpointer as agent_checkpointer
+from server.schedulers import claims as schedulers_claims
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -81,11 +88,11 @@ class Wire:
         mp.setattr(instance, "db_now", self.rec("instance.db_now", 1000))
         mp.setattr(instance, "dead_ids", self.rec("instance.dead_ids", {"other"}))
         mp.setattr(config, "STATE_BACKEND", "postgres")
-        mp.setattr(auth, "bootstrap_admin", self.rec("auth.bootstrap_admin"))
-        mp.setattr(auth, "enabled", lambda: False)
+        mp.setattr(auth_users, "bootstrap_admin", self.rec("auth.bootstrap_admin"))
+        mp.setattr(auth_identity, "enabled", lambda: False)
         mp.setattr(audit, "init", self.rec("audit.init"))
         mp.setattr(memories, "cleanup_expired", self.rec("memories.cleanup_expired"))
-        mp.setattr(packs, "load_disabled_packs", self.rec("packs.load_disabled_packs"))
+        mp.setattr(packs_registry, "load_disabled_packs", self.rec("packs.load_disabled_packs"))
         mp.setattr(file_assets, "ensure_local_roots",
                    self.rec("file_assets.ensure_local_roots"))
         mp.setattr(storage, "_migrate_legacy_file_dirs",
@@ -100,13 +107,13 @@ class Wire:
         mp.setattr(config, "SANDBOX_URL", "http://sandbox.invalid")
         mp.setattr(sandbox_build, "build_image",
                    self.rec("sandbox_build.build_image", {"status": "ok", "message": "ok"}))
-        mp.setattr(agent, "build_agent", self.arec("agent.build_agent"))
-        mp.setattr(agent, "close_checkpointer", self.arec("agent.close_checkpointer"))
-        mp.setattr(schedulers, "recover_orphaned_runs",
+        mp.setattr(agent_runtime, "build_agent", self.arec("agent.build_agent"))
+        mp.setattr(agent_checkpointer, "close_checkpointer", self.arec("agent.close_checkpointer"))
+        mp.setattr(schedulers_claims, "recover_orphaned_runs",
                    self.rec("schedulers.recover_orphaned_runs"))
-        mp.setattr(schedulers, "start_loop",
+        mp.setattr(schedulers_runtime, "start_loop",
                    self.rec("schedulers.start_loop", True, attr="scheduler"))
-        mp.setattr(schedulers, "stop_loop",
+        mp.setattr(schedulers_runtime, "stop_loop",
                    self.arec("schedulers.stop_loop", False, attr="scheduler"))
         mp.setattr(approval_worker, "start_loop",
                    self.rec("approval_worker.start_loop", True, attr="approval"))
@@ -282,8 +289,8 @@ def _wire_readiness(monkeypatch, running):
     monkeypatch.setattr(config, "MOCK_LLM", True)
     monkeypatch.setattr(config, "CHECKPOINTER", "sqlite")
     monkeypatch.setattr(config, "SCHEDULER_ENABLED", True)
-    monkeypatch.setattr(schedulers, "multi_worker", lambda: False)
-    monkeypatch.setattr(schedulers, "is_running", lambda: running["scheduler"])
+    monkeypatch.setattr(schedulers_runtime, "multi_worker", lambda: False)
+    monkeypatch.setattr(schedulers_runtime, "is_running", lambda: running["scheduler"])
     monkeypatch.setattr(approval_worker, "is_running", lambda: running["approval"])
     monkeypatch.setattr(custom_tools, "exec_mode_config", lambda: "local")
 

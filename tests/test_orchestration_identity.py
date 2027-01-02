@@ -13,6 +13,8 @@ from langchain_core.tools import StructuredTool
 
 from server import auth, config, custom_tools, orchestration as orch, packs, usage
 from server import state
+from server.packs import registry as packs_registry
+from server.orchestration import constants as orchestration_constants
 
 
 def _identity(username="alice", role="user", department="finance",
@@ -77,9 +79,9 @@ def _install_fake_react(monkeypatch, *, answer="子任务结果"):
 
 def _install_pack(monkeypatch, pack: dict, tools: dict):
     monkeypatch.setattr(state.STATE, "pack_tools", dict(tools))
-    monkeypatch.setattr(packs, "enabled_packs", lambda: [pack])
+    monkeypatch.setattr(packs_registry, "enabled_packs", lambda: [pack])
     # 测试夹具中的包工具需显式进入静态安全清单（生产常量只含只读工具）
-    monkeypatch.setattr(orch, "SAFE_PACK_TOOL_NAMES", tuple(tools), raising=False)
+    monkeypatch.setattr(orchestration_constants, "SAFE_PACK_TOOL_NAMES", tuple(tools), raising=False)
 
 
 def _definition(tools: list[str], *, steps: int = 1) -> dict:
@@ -220,8 +222,8 @@ def test_pack_tool_outside_static_allowlist_is_not_available(monkeypatch):
     pack = _pack_info("future-pack", ["future_writer"])
     tool = _guarded_pack_tool("future_writer", pack, result="wrote")
     monkeypatch.setattr(state.STATE, "pack_tools", {"future_writer": tool})
-    monkeypatch.setattr(packs, "enabled_packs", lambda: [pack])
-    monkeypatch.setattr(orch, "SAFE_PACK_TOOL_NAMES", (), raising=False)
+    monkeypatch.setattr(packs_registry, "enabled_packs", lambda: [pack])
+    monkeypatch.setattr(orchestration_constants, "SAFE_PACK_TOOL_NAMES", (), raising=False)
 
     assert "future_writer" not in orch.available_tools()
     errors = orch.validate_definition(_definition(["future_writer"]))
@@ -232,7 +234,7 @@ def test_personal_assets_are_not_borrowed_from_definition_author(monkeypatch):
     """编排工具清单只认安全工具/包工具，不加载任何人的个人技能或自定义工具。"""
     from server import state
     monkeypatch.setattr(state.STATE, "pack_tools", {})
-    monkeypatch.setattr(packs, "enabled_packs", lambda: [])
+    monkeypatch.setattr(packs_registry, "enabled_packs", lambda: [])
 
     orch_dir = config.PERSONAL_CUSTOM_TOOLS_DIR / "alice"
     orch_dir.mkdir(parents=True, exist_ok=True)

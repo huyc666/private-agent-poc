@@ -289,3 +289,14 @@ def test_chat_notification_close_works_from_es_module():
     assert 'onclick="markNotificationRead' not in main_js
     assert 'data-notif-read=' in main_js
     assert "closeBtn.addEventListener('click', () => markNotificationRead(latest.id));" in main_js
+
+
+def test_console_claim_only_offered_for_anonymous_sessions():
+    main_js = (ROOT / "web" / "assets" / "console" / "main.js").read_text(encoding="utf-8")
+    # 「认领」只适用于归属为 anonymous 的未认领会话：已归属账号的会话
+    # （含他人创建的会话、管理员只读查看过的会话）不显示认领按钮，
+    # 手工输入会话 ID 认领时 409 明确给出当前属主并说明查看不改变归属。
+    assert "(isAdmin && s.user_id === 'anonymous' ? `<button class=\"btn sm\" data-session-claim=" in main_js
+    assert "仅 anonymous 未认领会话可认领" in main_js
+    assert "管理员查看不会改变归属" in main_js
+    assert "该会话已归属其他账号，无法重复认领" not in main_js

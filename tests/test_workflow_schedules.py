@@ -20,6 +20,15 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from server import audit, auth, config, orchestration as orch, state, usage
+from server.schedulers import runtime as schedulers_runtime
+from server.orchestration import instances as orchestration_instances
+from server.orchestration import tools as orchestration_tools
+from server.orchestration import definitions as orchestration_definitions
+from server.orchestration import runners as orchestration_runners
+from server.auth import identity as auth_identity
+from server.schedulers import claims as schedulers_claims
+from server.schedulers import executor as schedulers_executor
+from server.schedulers import schema as schedulers_schema
 
 # ---------------------------------------------------------------- 基础助手
 
@@ -36,7 +45,7 @@ def _reset_loop_state():
     yield
     try:
         from server import schedulers
-        schedulers._LOOP_TASK = None
+        schedulers_runtime._LOOP_TASK = None
         schedulers._TASKS.clear()
     except ImportError:
         pass  # 红态
@@ -340,7 +349,7 @@ def test_ac3_upload_docx_success_invokes_hook_whitelist(monkeypatch,
     scope = config.user_scope("root")
     S = _sched()
     captured = []
-    monkeypatch.setattr(S, "on_file_uploaded",
+    monkeypatch.setattr(schedulers_claims, "on_file_uploaded",
                         lambda **kw: captured.append(kw) or [])
     key = auth.add_user("root", role="admin")
     c = client_factory()
@@ -365,7 +374,7 @@ def test_ac3_upload_docx_success_invokes_hook_whitelist(monkeypatch,
 def test_ac3_upload_invalid_docx_no_hook(monkeypatch, client_factory):
     S = _sched()
     captured = []
-    monkeypatch.setattr(S, "on_file_uploaded",
+    monkeypatch.setattr(schedulers_claims, "on_file_uploaded",
                         lambda **kw: captured.append(kw) or [])
     key = auth.add_user("root", role="admin")
     c = client_factory()
@@ -475,7 +484,7 @@ def test_ac5_instance_write_failure_keeps_claim_mutex(monkeypatch):
     jobs = S.process_due(1060.0)
     assert len(jobs) == 1
     # 实例写库失败不破坏互斥：锁在调度行（claim 已推进 next_run），不在实例行
-    monkeypatch.setattr(orch, "create_instance_row",
+    monkeypatch.setattr(orchestration_instances, "create_instance_row",
                         lambda *a, **k: None)
     result = _run_job(jobs[0])
     assert isinstance(result, str)              # 执行不崩溃
@@ -518,7 +527,7 @@ def test_ac6_department_change_denies_execution(monkeypatch):
         description="HR 知识检索")
     monkeypatch.setattr(state.STATE, "pack_tools",
                         {"search_hr_knowledge": tool})
-    monkeypatch.setattr(orch, "_pack_tool_meta", lambda: {
+    monkeypatch.setattr(orchestration_tools, "_pack_tool_meta", lambda: {
         "search_hr_knowledge": {"name": "hr-pack", "allowed_roles": [],
                                "allowed_departments": ["hr"]}})
     _register_timer(monkeypatch, tools=["search_hr_knowledge"])
@@ -604,7 +613,7 @@ def test_ac7_loop_survives_cycle_exception(monkeypatch):
             raise RuntimeError("claim 崩了")
         return []
 
-    monkeypatch.setattr(S, "process_due", flaky)
+    monkeypatch.setattr(schedulers_claims, "process_due", flaky)
     sleeps = {"n": 0}
 
     async def fake_sleep(sec):
@@ -757,7 +766,7 @@ def test_ac11_hook_failure_upload_still_succeeds(monkeypatch, client_factory):
     def boom(**kw):
         raise ValueError("挂钩自爆")
 
-    monkeypatch.setattr(S, "on_file_uploaded", boom)
+    monkeypatch.setattr(schedulers_claims, "on_file_uploaded", boom)
     key = auth.add_user("root", role="admin")
     c = client_factory()
     c.headers.update({"Authorization": f"Bearer {key}"})
@@ -785,7 +794,7 @@ def test_ac11_dispatch_failure_upload_still_succeeds(monkeypatch,
     async def boom(job):
         raise RuntimeError("派发自爆")
 
-    monkeypatch.setattr(S, "execute_job", boom)
+    monkeypatch.setattr(schedulers_executor, "execute_job", boom)
     c = client_factory()
     c.headers.update({"Authorization": f"Bearer {key}"})
     r = c.post("/api/uploads", params={"name": "报告.txt"},
@@ -803,7 +812,7 @@ def test_ac11_stop_loop_cancels_and_drains_tasks(monkeypatch):
         started.set()
         await asyncio.Event().wait()          # 模拟在途长任务
 
-    monkeypatch.setattr(S, "execute_job", slow)
+    monkeypatch.setattr(schedulers_executor, "execute_job", slow)
 
     async def main():
         S.start_loop()
@@ -824,7 +833,7 @@ def test_ac11_done_callback_observes_task_exception(monkeypatch, caplog):
     async def boom(job):
         raise RuntimeError("任务异常可观察")
 
-    monkeypatch.setattr(S, "execute_job", boom)
+    monkeypatch.setattr(schedulers_executor, "execute_job", boom)
     with caplog.at_level(logging.WARNING):
 
         async def main():
@@ -877,8 +886,8 @@ def test_ac13_db_error_paths_are_fail_safe(monkeypatch):
     def boom():
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(S, "_connect", boom)
-    monkeypatch.setattr(orch, "_wf_connect", boom)
+    monkeypatch.setattr(schedulers_schema, "_connect", boom)
+    monkeypatch.setattr(orchestration_instances, "_wf_connect", boom)
     out = S.create_schedule("sched-demo", interval_seconds=60,
                             params={"topic": "x"})
     assert out["status"] == "error" and "稍后重试" in out["error"]
@@ -917,7 +926,7 @@ def test_ac13_invalid_inputs_and_visibility_edges(monkeypatch):
                                    {"role": "approver", "department": ""})
     assert ok
     # resolve 通过但定义文件加载失败：登记期 load 兜底文案
-    monkeypatch.setattr(orch, "load_definition",
+    monkeypatch.setattr(orchestration_definitions, "load_definition",
                         lambda p: {"status": "error", "error": "bad yaml"})
     out = S.create_schedule("builtin-demo", interval_seconds=60,
                             params={"topic": "x"}, now=1100.0)
@@ -975,7 +984,7 @@ def test_ac13_claim_rollback_on_attempt_failure(monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("留痕失败")
 
-    monkeypatch.setattr(S, "_insert_attempt", boom)
+    monkeypatch.setattr(schedulers_claims, "_insert_attempt", boom)
     with pytest.raises(RuntimeError):
         S.process_due(1060.0)
     # 事务回滚：next_run 未推进、无半态
@@ -1013,7 +1022,7 @@ def test_ac13_execute_job_error_paths(monkeypatch):
     async def boom(*a, **k):
         raise RuntimeError("编排爆炸")
 
-    monkeypatch.setattr(orch, "run_triggered", boom)
+    monkeypatch.setattr(orchestration_runners, "run_triggered", boom)
     out = asyncio.run(S.execute_job(real_job))
     assert "自动触发执行失败（RuntimeError）" in out
 
@@ -1022,7 +1031,7 @@ def test_ac13_open_mode_creator_fallback(monkeypatch):
     _register_timer(monkeypatch)
     _prepare_llm(monkeypatch)
     S = _sched()
-    monkeypatch.setattr(auth, "enabled", lambda: False)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: False)
     assert len(S.process_due(1060.0)) == 1  # 开放模式按 admin 口径放行
 
 
@@ -1036,8 +1045,8 @@ def test_ac13_loop_dispatches_jobs(monkeypatch):
     async def noop(job):
         ran.append(job["schedule_id"])
 
-    monkeypatch.setattr(S, "process_due", fake_due)
-    monkeypatch.setattr(S, "execute_job", noop)
+    monkeypatch.setattr(schedulers_claims, "process_due", fake_due)
+    monkeypatch.setattr(schedulers_executor, "execute_job", noop)
     real_sleep = asyncio.sleep
     sleeps = {"n": 0}
 
@@ -1059,7 +1068,7 @@ def test_ac13_loop_cancel_during_cycle_propagates(monkeypatch):
     def fake_due(now):
         raise asyncio.CancelledError
 
-    monkeypatch.setattr(S, "process_due", fake_due)
+    monkeypatch.setattr(schedulers_claims, "process_due", fake_due)
 
     async def fake_sleep(sec):
         pass
@@ -1082,7 +1091,7 @@ def test_ac13_start_loop_replaces_stale_closed_loop_task():
         def get_loop(self):
             return closed
 
-    S._LOOP_TASK = _StaleTask()
+    schedulers_runtime._LOOP_TASK = _StaleTask()
 
     async def main():
         S.start_loop()              # 不抛「二次启动拒绝」，换新任务
@@ -1095,7 +1104,7 @@ def test_ac13_start_loop_replaces_stale_closed_loop_task():
     other = asyncio.new_event_loop()
     holder = _StaleTask()
     holder.get_loop = lambda: other       # 未关闭且非当前循环
-    holder_ref = S._LOOP_TASK = holder
+    holder_ref = schedulers_runtime._LOOP_TASK = holder
 
     async def second():
         S.start_loop()
@@ -1114,8 +1123,8 @@ def test_ac13_attempt_capacity_trimmed(monkeypatch):
     """触发尝试表超容量裁最旧（对齐 audit 10 万条先例）。"""
     _register_timer(monkeypatch)
     S = _sched()
-    monkeypatch.setattr(S, "ATTEMPT_CAPACITY", 5)
-    monkeypatch.setattr(S, "ATTEMPT_TRIM_RATIO", 0.6)
+    monkeypatch.setattr(schedulers_schema, "ATTEMPT_CAPACITY", 5)
+    monkeypatch.setattr(schedulers_schema, "ATTEMPT_TRIM_RATIO", 0.6)
     schedule = {"schedule_id": "wfs-cap", "definition_name": "sched-demo",
                 "creator": "carol"}
     conn = S._connect()
@@ -1220,7 +1229,7 @@ def test_ac14_cancel_marks_failed_and_releases_lease(monkeypatch):
             session_id="", run_id=kw.get("run_id") or "wfr-fake")
         await asyncio.sleep(3600)
 
-    monkeypatch.setattr(orch, "run_triggered", fake_run)
+    monkeypatch.setattr(orchestration_runners, "run_triggered", fake_run)
 
     async def scenario():
         job = S.process_due(1060.0)[0]
@@ -1306,7 +1315,7 @@ def test_ac14_dispatch_failure_isolated_per_job(monkeypatch):
         if len(calls) == 1:
             raise RuntimeError("boom")
 
-    monkeypatch.setattr(S, "_dispatch", fake_dispatch)
+    monkeypatch.setattr(schedulers_runtime, "_dispatch", fake_dispatch)
     asyncio.run(S.dispatch_upload_event(rel_path=f"{scope}/报告.docx.md",
                                         uploader="root", scope=scope, chars=5))
     assert len(calls) == 2
@@ -1388,7 +1397,7 @@ def test_ac14_bookkeeping_failure_does_not_raise(monkeypatch):
     def boom(*args, **kwargs):
         raise sqlite3.OperationalError("locked")
 
-    monkeypatch.setattr(S, "_connect", boom)
+    monkeypatch.setattr(schedulers_schema, "_connect", boom)
     S._release_run("wfs-x", "trg-x")
     S._finish_attempt("wfs-x", "trg-x", "completed")
 
@@ -1478,7 +1487,7 @@ def test_ac15_takeover_old_task_cancel_never_touches_new_run(monkeypatch):
             orch.finish_instance_row(iid, status="completed", summary="完成")
         return "多角色编排完成"
 
-    monkeypatch.setattr(orch, "run_triggered", fake_run)
+    monkeypatch.setattr(orchestration_runners, "run_triggered", fake_run)
     seen = {}
 
     async def scenario():

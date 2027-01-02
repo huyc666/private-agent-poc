@@ -20,6 +20,7 @@ import pytest
 import yaml
 
 from server import approval, audit, auth, config, orchestration as orch, usage
+from server.orchestration import drafts as orchestration_drafts
 
 API = "/api/orchestration-drafts"
 
@@ -253,7 +254,7 @@ def test_ac5_concurrent_confirm_only_one_succeeds(client_factory, monkeypatch):
         barrier.wait(timeout=5)
         return real_confirm(*args, **kwargs)
 
-    monkeypatch.setattr(orch, "confirm_draft", synchronized_confirm)
+    monkeypatch.setattr(orchestration_drafts, "confirm_draft", synchronized_confirm)
     with ThreadPoolExecutor(max_workers=2) as pool:
         codes = sorted(pool.map(lambda c: c.post(url).status_code, [c1, c2]))
     assert codes == [200, 409], f"并发确认只允许一个成功：{codes}"
@@ -406,12 +407,12 @@ def test_ac5_confirm_done_cache_bounded_and_expiring(monkeypatch):
     with orch._CONFIRM_DONE_LOCK:
         orch._CONFIRM_DONE.clear()
         orch._CONFIRM_DONE["drf-000000000000"] = time.perf_counter() - 10
-    monkeypatch.setattr(orch, "_CONFIRM_DONE_TTL", 0.0)
+    monkeypatch.setattr(orchestration_drafts, "_CONFIRM_DONE_TTL", 0.0)
     orch._mark_confirm_done("drf-000000000001")
     assert "drf-000000000000" not in orch._CONFIRM_DONE, "过期条目必须清理"
 
-    monkeypatch.setattr(orch, "_CONFIRM_DONE_TTL", 300.0)
-    monkeypatch.setattr(orch, "_CONFIRM_DONE_MAX", 2)
+    monkeypatch.setattr(orchestration_drafts, "_CONFIRM_DONE_TTL", 300.0)
+    monkeypatch.setattr(orchestration_drafts, "_CONFIRM_DONE_MAX", 2)
     with orch._CONFIRM_DONE_LOCK:
         orch._CONFIRM_DONE.clear()
     for i in range(5):

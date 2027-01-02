@@ -14,6 +14,7 @@ import pytest
 from server import (auth, config, custom_tools, db, kb_access, kb_admin,
                     kb_members, packs, usage)
 from tools import build_kb
+from server.auth import identity as auth_identity
 
 ROOT = Path(__file__).resolve().parents[1]
 KB_TOOL_DENIED = "无权访问该知识库，请联系管理员或知识库所有者。"
@@ -253,7 +254,7 @@ def test_ac04_unmanaged_pack_rbac_unchanged(monkeypatch):
     _as("root1", "admin", "finance")
     assert "年假五天" in tool.invoke({"query": "年假"})
 
-    monkeypatch.setattr(auth, "enabled", lambda: False)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: False)
     usage.current_identity.set(None)
     usage.current_user.set("anonymous")
     assert "年假五天" in tool.invoke({"query": "年假"})

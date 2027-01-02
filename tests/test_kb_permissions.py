@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 from server import auth, config, custom_tools, packs, usage
+from server.auth import identity as auth_identity
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -325,7 +326,7 @@ def test_ac11_admin_cross_department_allowed(packs_dir):
 
 def test_ac11_open_mode_cross_department_allowed(packs_dir, monkeypatch):
     _mk_pack(packs_dir, "hr-pack", departments=["hr"])
-    monkeypatch.setattr(auth, "enabled", lambda: False)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: False)
     usage.current_user.set("anonymous")
     assert _pack_tools()["greet"].invoke({"name": "b"}) == "hi b"
     assert "hr-pack 的领域提示词片段" in packs.prompt_fragments(role="admin")

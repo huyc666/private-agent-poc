@@ -18,6 +18,7 @@ import pytest
 import yaml
 
 from server import approval, audit, auth, config, packs, usage
+from server.packs import registry as packs_registry
 
 TOOL_SRC = 'def greet(name: str) -> str:\n    """问候"""\n    return f"hi {name}"\n'
 SKILL_MD = "---\nname: demo\n---\n按需执行"
@@ -282,7 +283,7 @@ def test_review1_routing_by_structure_not_message(admin_client):
 
 def test_review2_persist_failure_rolls_back_500(admin_client, monkeypatch):
     """评审②回归：写库失败 → 端点 500、内存态回滚（重启复活防线）、不记审计。"""
-    monkeypatch.setattr(packs, "_persist_disabled",
+    monkeypatch.setattr(packs_registry, "_persist_disabled",
                         lambda name, disabled: False)
     _mk_pack("p1")
     r = admin_client.post("/api/admin/packs/p1/disable")
@@ -292,10 +293,10 @@ def test_review2_persist_failure_rolls_back_500(admin_client, monkeypatch):
     assert not [x for x in audit.query(action="停用包", limit=5)
                 if x["target"] == "p1"]              # 未成功不记审计
     # enable 侧对称：先真实停用（恢复 _persist_disabled），再验证启用回滚
-    monkeypatch.setattr(packs, "_persist_disabled",
+    monkeypatch.setattr(packs_registry, "_persist_disabled",
                         lambda name, disabled: True)
     assert admin_client.post("/api/admin/packs/p1/disable").status_code == 200
-    monkeypatch.setattr(packs, "_persist_disabled",
+    monkeypatch.setattr(packs_registry, "_persist_disabled",
                         lambda name, disabled: False)
     assert admin_client.post("/api/admin/packs/p1/enable").status_code == 500
     assert not packs.is_enabled("p1")                # 内存回滚：保持停用

@@ -99,7 +99,12 @@ def test_s3_duplicate_and_third_party_claim(api):
     assert r.status_code == 200
     assert len(audit.query(action="session_claim")) == 1
     assert _claim(api, key_b, "s-idem").status_code == 404
-    assert _claim(api, key_admin, "s-idem", owner="bob").status_code == 409
+    r = _claim(api, key_admin, "s-idem", owner="bob")
+    assert r.status_code == 409
+    assert r.json() == {"error": "会话已被认领", "owner": "alice"}
+    r = _claim(api, key_admin, "s-idem")
+    assert r.status_code == 409
+    assert r.json()["owner"] == "alice"
     assert sessions.get_meta("s-idem")["owner_id"] == "alice"
 
 

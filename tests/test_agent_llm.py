@@ -11,6 +11,7 @@ from server.state import STATE
 
 from langchain_core.messages import (AIMessageChunk, HumanMessage, SystemMessage,
                                      ToolMessage)
+from server.agent import state as agent_state
 
 
 def _code_for(name: str) -> str:
@@ -163,7 +164,7 @@ def test_session_lock_reuse_and_eviction(monkeypatch):
     l1 = agent.session_lock("a")
     assert agent.session_lock("a") is l1              # 未达阈值：已存在复用
     agent.session_lock("b")
-    monkeypatch.setattr(agent, "_SESSION_LOCKS_MAX", 2)
+    monkeypatch.setattr(agent_state, "_SESSION_LOCKS_MAX", 2)
     agent.session_lock("c")                           # 表满 → 清理未持锁项
     assert "c" in agent._session_locks
     assert "a" not in agent._session_locks and "b" not in agent._session_locks
@@ -266,7 +267,7 @@ def test_prepare_compaction_llm_failure_falls_back(monkeypatch):
 
 def test_prepare_compaction_evicts_old_cache_entries(monkeypatch):
     _patch_ctx(monkeypatch, 200, 0.6, 30, 100)
-    monkeypatch.setattr(agent, "_COMPACT_CACHE_MAX", 2)
+    monkeypatch.setattr(agent_state, "_COMPACT_CACHE_MAX", 2)
     agent._compact_cache.clear()
     agent._compact_cache["old1"] = {"summary": "s", "count": 1}
     agent._compact_cache["old2"] = {"summary": "s", "count": 1}

@@ -18,6 +18,8 @@ import pytest
 import yaml
 
 from server import audit, auth, config, connectors, packsign, preflight
+from server.packs import registry as packs_registry
+from server.packs import store as packs_store
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CLI = PROJECT_ROOT / "tools" / "preflight.py"
@@ -516,8 +518,8 @@ def test_sandbox_local_exec_rejects_local_and_auto(prod_env, monkeypatch):
 def test_sandbox_kb_deps_checks_sandbox_modules(prod_env, monkeypatch):
     scanned = [{"name": "kb-demo", "status": "ok",
                 "knowledge_bases": ["hr"]}]
-    monkeypatch.setattr(preflight.packs, "scan_packs", lambda: scanned)
-    monkeypatch.setattr(preflight.packs, "is_enabled", lambda _p: True)
+    monkeypatch.setattr(packs_store, "scan_packs", lambda: scanned)
+    monkeypatch.setattr(packs_registry, "is_enabled", lambda _p: True)
     monkeypatch.setattr(preflight.sandbox_build, "sandbox_modules",
                         lambda _names: {"numpy": True, "fastembed": False})
     item = _one("sandbox.kb_deps", network=True)

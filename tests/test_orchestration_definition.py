@@ -8,6 +8,7 @@ import pytest
 from server import config
 from server import orchestration as orch
 from server.state import STATE
+from server.packs import registry as packs_registry
 
 
 def _valid_definition() -> dict:
@@ -322,7 +323,7 @@ def test_content_of_handles_non_string():
 
 def test_pack_meta_failure_falls_back_to_builtin_only(monkeypatch):
     from server import packs
-    monkeypatch.setattr(packs, "enabled_packs",
+    monkeypatch.setattr(packs_registry, "enabled_packs",
                         lambda: (_ for _ in ()).throw(RuntimeError("bad")))
     names = set(orch.available_tools())
     assert set(orch.SAFE_BUILTIN_TOOL_NAMES).issubset(names)

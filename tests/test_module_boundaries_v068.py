@@ -186,23 +186,26 @@ def test_s3_s5_s7_facades_import_and_export_contract():
         assert hasattr(schedulers, name), name
 
 
-def test_s5_s7_facade_monkeypatch_propagates_to_owner(monkeypatch):
+def test_s5_s7_owner_monkeypatch_visible_through_facade(monkeypatch):
     from server import agent, orchestration, schedulers
+    from server.agent import streaming
+    from server.schedulers import schema
+    from server.orchestration import execution
 
     fake_stream = object()
-    monkeypatch.setattr(agent, "stream_reply", fake_stream)
-    from server.agent import streaming
+    monkeypatch.setattr(streaming, "stream_reply", fake_stream)
     assert streaming.stream_reply is fake_stream
+    assert agent.stream_reply is fake_stream
 
     fake_connect = object()
-    monkeypatch.setattr(schedulers, "_connect", fake_connect)
-    from server.schedulers import schema
+    monkeypatch.setattr(schema, "_connect", fake_connect)
     assert schema._connect is fake_connect
+    assert schedulers._connect is fake_connect
 
     fake_execute = object()
-    monkeypatch.setattr(orchestration, "execute", fake_execute)
-    from server.orchestration import execution
+    monkeypatch.setattr(execution, "execute", fake_execute)
     assert execution.execute is fake_execute
+    assert orchestration.execute is fake_execute
 
 
 def test_s12_static_assets_allowlist(client_factory):

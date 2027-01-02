@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from server import config, orchestration as orch, state, usage
+from server.orchestration import execution as orchestration_execution
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -137,7 +138,7 @@ def _capture_execute(monkeypatch):
                 "hash": "", "outputs": {"s": "ok"}, "findings": [], "subtasks": [],
                 "summary": "ok", "completed": True, "failed_step": "", "error": ""}
 
-    monkeypatch.setattr(orch, "execute", fake_execute)
+    monkeypatch.setattr(orchestration_execution, "execute", fake_execute)
     return captured
 
 

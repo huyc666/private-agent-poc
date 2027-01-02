@@ -15,6 +15,7 @@ from server import auth, config, limits, model_admission, usage
 from server import capacity_metrics as cm
 from server import db, webdeps
 from server.agent import streaming
+from server.auth import identity as auth_identity
 
 
 @pytest.fixture(autouse=True)
@@ -63,7 +64,7 @@ def test_ac1_snapshot_prometheus_and_access(monkeypatch):
     assert cm.metrics_access_allowed("10.0.0.5", "Bearer wrong", "") is False
 
     from server.routes import capacity_metrics as route_mod
-    monkeypatch.setattr(auth, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
     r_unauth = asyncio.run(route_mod.get_capacity_metrics(_fake_request(None), run_id=""))
     assert r_unauth.status_code == 401
     r_forbidden = asyncio.run(route_mod.get_capacity_metrics(

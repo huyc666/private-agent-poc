@@ -21,6 +21,8 @@ import zipfile
 import pytest
 
 from server import approval, auth, config, custom_tools, packs, sessions, skills, tools_builtin
+auth_login = importlib.import_module("server.auth.login")
+from server.auth import identity as auth_identity
 
 
 @pytest.fixture
@@ -129,7 +131,7 @@ def _fails_exists(username: str) -> bool:
 
 def test_login_fails_capacity_clears_unlocked_only(monkeypatch):
     """表满且含已解锁条目：只清已解锁，保留锁定中的活跃条目。"""
-    monkeypatch.setattr(auth, "_LOGIN_FAILS_MAX", 2)
+    monkeypatch.setattr(auth_login, "_LOGIN_FAILS_MAX", 2)
     now = time.time()
     _seed_fails([("rf_a", 5, now - 10), ("rf_b", 5, now - 20), ("rf_c", 5, now + 999)])
     assert auth.login("probe-a", "wrong-password") is None
@@ -140,7 +142,7 @@ def test_login_fails_capacity_clears_unlocked_only(monkeypatch):
 
 def test_login_fails_capacity_full_clear(monkeypatch):
     """表满且全部锁定中：整体清空保底（限流临时降级，PBKDF2 仍兜底）。"""
-    monkeypatch.setattr(auth, "_LOGIN_FAILS_MAX", 2)
+    monkeypatch.setattr(auth_login, "_LOGIN_FAILS_MAX", 2)
     now = time.time()
     _seed_fails([("rf_d", 5, now + 999), ("rf_e", 5, now + 999)])
     assert auth.login("probe-b", "wrong-password") is None
@@ -160,11 +162,11 @@ def test_proxy_allowlist_parse_failclosed(monkeypatch):
         importlib.reload(auth)
         assert len(auth._allowed_proxy_nets) == 1
     finally:
-        auth._allowed_proxy_nets = orig
+        auth_identity._allowed_proxy_nets = orig
 
 
 def test_proxy_ip_allowed_direct(monkeypatch):
-    monkeypatch.setattr(auth, "_allowed_proxy_nets",
+    monkeypatch.setattr(auth_identity, "_allowed_proxy_nets",
                         [__import__("ipaddress").ip_network("10.0.0.0/8")])
     assert auth.proxy_ip_allowed("10.1.2.3") is True
     assert auth.proxy_ip_allowed("11.1.2.3") is False
@@ -186,7 +188,7 @@ def test_sso_header_from_trusted_source_resolves(client_factory, make_user, monk
     make_user("u-sso2", role="user")
     monkeypatch.setattr(config, "AUTH_IDENTITY_HEADER", "X-User")
     monkeypatch.setattr(config, "AUTH_IDENTITY_DEPARTMENT_HEADER", "X-Dept")
-    monkeypatch.setattr(auth, "proxy_ip_allowed", lambda host: True)
+    monkeypatch.setattr(auth_identity, "proxy_ip_allowed", lambda host: True)
     c = client_factory()
     r = c.get("/api/sessions", headers={"X-User": "u-sso2", "X-Dept": "sec"})
     assert r.status_code == 200
@@ -253,7 +255,7 @@ def test_personal_tool_rejects_empty_scope(login_as, monkeypatch):
 def test_personal_tool_rejects_unknown_role(login_as, monkeypatch):
     """角色不在 user/approver/admin 白名单 → 拒绝（防御性分支）。"""
     login_as("u-pt2", role="user")
-    monkeypatch.setattr(auth, "current_role", lambda: "ghost")
+    monkeypatch.setattr(auth_identity, "current_role", lambda: "ghost")
     out = custom_tools._resolve_personal("some_tool")
     assert out == "专属自定义工具仅对登录用户可用"
 

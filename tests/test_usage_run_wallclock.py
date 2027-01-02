@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk
 
 from server import agent, approval, config, session_lock, usage
 from server.state import STATE
+from server.agent import compaction as agent_compaction
 
 
 # ---------------------------------------------------------------- 公共装置
@@ -217,7 +218,7 @@ def test_ac2b_uncaught_base_exception_records_error(monkeypatch):
     async def boom(_session_id, _generation=0):
         raise _Boom("unexpected terminal")
 
-    monkeypatch.setattr(agent, "prepare_compaction", boom)
+    monkeypatch.setattr(agent_compaction, "prepare_compaction", boom)
     _install(monkeypatch, _StreamAgent([_tok("答")]))
     with pytest.raises(_Boom):
         _collect(agent.stream_reply(

@@ -12,6 +12,7 @@ from starlette.requests import Request
 
 from server import auth, config
 from server import capacity_metrics as cm
+from server.auth import identity as auth_identity
 
 ROOT = Path(__file__).resolve().parents[1]
 CONSOLE = ROOT / "web" / "console.html"
@@ -92,7 +93,7 @@ def test_ac1_tab_admin_only_and_api_guard(monkeypatch):
     from tests.test_console_ui import NEW_TABS
     assert NEW_TABS.get("view-capacity") == "容量观测"
 
-    monkeypatch.setattr(auth, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
 
     def _req(user):
         req = Request({"type": "http", "method": "GET", "path": "/", "raw_path": b"/",

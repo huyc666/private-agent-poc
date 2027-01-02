@@ -14,6 +14,8 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from server import audit, auth, config, orchestration as orch, state, usage
+from server.orchestration import runners as orchestration_runners
+from server.orchestration import instances as orchestration_instances
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -79,7 +81,7 @@ def test_p171_exception_branch_logs_context_and_reason(monkeypatch, caplog):
     async def boom(*a, **k):
         raise RuntimeError("编排爆炸\n第二行")
 
-    monkeypatch.setattr(orch, "run_triggered", boom)
+    monkeypatch.setattr(orchestration_runners, "run_triggered", boom)
     with caplog.at_level(logging.ERROR):
         out = asyncio.run(S.execute_job(job))
     assert "自动触发执行失败（RuntimeError）" in out
@@ -120,7 +122,7 @@ def test_p171_exception_message_truncated_to_200(monkeypatch, caplog):
     async def boom(*a, **k):
         raise ValueError("长" * 500)
 
-    monkeypatch.setattr(orch, "run_triggered", boom)
+    monkeypatch.setattr(orchestration_runners, "run_triggered", boom)
     with caplog.at_level(logging.ERROR):
         asyncio.run(S.execute_job(job))
     row = [r for r in _attempt_rows()
@@ -140,8 +142,8 @@ def test_p171_non_completed_status_branch_logs_and_reason(monkeypatch, caplog):
     async def run(*a, **k):
         return "编排结束但失败"
 
-    monkeypatch.setattr(orch, "run_triggered", run)
-    monkeypatch.setattr(orch, "instance_status_for_run", lambda rid: "failed")
+    monkeypatch.setattr(orchestration_runners, "run_triggered", run)
+    monkeypatch.setattr(orchestration_instances, "instance_status_for_run", lambda rid: "failed")
     with caplog.at_level(logging.WARNING):
         asyncio.run(S.execute_job(job))
     msgs = [r.getMessage() for r in caplog.records

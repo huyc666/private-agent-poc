@@ -22,6 +22,9 @@ import yaml
 from langchain_core.messages import AIMessage
 
 from server import audit, auth, config, orchestration as orch, tools_admin, usage
+from server.auth import identity as auth_identity
+from server.orchestration import tools as orchestration_tools
+from server.orchestration import drafts as orchestration_drafts
 
 DRAFT_TOOL = "draft_orchestration_from_doc"
 DRAFT_ID_RE = re.compile(r"drf-[0-9a-f]{12}")
@@ -308,8 +311,8 @@ def test_ac1_prompt_masks_secret_values(as_alice, draft_llm):
 def test_guard_cross_scope_covers_drafts_and_personal_definitions(monkeypatch):
     """P1-1：草稿目录与存量个人定义目录一并纳入跨域拒绝清单。"""
     from server import tools_builtin
-    monkeypatch.setattr(auth, "enabled", lambda: True)
-    monkeypatch.setattr(auth, "current_role", lambda: "user")
+    monkeypatch.setattr(auth_identity, "enabled", lambda: True)
+    monkeypatch.setattr(auth_identity, "current_role", lambda: "user")
     other = "other-scope"
     assert tools_builtin._cross_scope_denied(
         ("orchestration_drafts", other, "drf-000000000000.yaml")), \
@@ -441,7 +444,7 @@ def _network_tools_loaded(monkeypatch, names=("get_current_weather", "get_city_w
         merged = dict(real())
         merged.update(cache)
         return merged
-    monkeypatch.setattr(orch, "available_tools", fake_available)
+    monkeypatch.setattr(orchestration_tools, "available_tools", fake_available)
 
 
 def test_ac6_rejects_forbidden_tool():
@@ -739,7 +742,7 @@ def test_guard_draft_prompt_only_lists_identity_visible_tools(monkeypatch):
     """安全复审 L8：系统提示展示「身份可见 ∩ 白名单」，不是完整白名单。"""
     ident = usage.Identity(username="alice", role="user", department="finance",
                            auth_source="bearer")
-    monkeypatch.setattr(orch, "visible_tool_names", lambda _i: {"read_text_file"})
+    monkeypatch.setattr(orchestration_tools, "visible_tool_names", lambda _i: {"read_text_file"})
     messages = orch._draft_messages("正文", "", ident)
     system = str(messages[0].content)
     assert "read_text_file" in system
@@ -811,10 +814,10 @@ def test_guard_tools_admin_draft_wrappers_delegate(monkeypatch):
     async def fake_confirm(draft_id):
         return f"confirm:{draft_id}"
 
-    monkeypatch.setattr(orch, "draft_orchestration_from_doc", fake_draft)
-    monkeypatch.setattr(orch, "confirm_orchestration_draft", fake_confirm)
-    monkeypatch.setattr(orch, "list_orchestration_drafts", lambda: "list-ok")
-    monkeypatch.setattr(orch, "discard_orchestration_draft",
+    monkeypatch.setattr(orchestration_drafts, "draft_orchestration_from_doc", fake_draft)
+    monkeypatch.setattr(orchestration_drafts, "confirm_orchestration_draft", fake_confirm)
+    monkeypatch.setattr(orchestration_drafts, "list_orchestration_drafts", lambda: "list-ok")
+    monkeypatch.setattr(orchestration_drafts, "discard_orchestration_draft",
                         lambda did: f"discard:{did}")
     assert asyncio.run(tools_admin.draft_orchestration_from_doc(
         "uploads/a/b.md", "补充")) == "draft:uploads/a/b.md:补充"
@@ -835,7 +838,7 @@ def test_guard_draft_limit_rechecked_inside_lock(as_alice, draft_llm, monkeypatc
         calls["n"] += 1
         return 0 if calls["n"] == 1 else orch.MAX_DRAFTS_PER_SCOPE
 
-    monkeypatch.setattr(orch, "_pending_draft_count", fake_count)
+    monkeypatch.setattr(orchestration_drafts, "_pending_draft_count", fake_count)
     out = _call(_draft_fn(), _uploads_rel("alice", "制度.md"))
     assert "上限" in out, out
 
@@ -876,10 +879,10 @@ def test_guard_draft_repair_call_failure_returns_fixed_text(as_alice, draft_llm)
 
 def test_guard_visible_tool_names_excludes_forbidden(monkeypatch):
     """可见工具集合过滤禁止项（FORBIDDEN 与可用集合污染时也不放行）。"""
-    monkeypatch.setattr(orch, "available_tools",
+    monkeypatch.setattr(orchestration_tools, "available_tools",
                         lambda: {"read_text_file": object(),
                                  "run_orchestration": object()})
-    monkeypatch.setattr(orch, "_pack_tool_meta", lambda: {})
+    monkeypatch.setattr(orchestration_tools, "_pack_tool_meta", lambda: {})
     ident = usage.Identity(username="alice", role="user", department="finance",
                            auth_source="bearer")
     names = orch.visible_tool_names(ident)
@@ -931,9 +934,9 @@ def test_guard_forbidden_tools_include_new_draft_tools():
 def test_guard_visible_tool_names_hides_role_restricted_pack_tool(monkeypatch):
     """P1-8：按身份屏蔽工具名的唯一判定在 visible_tool_names。"""
     visible = _require(orch, "visible_tool_names")
-    monkeypatch.setattr(orch, "available_tools",
+    monkeypatch.setattr(orchestration_tools, "available_tools",
                         lambda: {"restricted_tool": object()})
-    monkeypatch.setattr(orch, "_pack_tool_meta", lambda: {
+    monkeypatch.setattr(orchestration_tools, "_pack_tool_meta", lambda: {
         "restricted_tool": {"name": "restricted-pack",
                             "allowed_roles": ["approver"],
                             "allowed_departments": []}})

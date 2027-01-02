@@ -10,6 +10,7 @@ from server.contracts.auth import (
     HealthResponse, LoginResponse, PublicHealthResponse)
 from server.contracts.common import ErrorResponse, OkResponse
 from server.main import app
+from server.packs import registry as packs_registry
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -175,8 +176,8 @@ def test_ac4_kb_real_payloads(client_factory, make_user, monkeypatch):
     make_user("contract-kb-admin", role="admin")
     auth.set_password("contract-kb-admin", "contract-password-1")
     (config.KB_HOME / "empty").mkdir(parents=True)
-    monkeypatch.setattr(packs, "list_packs", lambda: [])
-    monkeypatch.setattr(packs, "enabled_packs", lambda: [])
+    monkeypatch.setattr(packs_registry, "list_packs", lambda: [])
+    monkeypatch.setattr(packs_registry, "enabled_packs", lambda: [])
 
     with client_factory() as api:
         assert api.get("/api/kb/mine").status_code == 401

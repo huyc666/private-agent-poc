@@ -11,6 +11,9 @@ import pytest
 
 from server import config, connectors
 from server.state import STATE
+from server.agent import streaming as agent_streaming
+from server.packs import loader as packs_loader
+from server.agent import runtime as agent_runtime
 
 
 # ---------------------------------------------------------------- 测试辅助
@@ -302,7 +305,7 @@ def test_inbound_approval_pending_stops(conn_dir, client_factory, monkeypatch):
                "tool": "create_pack", "args": {}}
 
     from server import agent, sessions
-    monkeypatch.setattr(agent, "stream_reply", _fake_stream)
+    monkeypatch.setattr(agent_streaming, "stream_reply", _fake_stream)
     body = json.dumps({"text": "创建一个包"}).encode()
     ts = str(int(time.time()))
     with client_factory() as c:
@@ -368,9 +371,9 @@ def test_rebuild_graph_mounts_connector_tools(conn_dir, monkeypatch):
     _write(conn_dir, "im-notify", _http_conn("im-notify"))
     monkeypatch.setattr(tools_admin, "builtin_langchain_tools", lambda: [])
     monkeypatch.setattr(custom_tools, "load_langchain_tools", lambda: [])
-    monkeypatch.setattr(packs, "load_pack_tools", lambda: [])
-    monkeypatch.setattr(packs, "packs_signature", lambda: ())
-    monkeypatch.setattr(packs, "register_pack_skills", lambda: None)
+    monkeypatch.setattr(packs_loader, "load_pack_tools", lambda: [])
+    monkeypatch.setattr(packs_loader, "packs_signature", lambda: ())
+    monkeypatch.setattr(packs_loader, "register_pack_skills", lambda: None)
     monkeypatch.setattr(skills, "signature", lambda: ())
     monkeypatch.setattr(skills, "skill_index_prompt", lambda: "")
     monkeypatch.setattr(skills, "reset_extra_dirs", lambda: None)
@@ -392,9 +395,9 @@ def test_reload_detects_connector_change(conn_dir, monkeypatch):
     calls = []
     monkeypatch.setattr(custom_tools, "signature", lambda: ())
     monkeypatch.setattr(custom_tools, "_sandbox_up", lambda: False)
-    monkeypatch.setattr(packs, "packs_signature", lambda: ())
+    monkeypatch.setattr(packs_loader, "packs_signature", lambda: ())
     monkeypatch.setattr(skills, "signature", lambda: ())
-    monkeypatch.setattr(agent, "_rebuild_graph", lambda: calls.append(1))
+    monkeypatch.setattr(agent_runtime, "_rebuild_graph", lambda: calls.append(1))
     STATE.custom_sig = ((), False, (), (), ())
     agent.maybe_reload_custom_tools()
     assert calls == []
